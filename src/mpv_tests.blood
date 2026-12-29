@@ -1,0 +1,485 @@
+namespace mpv
+
+// Headless libmpv binding tests: every player uses `vo=null`, `ao=null`, no
+// window and no display. Generated media comes from mpv's `av://lavfi` demuxer.
+//
+// Note: all tests provide `mpv.Lib` / `std.Unsafe` (directly or through the
+// Player API), which makes Blood's native test runner pass the host
+// environment (including LD_LIBRARY_PATH for libmpv on NixOS) to the test
+// process. Tests that only touch pure logic would run with a sanitised env
+// and fail to load the dynamically linked `libmpv.so.2`.
+
+priv fn wait_event(p: Player, tries: u64) -> Event needs { Lib, std.Unsafe } {
+    loop (i: u64 = 0) {
+        match p.wait(0.05) {
+            .None => {
+                if i + 1 >= tries { break .None }
+                continue(i + 1)
+            }
+            other => break other,
+        }
+    }
+}
+
+priv fn wait_ended(p: Player, tries: u64) -> Event needs { Lib, std.Unsafe } {
+    loop (i: u64 = 0) {
+        match p.wait(0.05) {
+            .Ended(reason) => break .Ended(reason),
+            .None => {
+                if i + 1 >= tries { break .None }
+                continue(i + 1)
+            }
+            _ => {
+                if i + 1 >= tries { break .None }
+                continue(i + 1)
+            }
+        }
+    }
+}
+
+priv fn wait_loaded(p: Player, tries: u64) -> bool needs { Lib, std.Unsafe } {
+    loop (i: u64 = 0) {
+        match p.wait(0.05) {
+            .Loaded => break true,
+            .Ended(_) => break false,
+            .None => {
+                if i + 1 >= tries { break false }
+                continue(i + 1)
+            }
+            _ => {
+                if i + 1 >= tries { break false }
+                continue(i + 1)
+            }
+        }
+    }
+}
+
+test "reports client API version and error text" {
+    provide { Lib, std.Unsafe } {
+        let (major, minor) = api_version()
+        // Tested against mpv 0.37 (CI) and mpv 0.42.0 (local): keep to client API 2.x.
+        assert major == 2 && minor >= 1
+        assert error_text(ERROR_SUCCESS) == "success"
+        assert error_text(ERROR_OPTION_NOT_FOUND) == "option not found"
+        assert error_text(ERROR_PROPERTY_FORMAT) == "unsupported format for accessing property"
+        assert error_text(ERROR_COMMAND) == "error running command"
+        assert error_text(ERROR_LOADING_FAILED) == "loading failed"
+        assert error_text(ERROR_GENERIC) == "something happened"
+        // Unknown error codes still return static text, copied into owned str.
+        assert error_text(-9999) == "unknown error"
+    }
+}
+
+test "matches libmpv C constants and struct layouts" {
+    provide { Lib, std.Unsafe } {
+        // Touch the FFI service so this test runs with the host environment.
+        let _ = api_version()
+
+        assert FORMAT_NONE == 0 && FORMAT_STRING == 1 && FORMAT_OSD_STRING == 2
+        assert FORMAT_FLAG == 3 && FORMAT_INT64 == 4 && FORMAT_DOUBLE == 5
+        assert FORMAT_NODE == 6 && FORMAT_NODE_ARRAY == 7 && FORMAT_NODE_MAP == 8
+        assert FORMAT_BYTE_ARRAY == 9
+
+        assert EVENT_NONE == 0 && EVENT_SHUTDOWN == 1 && EVENT_START_FILE == 6
+        assert EVENT_END_FILE == 7 && EVENT_FILE_LOADED == 8
+        assert EVENT_CLIENT_MESSAGE == 16 && EVENT_SEEK == 20
+        assert EVENT_PLAYBACK_RESTART == 21 && EVENT_PROPERTY_CHANGE == 22
+        assert EVENT_QUEUE_OVERFLOW == 24 && EVENT_HOOK == 25
+
+        assert END_EOF == 0 && END_STOP == 2 && END_QUIT == 3
+        assert END_ERROR == 4 && END_REDIRECT == 5
+
+        assert ERROR_NOMEM == -2 && ERROR_INVALID_PARAMETER == -4
+        assert ERROR_OPTION_NOT_FOUND == -5 && ERROR_OPTION_ERROR == -7
+        assert ERROR_PROPERTY_NOT_FOUND == -8 && ERROR_PROPERTY_FORMAT == -9
+        assert ERROR_COMMAND == -12 && ERROR_LOADING_FAILED == -13
+        assert ERROR_GENERIC == -20
+
+        // C ABI sizes on 64-bit Linux (and the layouts used by our externs).
+        assert std.mem.size_of<Handle>() == 8
+        assert std.mem.size_of<Node>() == 16
+        assert std.mem.size_of<NodeList>() == 24
+        assert std.mem.size_of<RawEvent>() == 24
+        assert std.mem.size_of<RawProperty>() == 24
+        assert std.mem.size_of<RawMessage>() == 16
+        assert std.mem.size_of<RawHook>() == 16
+        assert std.mem.size_of<RawEnd>() == 8
+        assert std.mem.size_of<Bounds>() == 32
+
+        // SAFE_DEFAULTS is the documented security baseline.
+        assert SAFE_DEFAULTS.len() == 4
+        assert SAFE_DEFAULTS[0].0 == "config" && SAFE_DEFAULTS[0].1 == "no"
+        assert SAFE_DEFAULTS[1].0 == "load-scripts" && SAFE_DEFAULTS[1].1 == "no"
+        assert SAFE_DEFAULTS[2].0 == "ytdl" && SAFE_DEFAULTS[2].1 == "no"
+        assert SAFE_DEFAULTS[3].0 == "tls-verify" && SAFE_DEFAULTS[3].1 == "yes"
+    }
+}
+
+test "opens with safe defaults, applies options in order, and closes" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([
+            ("vo", "null"), ("ao", "null"), ("idle", "yes"),
+            ("ytdl", "yes"), ("volume", "30"), ("volume", "55")
+        ])?
+        defer Player.close(move p)
+
+        assert p.get_property("config") == .Some("no")
+        assert p.get_property("load-scripts") == .Some("no")
+        assert p.get_property("tls-verify") == .Some("yes")
+        // Caller options are applied after safe defaults, in order.
+        assert p.get_property("ytdl") == .Some("yes")
+        assert p.get_property("vo") == .Some("null")
+        assert p.get_property("ao") == .Some("null")
+        assert p.get_property("idle") == .Some("yes")
+        let volume = p.get_property("volume") ?? ""
+        assert volume.starts_with("55")
+        let name = p.client_name()
+        assert name.len() > 0
+
+        // Bad option: option-not-found error, with matching error text.
+        match Player.open([("no-such-option", "1")]) {
+            .Ok(bad) => { Player.close(move bad); assert false }
+            .Err(err) => {
+                assert err.code == ERROR_OPTION_NOT_FOUND
+                assert err.text == error_text(err.code)
+            }
+        }
+        // Bad option value: option error (mpv reports -7 here).
+        match Player.open([("volume", "not-a-number")]) {
+            .Ok(bad) => { Player.close(move bad); assert false }
+            .Err(err) => {
+                assert err.code == ERROR_OPTION_ERROR
+                assert err.text == error_text(err.code)
+            }
+        }
+        // NUL bytes cannot be passed to C strings.
+        match Player.open([("vo\0bad", "null")]) {
+            .Ok(bad) => { Player.close(move bad); assert false }
+            .Err(err) => assert err.code == ERROR_INVALID_PARAMETER
+        }
+    }
+}
+
+test "sets and gets properties and reports errors" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+
+        assert p.set_property("pause", "yes") == 0
+        assert p.get_property("pause") == .Some("yes")
+        assert p.set_property("pause", "no") == 0
+        assert p.get_property("pause") == .Some("no")
+        assert p.set_property("mute", "yes") == 0
+        assert p.get_property("mute") == .Some("yes")
+        assert p.set_property("volume", "42.5") == 0
+        let volume = p.get_property("volume") ?? ""
+        assert volume.starts_with("42.5")
+
+        assert p.get_property("no-such-property") == .None
+        assert p.set_property("no-such-property", "1") == ERROR_PROPERTY_NOT_FOUND
+        // mpv 0.42 reports an unparsable property value as PROPERTY_FORMAT (-9).
+        assert p.set_property("volume", "not-a-number") == ERROR_PROPERTY_FORMAT
+        assert p.set_property("pause\0bad", "yes") == ERROR_INVALID_PARAMETER
+        assert p.set_property("pause", "yes\0bad") == ERROR_INVALID_PARAMETER
+        assert p.get_property("pause\0bad") == .None
+    }
+}
+
+test "runs commands, byte arguments, and input sections" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+
+        assert p.command(["set", "pause", "yes"]) == 0
+        assert p.get_property("pause") == .Some("yes")
+        assert p.command(["set", "pause", "no"]) == 0
+        assert p.get_property("pause") == .Some("no")
+
+        // mpv 0.42: unknown command name -> invalid parameter (-4); failing
+        // command execution -> ERROR_COMMAND (-12).
+        assert p.command(["definitely-not-a-command"]) == ERROR_INVALID_PARAMETER
+        assert p.command(["set", "no-such-property", "1"]) == ERROR_COMMAND
+        assert p.command(["set", "volume", "not-a-number"]) == ERROR_COMMAND
+        assert p.command(["set", "pause\0bad", "yes"]) == ERROR_INVALID_PARAMETER
+
+        // Raw byte argument path (for non-UTF-8 Linux file names).
+        assert p.command_bytes(["set", "pause"], [121, 101, 115], []) == 0
+        assert p.get_property("pause") == .Some("yes")
+        assert p.command_bytes(["set", "pause"], [121, 0, 115], []) == ERROR_INVALID_PARAMETER
+
+        // Input sections are just commands; client_name builds script-binding.
+        let binding = "MBTN_LEFT script-binding ${p.client_name()}/press"
+        assert p.command(["define-section", "blood-mp-test", binding, "force"]) == 0
+        assert p.command(["enable-section", "blood-mp-test"]) == 0
+        assert p.command(["disable-section", "blood-mp-test"]) == 0
+    }
+}
+
+test "observes properties and decodes text, number, and unset events" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+
+        assert p.observe(1, "pause", FORMAT_STRING) == 0
+        assert p.observe(2, "volume", FORMAT_DOUBLE) == 0
+        assert p.observe(3, "mute", FORMAT_STRING) == 0
+        // `duration` exists but is unavailable while idle -> Unset event.
+        assert p.observe(4, "duration", FORMAT_DOUBLE) == 0
+
+        let total: u64 = 0
+        let saw_pause = false
+        let saw_volume = false
+        let saw_mute = false
+        let saw_duration_unset = false
+        let _ = loop (i: u64 = 0) {
+            if i >= 60 { break }
+            match p.wait(0.05) {
+                .Text(token, s) => {
+                    if token == 1 { assert s == "no"; saw_pause = true; total += 1 }
+                    else if token == 3 { assert s == "no"; saw_mute = true; total += 1 }
+                }
+                .Number(token, v) => {
+                    if token == 2 {
+                        assert v > 99.9 && v < 100.1
+                        saw_volume = true
+                        total += 1
+                    }
+                }
+                .Unset(token) => {
+                    if token == 4 { saw_duration_unset = true; total += 1 }
+                }
+                _ => {}
+            }
+            if total == 4 { break }
+            continue(i + 1)
+        }
+        assert total == 4
+        assert saw_pause && saw_volume && saw_mute && saw_duration_unset
+
+        // Property changes arrive with the caller's token.
+        assert p.set_property("pause", "yes") == 0
+        let changed = loop (i: u64 = 0) {
+            if i >= 60 { break false }
+            match p.wait(0.05) {
+                .Text(token, s) => break token == 1 && s == "yes",
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        assert changed
+
+        assert p.set_property("volume", "42.5") == 0
+        let volume_ok = loop (i: u64 = 0) {
+            if i >= 60 { break false }
+            match p.wait(0.05) {
+                .Number(token, v) => break token == 2 && v > 42.4 && v < 42.6,
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        assert volume_ok
+
+        // Unobserve stops events for that token (returns removed count).
+        assert p.unobserve(1) == 1
+        assert p.set_property("pause", "no") == 0
+        let unexpected = loop (i: u64 = 0, saw: bool = false) {
+            if i >= 10 { break saw }
+            match p.wait(0.05) {
+                .Text(token, _) => {
+                    if token == 1 { continue(i + 1, true) }
+                    continue(i + 1, saw)
+                }
+                .None => continue(i + 1, saw),
+                _ => continue(i + 1, saw),
+            }
+        }
+        assert !unexpected
+
+        // Observed-but-missing properties are accepted and can be removed;
+        // invalid formats and NUL names are rejected.
+        assert p.observe(9, "no-such-property", FORMAT_STRING) == 0
+        assert p.unobserve(9) == 1
+        assert p.observe(10, "volume", 999) == ERROR_PROPERTY_FORMAT
+        assert p.observe(11, "pause\0bad", FORMAT_STRING) == ERROR_INVALID_PARAMETER
+        assert p.unobserve(11) >= 0
+    }
+}
+
+test "sends client messages" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+        let name = p.client_name()
+        assert name.len() > 0
+
+        // MPV_EVENT_CLIENT_MESSAGE is enabled by default; script-message-to
+        // targets this handle's client name, and script-message broadcasts.
+        assert p.command(["script-message-to", name, "hello", "world"]) == 0
+        let first = loop (i: u64 = 0) {
+            if i >= 60 { break Event.None }
+            match p.wait(0.05) {
+                .Message(args) => break .Message(args),
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        match first {
+            .Message(args) => {
+                assert args.len() == 2
+                assert args[0] == "hello"
+                assert args[1] == "world"
+            }
+            _ => assert false,
+        }
+
+        assert p.command(["script-message", "ping", "1"]) == 0
+        let second = loop (i: u64 = 0) {
+            if i >= 60 { break Event.None }
+            match p.wait(0.05) {
+                .Message(args) => break .Message(args),
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        match second {
+            .Message(args) => {
+                assert args.len() == 2 && args[0] == "ping" && args[1] == "1"
+            }
+            _ => assert false,
+        }
+    }
+}
+
+test "loads generated media and decodes lifecycle events" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+
+        // Generated silent audio, no file on disk, no display/audio device.
+        assert p.command(["loadfile", "av://lavfi:sine=duration=0.2"]) == 0
+        let loaded = false
+        let restarted = false
+        let ended = loop (i: u64 = 0) {
+            if i >= 200 { break Event.None }
+            match p.wait(0.05) {
+                .Loaded => { loaded = true; continue(i + 1) }
+                .PlaybackRestart => { restarted = true; continue(i + 1) }
+                .Ended(reason) => break .Ended(reason),
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        assert loaded && restarted
+        match ended {
+            .Ended(.Finished) => {}
+            _ => assert false,
+        }
+
+        // Missing file -> END_FILE with reason ERROR and "loading failed".
+        assert p.command(["loadfile", "/definitely/no/such/file.mp4"]) == 0
+        match wait_ended(p, 100) {
+            .Ended(.Failed(msg)) => assert msg == error_text(ERROR_LOADING_FAILED),
+            _ => assert false,
+        }
+
+        // Seek emits Seeked + PlaybackRestart; stop emits Ended(Stopped).
+        assert p.command(["loadfile", "av://lavfi:sine=duration=5.0"]) == 0
+        assert wait_loaded(p, 100)
+        assert p.command(["seek", "0.1", "absolute"]) == 0
+        let saw_seek = false
+        let saw_restart = false
+        let _ = loop (i: u64 = 0) {
+            if i >= 100 { break }
+            match p.wait(0.05) {
+                .Seeked => { saw_seek = true }
+                .PlaybackRestart => { saw_restart = true }
+                .Ended(_) => break,
+                .None => {}
+                _ => {}
+            }
+            if saw_seek && saw_restart { break }
+            continue(i + 1)
+        }
+        assert saw_seek && saw_restart
+        assert p.command(["stop"]) == 0
+        match wait_ended(p, 100) {
+            .Ended(.Stopped) => {}
+            _ => assert false,
+        }
+
+        // Quit on a loaded file emits Ended(Quit) and then Shutdown.
+        assert p.command(["loadfile", "av://lavfi:sine=duration=5.0"]) == 0
+        assert wait_loaded(p, 100)
+        assert p.command(["quit"]) == 0
+        let saw_quit = false
+        let saw_shutdown = false
+        let _ = loop (i: u64 = 0) {
+            if i >= 100 { break }
+            match p.wait(0.05) {
+                .Ended(.Quit) => { saw_quit = true; continue(i + 1) }
+                .Shutdown => { saw_shutdown = true; break }
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        assert saw_quit && saw_shutdown
+    }
+}
+
+test "stops at hooks and continues them" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+        assert p.hook(77, "on_load") == 0
+        assert p.hook(78, "no\0bad") == ERROR_INVALID_PARAMETER
+        assert p.command(["loadfile", "av://lavfi:sine=duration=0.2"]) == 0
+
+        let saw_hook = false
+        let saw_loaded = false
+        let ended = loop (i: u64 = 0) {
+            if i >= 200 { break Event.None }
+            match p.wait(0.05) {
+                .Hook(token, id) => {
+                    assert token == 77
+                    assert id > 0
+                    assert p.proceed(id) == 0
+                    saw_hook = true
+                    continue(i + 1)
+                }
+                .Loaded => { saw_loaded = true; continue(i + 1) }
+                .Ended(reason) => break .Ended(reason),
+                .None => continue(i + 1),
+                _ => continue(i + 1),
+            }
+        }
+        assert saw_hook && saw_loaded
+        match ended {
+            .Ended(.Finished) => {}
+            _ => assert false,
+        }
+    }
+}
+
+test "sends, measures, and clears osd overlays" {
+    provide { Lib, std.Unsafe } {
+        let p = Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer Player.close(move p)
+        let ass = "Dialogue: 0,0:00:00.00,0:00:05.00,OSD,,0,0,0,,Hello"
+        assert p.overlay(ass, 720) == 0
+        let (bounds, code) = p.measure(ass, 720)
+        assert code == 0
+        // With vo=null mpv 0.42 still computes bounds from a fallback canvas:
+        // observed 16,18,704,57 at res_y=720. Assert only the stable shape.
+        assert bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0
+        assert bounds.width() > 0.0 && bounds.height() > 0.0
+        assert bounds.x0 >= 0.0 && bounds.y0 >= 0.0
+        let b = Bounds { x0: 10.0, y0: 20.0, x1: 30.0, y1: 55.0 }
+        assert b.width() == 20.0 && b.height() == 35.0
+
+        assert p.overlay("", 720) == 0
+        let (empty, clear_code) = p.measure("", 720)
+        assert clear_code == 0
+        assert empty.width() == 0.0 && empty.height() == 0.0
+        assert p.overlay("bad\0ass", 720) == ERROR_INVALID_PARAMETER
+    }
+}
