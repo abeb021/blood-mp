@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_TIMEOUT_MS: "120000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld libmpv-dev ffmpeg
+          clang --version
+          ld.lld --version
+          pkg-config --modversion mpv || true
+          ldconfig -p | grep 'libmpv\.so\.2'
+          ls -l /usr/lib/x86_64-linux-gnu/libmpv.so*
+
+      - name: Install Blood
+        uses: anomalyco/blood/.github/actions/setup-blood@v0.0.26
+
+      - name: Show toolchain
+        run: blood --version
+
+      - name: Check
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: Test
+        run: |
+          set +e
+          output=$(blood test 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          # A workspace with no tests yet is refused with exit code 2; that is not a failure
+          # until the first test lands.
+          if [ "$status" -eq 2 ] && grep -q 'no matching tests' <<<"$output"; then
+            echo "No Blood tests in this workspace yet; skipping blood test."
+            exit 0
+          fi
+          exit "$status"
+
+      - name: Build
+        run: |
+          mkdir -p build
+          blood build -o build/blood-mp
+          file build/blood-mp
+          ldd build/blood-mp
+
+      - name: Smoke run
+        run: |
+          timeout 15 ./build/blood-mp --version

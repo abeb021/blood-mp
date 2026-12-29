@@ -1,0 +1,23 @@
+/// `blood-mp`: command entry.
+namespace blood_mp
+
+shareable extern service Lib {
+    fn api_version() -> u64 = "mpv_client_api_version"
+    fn create() -> Option<std.ffi.MutPtr<u8>> = "mpv_create"
+    fn initialize(h: std.ffi.MutPtr<u8>) -> i32 = "mpv_initialize"
+    fn terminate(h: std.ffi.MutPtr<u8>) = "mpv_terminate_destroy"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { Lib } {
+        let v = Lib.api_version()
+        let hi = v >> 16
+        let lo = v & 0xffff
+        std.sys.Stdio.write_out("blood-mp: libmpv $hi.$lo\n") ?? ()
+        let .Some(h) = Lib.create() else { return 1 }
+        let code = Lib.initialize(h)
+        Lib.terminate(h)
+        if code < 0 { return 1 }
+        0
+    }
+}

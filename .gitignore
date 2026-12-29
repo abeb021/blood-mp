@@ -1,0 +1,15 @@
+build/
+.build/
+result
+result-*
+.direnv/
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+.DS_Store
+
+.blood/
+
+/competitors/
