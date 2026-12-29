@@ -147,7 +147,6 @@ track/chapter menus remain M2 items; hardening/audit fixes are in progress.**
       (HM `defaultForVideo` opt-in, default false; NixOS module default true, gated on
       `xdg.mime.enable`; HM owns/backs up `mimeapps.list` when enabled; native-only package
       builds; closure links `mpv-unwrapped`).
-- [ ] Tanjun Desktop integration: launch/ipc group; optional palette/font sync.
 - [ ] MPRIS/D-Bus media controls (`playerctl` compatibility) if feasible in Blood.
 - [ ] Benchmarks vs mpv: start, memory, CPU, dropped frames, controller hidden/visible; record in
       `bench/` and README.

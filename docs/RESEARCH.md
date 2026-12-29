@@ -26,7 +26,6 @@ Name: `blood-mp` (Blood Media Player)
    - Linux/**Wayland-first** on **niri and Hyprland**.
    - **First-class Nix flake + dev shell**, NixOS and Home Manager modules, desktop entry/icon;
      no external Blood dependency, only `libmpv` (from `mpv-unwrapped`) as a runtime library.
-   - **Tanjun Desktop integration** (IPC group, launch actions, optional palette/fonts) later.
    - First-party UX: playlist/queue panel, chapters, subtitle/track pickers, resume, A-B loop,
      config hot-reload, visible hardware-decode state.
    - Clean MIT code, reproducible Nix builds, real tests/benchmarks against mpv.
@@ -91,7 +90,7 @@ one small `src/mpv.blood`, use a tiny symbol set, expose an owned wrapper, and t
 | --- | --- | --- | --- | --- |
 | **A. mpv-owned window + ASS overlay** | libmpv opens/renders the video window; Blood draws controller via `osd-overlay` and gets input via mpv sections | Fastest; libmpv handles Wayland/X11/Win/macOS, hwdec, subtitles, HDR, drag-drop, fullscreen; small surface | UI limited to ASS primitives (enough for rich controller); manual hit testing; no embedding | **Chosen for v1** |
 | B. Embedded mpv window (`wid`) | We create window and pass its ID to mpv | Custom shell integration | `--wid` documented for X11/win32/Android, not Wayland; needs platform window code | Rejected for v1 |
-| C. libmpv render API + Blood window | mpv renders into our SW/OpenGL framebuffer; Blood draws UI | Total control; custom UI/embedding/Tanjun visuals | Needs own window + GL context + input + presentation; Blood UI lacks a Linux external-texture path (anomalyco/blood#420); much bigger | Deferred (M4/later) |
+| C. libmpv render API + Blood window | mpv renders into our SW/OpenGL framebuffer; Blood draws UI | Total control; custom UI/embedding | Needs own window + GL context + input + presentation; Blood UI lacks a Linux external-texture path (anomalyco/blood#420); much bigger | Deferred (M4/later) |
 | D. Terminal TUI | mpv window + TUI controls | Small; easy tests | Not a desktop-class player UX | Optional `--tui` later |
 
 ### 4.2 v1 data flow
@@ -230,7 +229,6 @@ implemented; config persistence/settings UI and input.conf support are not part 
   MIME defaults are opt-in via `defaultForVideo = true` (default false), the NixOS module
   defaults `defaultForVideo = true` gated on `xdg.mime.enable`, and Home Manager owns/backs up
   `mimeapps.list` when enabled.)
-- Tanjun Desktop integration (launcher/IPC, optional palette/font sync).
 - MPRIS/D-Bus controls if feasible in Blood.
 - Benchmarks vs mpv (startup, memory, CPU, dropped frames) in `bench/`.
 

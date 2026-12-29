@@ -53,7 +53,6 @@ written in Blood:
 - **NixOS/Nix first-class:** flake package, dev shell, desktop entry/icon, and NixOS/Home
   Manager modules (`nixosModules.default`, `homeManagerModules.default`); the Nix build only
   needs the Blood toolchain/clang/lld and `libmpv` (linked from `mpv-unwrapped`) at link/runtime.
-- **Tanjun integration later:** IPC/launch from Tanjun Desktop; optional shared theming.
 - **No custom codecs:** libmpv/FFmpeg does decoding and output.
 
 ## Stack
