@@ -1,0 +1,272 @@
+namespace blood_mp
+
+priv fn cli_error(args: [str]) -> CliError {
+    match try parse_cli(args) {
+        .Err(e) => e,
+        .Ok(_) => CliError.InvalidOption { arg: "<unexpected success>" },
+    }
+}
+
+test "cli: help and version flags" {
+    let help = parse_cli(["--help"])?
+    assert help.help && !help.version && cli_is_help(help) && !cli_is_version(help) && !cli_is_play(help)
+    assert cli_action(help) == .Help
+    assert help.inputs.len() == 0 && help.options.len() == 0
+
+    let short = parse_cli(["-h"])?
+    assert short.help && cli_is_help(short)
+
+    let version = parse_cli(["--version"])?
+    assert version.version && !version.help && cli_is_version(version) && !cli_is_play(version)
+    assert cli_action(version) == .Version
+
+    let short_v = parse_cli(["-V"])?
+    assert short_v.version && cli_is_version(short_v)
+
+    // --help wins when both are present, regardless of order.
+    assert cli_is_help(parse_cli(["--version", "--help"])?)
+    assert cli_is_help(parse_cli(["--help", "--version"])?)
+
+    // Flags are recognized after positionals too (until --).
+    let after = parse_cli(["movie.mkv", "--help"])?
+    assert cli_is_help(after) && after.inputs.len() == 1 && after.inputs[0] == "movie.mkv"
+}
+
+test "cli: help and version text" {
+    let help = cli_help_text()
+    assert help.starts_with("usage: blood-mp [options] [--] [FILE|URL ...]\n")
+    assert help.contains("-h, --help")
+    assert help.contains("-V, --version")
+    assert help.contains("--config-dir DIR")
+    assert help.contains("--config-dir=DIR")
+    assert help.contains("--no-config")
+    assert help.contains("--hwdec=auto-safe")
+    assert help.contains("security") || help.contains("Dangerous")
+    assert help.ends_with("\n")
+
+    let version = cli_version_text()
+    assert version == "blood-mp 0.1.0\n"
+}
+
+test "cli: empty arguments mean play with no inputs" {
+    let cli = parse_cli([])?
+    assert cli_is_play(cli) && cli_action(cli) == .Play
+    assert cli.inputs.len() == 0 && cli.options.len() == 0
+    assert cli.config_dir is .None && !cli.no_config && !cli.help && !cli.version
+}
+
+test "cli: positional inputs form an ordered playlist" {
+    let cli = parse_cli(["one.mkv", "two.mp4", "three.webm"])?
+    assert cli.inputs.len() == 3
+    assert cli.inputs[0] == "one.mkv" && cli.inputs[1] == "two.mp4" && cli.inputs[2] == "three.webm"
+    assert cli_is_play(cli)
+
+    let urls = parse_cli(["https://example.com/a.m3u8?token=abc", "http://example.com:8080/b.mp4"])?
+    assert urls.inputs.len() == 2
+    assert urls.inputs[0] == "https://example.com/a.m3u8?token=abc"
+    assert urls.inputs[1] == "http://example.com:8080/b.mp4"
+}
+
+test "cli: dash is stdin and -- ends option parsing" {
+    let stdin = parse_cli(["-"])?
+    assert stdin.inputs.len() == 1 && stdin.inputs[0] == "-"
+
+    let dashed = parse_cli(["--", "-foo.mkv", "--help", "--", "-x"])?
+    assert dashed.inputs.len() == 4
+    assert dashed.inputs[0] == "-foo.mkv"
+    assert dashed.inputs[1] == "--help"
+    assert dashed.inputs[2] == "--"
+    assert dashed.inputs[3] == "-x"
+    assert !dashed.help && dashed.options.len() == 0
+
+    // Options may appear after the first positional, and "--" stops only what follows.
+    let mixed = parse_cli(["first.mkv", "--hwdec=auto-safe", "second.mkv"])?
+    assert mixed.inputs.len() == 2 && mixed.inputs[0] == "first.mkv" && mixed.inputs[1] == "second.mkv"
+    assert mixed.options.len() == 1 && mixed.options[0].name == "hwdec"
+}
+
+test "cli: our config flags" {
+    let eq = parse_cli(["--config-dir=/tmp/blood cfg", "movie.mkv"])?
+    assert eq.config_dir == .Some("/tmp/blood cfg") && eq.inputs[0] == "movie.mkv"
+
+    let spaced = parse_cli(["--config-dir", "/tmp/cfg", "--no-config"])?
+    assert spaced.config_dir == .Some("/tmp/cfg") && spaced.no_config
+
+    let no_cfg = parse_cli(["--no-config"])?
+    assert no_cfg.no_config && no_cfg.config_dir is .None && cli_is_play(no_cfg)
+
+    // Last --config-dir wins.
+    let dup = parse_cli(["--config-dir=/one", "--config-dir", "/two"])?
+    assert dup.config_dir == .Some("/two")
+
+    // A directory starting with -- can still be given with the = form.
+    let weird = parse_cli(["--config-dir=--strange"])?
+    assert weird.config_dir == .Some("--strange")
+}
+
+test "cli: missing and empty config-dir values are errors" {
+    let missing_end = cli_error(["--config-dir"])
+    let .MissingValue { option } = missing_end else { assert false; return }
+    assert option == "--config-dir"
+
+    // A following flag means the value was forgotten.
+    let missing_flag = cli_error(["--config-dir", "--no-config"])
+    assert missing_flag is .MissingValue { .. }
+    assert cli_error(["--config-dir", "-h"]) is .MissingValue { .. }
+
+    let empty_eq = cli_error(["--config-dir="])
+    let .EmptyValue { option } = empty_eq else { assert false; return }
+    assert option == "--config-dir"
+
+    let empty_arg = cli_error(["--config-dir", ""])
+    assert empty_arg is .EmptyValue { .. }
+}
+
+test "cli: pass-through options in mpv style" {
+    let cli = parse_cli(["--hwdec=auto-safe"])?
+    assert cli.options.len() == 1
+    let o = cli.options[0]
+    assert o.name == "hwdec" && o.value == "auto-safe" && !o.bare && !o.negated
+
+    let neg = parse_cli(["--no-osc"])?
+    let n = neg.options[0]
+    assert n.name == "osc" && n.value == "no" && n.bare && n.negated
+
+    let bare = parse_cli(["--osc"])?
+    let b = bare.options[0]
+    assert b.name == "osc" && b.value == "yes" && b.bare && !b.negated
+
+    // Unknown but harmless options are passed through.
+    let unknown = parse_cli(["--some-new-mpv-option=value"])?
+    assert unknown.options[0].name == "some-new-mpv-option" && unknown.options[0].value == "value"
+
+    // Values may contain '=', spaces and '#' (no trimming).
+    let complex = parse_cli(["--title=Hello = World #1"])?
+    assert complex.options[0].value == "Hello = World #1"
+
+    // External subtitle files stay allowed.
+    let sub = parse_cli(["--sub-file=subs/movie.en.srt"])?
+    assert sub.options[0].name == "sub-file" && sub.options[0].value == "subs/movie.en.srt"
+    let sub_bare = parse_cli(["--sub-file"])?
+    assert sub_bare.options[0].name == "sub-file" && sub_bare.options[0].value == "yes"
+}
+
+test "cli: pass-through order and duplicates are preserved" {
+    let cli = parse_cli([
+        "--volume=50",
+        "movie.mkv",
+        "--no-osc",
+        "--hwdec=auto-safe",
+        "--title=A=B",
+        "--volume=70",
+        "--volume=80",
+    ])?
+    assert cli.inputs.len() == 1 && cli.inputs[0] == "movie.mkv"
+    assert cli.options.len() == 6
+    assert cli.options[0].name == "volume" && cli.options[0].value == "50"
+    assert cli.options[1].name == "osc" && cli.options[1].value == "no"
+    assert cli.options[2].name == "hwdec" && cli.options[2].value == "auto-safe"
+    assert cli.options[3].name == "title" && cli.options[3].value == "A=B"
+    assert cli.options[4].name == "volume" && cli.options[4].value == "70"
+    assert cli.options[5].name == "volume" && cli.options[5].value == "80"
+    assert cli_option(cli, "volume") == .Some("80") && cli_option(cli, "osc") == .Some("no") && cli_option(cli, "nope") is .None
+    let pairs = cli_option_pairs(cli)
+    assert pairs.len() == 6
+    assert pairs[0].0 == "volume" && pairs[0].1 == "50"
+    assert pairs[5].0 == "volume" && pairs[5].1 == "80"
+}
+
+test "cli: dangerous options are denied" {
+    for arg in [
+        "--run=sh -c id",
+        "--no-run",
+        "--script=/tmp/evil.lua",
+        "--scripts=/tmp/a.lua,/tmp/b.lua",
+        "--script-opts=foo=bar",
+        "--script-opts-append=foo=bar",
+        "--scripts-append=/tmp/a.lua",
+        "--input-ipc-server=/tmp/mpv.sock",
+        "--input-ipc-client=fd://3",
+        "--log-file=/tmp/mpv.log",
+        "--config=yes",
+        "--no-config-dir",
+        "--load-scripts=yes",
+        "--load-commands=yes",
+        "--load-osd-console=yes",
+        "--load-auto-profiles=always",
+        "--include=/etc/mpv.conf",
+        "--input-conf=/tmp/input.conf",
+        "--ytdl=yes",
+        "--ytdl-format=best",
+        "--dump-stats=/tmp/stats",
+    ] {
+        let e = cli_error([arg.clone()])
+        assert e is .DeniedOption { .. }
+    }
+
+    let .DeniedOption { name, arg } = cli_error(["--script=/tmp/evil.lua"]) else { assert false; return }
+    assert name == "script" && arg == "--script=/tmp/evil.lua"
+
+    // --no-script has no value; it must be denied, not treated as valid negation.
+    let .DeniedOption { name, arg } = cli_error(["--no-script"]) else { assert false; return }
+    assert name == "script" && arg == "--no-script"
+}
+
+test "cli: denylist helper covers variants and allows normal options" {
+    assert cli_is_denied_option("run")
+    assert cli_is_denied_option("no-run")
+    assert cli_is_denied_option("script-opts-append")
+    assert cli_is_denied_option("scripts-append")
+    assert cli_is_denied_option("log-file-append")
+    assert cli_is_denied_option("ytdl")
+    assert cli_is_denied_option("ytdl-raw-options")
+    assert !cli_is_denied_option("osc")
+    assert !cli_is_denied_option("hwdec")
+    assert !cli_is_denied_option("sub-file")
+    assert !cli_is_denied_option("input-default-bindings")
+    assert !cli_is_denied_option("audio-file")
+}
+
+test "cli: malformed flags are rejected" {
+    let e = cli_error(["-x"])
+    let .UnknownOption { arg } = e else { assert false; return }
+    assert arg == "-x"
+    assert cli_error(["-hV"]) is .UnknownOption { .. }
+
+    assert cli_error(["--=x"]) is .InvalidOption { .. }
+    assert cli_error(["---foo"]) is .InvalidOption { .. }
+    assert cli_error(["--1foo=x"]) is .InvalidOption { .. }
+    assert cli_error(["--bad name=x"]) is .InvalidOption { .. }
+    assert cli_error(["--no-"]) is .InvalidOption { .. }
+    assert cli_error(["--no-foo=bar"]) is .InvalidOption { .. }
+    assert cli_error(["--no-script=yes"]) is .InvalidOption { .. }
+    assert cli_error(["--help=1"]) is .InvalidOption { .. }
+    assert cli_error(["--version=1"]) is .InvalidOption { .. }
+    assert cli_error(["--no-config=yes"]) is .InvalidOption { .. }
+
+    let empty = cli_error(["--foo="])
+    let .EmptyValue { option } = empty else { assert false; return }
+    assert option == "--foo"
+    assert cli_error(["--hwdec="]) is .EmptyValue { .. }
+}
+
+test "cli: error messages and exit-style report" {
+    let missing: CliError = .MissingValue { option: "--config-dir" }
+    assert cli_error_message(missing) == "--config-dir needs a value"
+    assert cli_error_report(missing) == "blood-mp: --config-dir needs a value\nTry 'blood-mp --help' for more information.\n"
+    assert cli_error_exit_code(missing) == 2
+
+    let empty: CliError = .EmptyValue { option: "--foo" }
+    assert cli_error_message(empty) == "--foo needs a non-empty value"
+
+    let unknown: CliError = .UnknownOption { arg: "-x" }
+    assert cli_error_message(unknown) == "unknown option '-x'"
+
+    let invalid: CliError = .InvalidOption { arg: "---" }
+    assert cli_error_message(invalid) == "malformed option '---'"
+
+    let denied: CliError = .DeniedOption { name: "script", arg: "--script=x.lua" }
+    assert cli_error_message(denied) == "option 'script' is not allowed for security reasons"
+    assert cli_error_report(denied).starts_with("blood-mp: option 'script' is not allowed")
+    assert cli_error_exit_code(denied) == 2
+}

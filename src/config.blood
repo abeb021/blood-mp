@@ -1,0 +1,420 @@
+namespace blood_mp
+
+/// Default directory name under the user's config root.
+pub const CONFIG_DIR_NAME: str = "blood-mp"
+/// Our own settings file.
+pub const CONFIG_FILE_NAME: str = "config.conf"
+/// Optional mpv-native options file; its path is handed to libmpv, not parsed here.
+pub const MPV_CONFIG_FILE_NAME: str = "mpv.conf"
+/// Optional mpv-native key bindings file; its path is handed to libmpv, not parsed here.
+pub const INPUT_CONFIG_FILE_NAME: str = "input.conf"
+
+const UTF8_BOM: str = "\u{FEFF}"
+
+/// Parsed `config.conf`: unique keys in first-appearance order, last value wins.
+@derive(Eq, Show)
+pub struct Config {
+    pub entries: Vec<(str, str)> = []
+}
+
+/// Where configuration files live for one config directory.
+@derive(Eq, Show)
+pub struct ConfigPaths {
+    pub dir: str
+    pub config: str
+    pub mpv: str
+    pub input: str
+}
+
+/// Problem found while parsing or editing a config file.
+@derive(Eq, Show)
+pub enum ConfigError {
+    /// A non-comment line has no `=`.
+    MissingEquals { line: u64 }
+    /// A line starts with `=` (or has only whitespace before it).
+    EmptyKey { line: u64 }
+    /// A key contains characters outside `[A-Za-z0-9._-]`.
+    InvalidKey { line: u64, key: str }
+    /// `set_key` was given an invalid key name.
+    InvalidKeyName { key: str }
+    /// `set_key` was given a value containing CR or LF.
+    InvalidValue { key: str }
+}
+
+/// Resolves the config directory: explicit CLI directory, else an absolute
+/// non-empty XDG_CONFIG_HOME/blood-mp, else HOME/.config/blood-mp.
+/// Returns None when none of them is available.
+pub fn Config.dir_from(cli_dir: Option<str>, xdg_config_home: Option<str>, home: Option<str>) -> Option<str> {
+    config_dir_from(cli_dir, xdg_config_home, home)
+}
+
+priv fn config_dir_from(cli_dir: Option<str>, xdg_config_home: Option<str>, home: Option<str>) -> Option<str> {
+    if cli_dir is .Some(d) && d.len() > 0 {
+        return .Some(d.clone())
+    }
+    if xdg_config_home is .Some(x) && x.len() > 0 && x.starts_with("/") {
+        return .Some(std.path.join(x, CONFIG_DIR_NAME))
+    }
+    if home is .Some(h) && h.len() > 0 {
+        return .Some(std.path.join(std.path.join(h, ".config"), CONFIG_DIR_NAME))
+    }
+    .None
+}
+
+/// Resolves the config directory from the process environment, honoring an
+/// explicit `--config-dir` override.
+pub fn Config.dir(cli_dir: Option<str>) -> Option<str> needs { std.sys.Env } {
+    config_dir(cli_dir)
+}
+
+priv fn config_dir(cli_dir: Option<str>) -> Option<str> needs { std.sys.Env } {
+    config_dir_from(
+        cli_dir,
+        std.sys.Env.var_non_empty("XDG_CONFIG_HOME"),
+        std.sys.Env.var_non_empty("HOME"),
+    )
+}
+
+/// Resolves the default config directory from the process environment.
+pub fn Config.default_dir() -> Option<str> needs { std.sys.Env } {
+    config_default_dir()
+}
+
+priv fn config_default_dir() -> Option<str> needs { std.sys.Env } {
+    config_dir(.None)
+}
+
+/// The three paths under one config directory.
+pub fn ConfigPaths.at(dir: str) -> ConfigPaths {
+    config_paths_at(dir)
+}
+
+priv fn config_paths_at(dir: str) -> ConfigPaths {
+    ConfigPaths {
+        dir: dir.clone(),
+        config: std.path.join(dir, CONFIG_FILE_NAME),
+        mpv: std.path.join(dir, MPV_CONFIG_FILE_NAME),
+        input: std.path.join(dir, INPUT_CONFIG_FILE_NAME),
+    }
+}
+
+/// Paths of optional mpv.conf and input.conf if those files exist; None for a
+/// missing file. Only paths are prepared: mpv parses them itself.
+pub fn ConfigPaths.optional(p: ConfigPaths) -> (Option<str>, Option<str>) needs { std.sys.Fs } {
+    config_paths_optional(p)
+}
+
+priv fn config_paths_optional(p: ConfigPaths) -> (Option<str>, Option<str>) needs { std.sys.Fs } {
+    let mpv: Option<str> = if config_file_exists(p.mpv) { .Some(p.mpv.clone()) } else { .None }
+    let input: Option<str> = if config_file_exists(p.input) { .Some(p.input.clone()) } else { .None }
+    (mpv, input)
+}
+
+/// Parses `config.conf` text.
+///
+/// UTF-8 text (a leading BOM is ignored), one `key=value` per line. Blank lines
+/// and lines whose first non-whitespace character is `#` or `;` are comments.
+/// Key and value are trimmed. There are no inline comments and no quote
+/// handling: everything after the first `=` up to the end of the line is the
+/// value. Duplicate keys are allowed; the last value wins.
+pub fn Config.parse(text: str) -> Config fails { ConfigError } {
+    config_parse(text)?
+}
+
+priv fn config_parse(text: str) -> Config fails { ConfigError } {
+    let body = strip_bom(text)
+    let lines = std.text.lines(body)
+    let out = Config {}
+    for i in 0..lines.len() {
+        let n = i + 1
+        let line = std.text.trim(lines[i])
+        if line == "" || line.starts_with("#") || line.starts_with(";") {
+            continue
+        }
+        if !line.contains("=") {
+            fail ConfigError.MissingEquals { line: n }
+        }
+        let at = line.find("=") ?? 0
+        let key = std.text.trim(line[..at])
+        if key == "" {
+            fail ConfigError.EmptyKey { line: n }
+        }
+        if !valid_key(key) {
+            fail ConfigError.InvalidKey { line: n, key: key.clone() }
+        }
+        let value = std.text.trim(line[at + 1..])
+        let existing: Option<u64> = .None
+        for j in 0..out.entries.len() {
+            if out.entries[j].0 == key {
+                existing = .Some(j)
+                break
+            }
+        }
+        if existing is .Some(j) {
+            out.entries[j].1 = value.clone()
+        } else {
+            out.entries.push((key.clone(), value.clone()))
+        }
+    }
+    out
+}
+
+/// Value of `key`, or None.
+pub fn Config.get(c: Config, key: str) -> Option<str> {
+    config_get(c, key)
+}
+
+priv fn config_get(c: Config, key: str) -> Option<str> {
+    for e in c.entries {
+        if e.0 == key {
+            return .Some(e.1.clone())
+        }
+    }
+    .None
+}
+
+pub fn Config.contains(c: Config, key: str) -> bool {
+    config_contains(c, key)
+}
+
+priv fn config_contains(c: Config, key: str) -> bool {
+    for e in c.entries {
+        if e.0 == key {
+            return true
+        }
+    }
+    false
+}
+
+/// Boolean setting: yes/no, true/false, on/off, 1/0 (case-insensitive).
+/// None when the key is missing or the value is not a boolean.
+pub fn Config.get_bool(c: Config, key: str) -> Option<bool> {
+    config_get_bool(c, key)
+}
+
+priv fn config_get_bool(c: Config, key: str) -> Option<bool> {
+    match config_get(c, key) {
+        .Some(v) => config_parse_bool(v),
+        .None => .None,
+    }
+}
+
+pub fn Config.parse_bool(value: str) -> Option<bool> {
+    config_parse_bool(value)
+}
+
+priv fn config_parse_bool(value: str) -> Option<bool> {
+    let v = std.text.lower(std.text.trim(value))
+    if v == "yes" || v == "true" || v == "on" || v == "1" {
+        .Some(true)
+    } else if v == "no" || v == "false" || v == "off" || v == "0" {
+        .Some(false)
+    } else {
+        .None
+    }
+}
+
+/// Floating-point setting; None when missing or malformed.
+pub fn Config.get_f64(c: Config, key: str) -> Option<f64> {
+    config_get_f64(c, key)
+}
+
+priv fn config_get_f64(c: Config, key: str) -> Option<f64> {
+    match config_get(c, key) {
+        .Some(v) => config_parse_f64(v),
+        .None => .None,
+    }
+}
+
+pub fn Config.parse_f64(value: str) -> Option<f64> {
+    config_parse_f64(value)
+}
+
+priv fn config_parse_f64(value: str) -> Option<f64> {
+    try {
+        .Some(std.num.parse_f64(std.text.trim(value))?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Color setting as 0xRRGGBB or 0xAARRGGBB. Accepts 6 or 8 hex digits with
+/// an optional leading `#`; None when missing or malformed.
+pub fn Config.get_color(c: Config, key: str) -> Option<u32> {
+    config_get_color(c, key)
+}
+
+priv fn config_get_color(c: Config, key: str) -> Option<u32> {
+    match config_get(c, key) {
+        .Some(v) => config_parse_color(v),
+        .None => .None,
+    }
+}
+
+pub fn Config.parse_color(value: str) -> Option<u32> {
+    config_parse_color(value)
+}
+
+priv fn config_parse_color(value: str) -> Option<u32> {
+    let v = std.text.trim(value).clone()
+    if v.starts_with("#") {
+        v = v[1..].clone()
+    }
+    if v.len() != 6 && v.len() != 8 {
+        return .None
+    }
+    let n: u32 = 0
+    for i in 0..v.len() {
+        let d = match hex_digit(v.byte(i)) {
+            .Some(d) => d,
+            .None => return .None,
+        }
+        n = n * 16 + d
+    }
+    .Some(n)
+}
+
+priv fn hex_digit(b: u8) -> Option<u32> {
+    if b >= 48 && b <= 57 {
+        .Some((b - 48).to_u32())
+    } else if b >= 65 && b <= 70 {
+        .Some((b - 55).to_u32())
+    } else if b >= 97 && b <= 102 {
+        .Some((b - 87).to_u32())
+    } else {
+        .None
+    }
+}
+
+/// Returns `text` with `key` set to `value`, preserving comments, blank lines,
+/// unrelated lines, BOM, CRLF/LF style and (for replacements) trailing newline.
+///
+/// The last active definition of `key` is replaced in place; if there is none,
+/// `key=value` is appended. Commented lines like `#key=old` are never treated
+/// as active and stay untouched. The replaced/appended line is written
+/// canonically as `key=value`.
+pub fn Config.set_key(text: str, key: str, value: str) -> str fails { ConfigError } {
+    config_set_key(text, key, value)?
+}
+
+priv fn config_set_key(text: str, key: str, value: str) -> str fails { ConfigError } {
+    if !valid_key(key) {
+        fail ConfigError.InvalidKeyName { key: key.clone() }
+    }
+    if value.contains("\n") || value.contains("\r") {
+        fail ConfigError.InvalidValue { key: key.clone() }
+    }
+    let bom = text.starts_with(UTF8_BOM)
+    let body = if bom { text[3..].clone() } else { text.clone() }
+    let crlf = body.contains("\r\n")
+    let final_nl = body.ends_with("\n")
+    let sep = if crlf { "\r\n" } else { "\n" }
+    let lines = std.text.lines(body)
+
+    let found: Option<u64> = .None
+    for i in 0..lines.len() {
+        let trimmed = std.text.trim(lines[i])
+        if trimmed == "" || trimmed.starts_with("#") || trimmed.starts_with(";") {
+            continue
+        }
+        if !trimmed.contains("=") {
+            continue
+        }
+        let at = trimmed.find("=") ?? 0
+        if std.text.trim(trimmed[..at]) == key {
+            found = .Some(i)
+        }
+    }
+
+    let out = if bom { text[0..3].clone() } else { "" }
+    for i in 0..lines.len() {
+        if found == .Some(i) {
+            out.push("$key=$value")
+        } else {
+            out.push(lines[i].clone())
+        }
+        if i + 1 < lines.len() || final_nl {
+            out.push(sep)
+        }
+    }
+    if found is .None {
+        if lines.len() > 0 && !final_nl {
+            out.push(sep)
+        }
+        out.push("$key=$value")
+        out.push(sep)
+    }
+    out
+}
+
+/// Error text with a line number for parse errors.
+pub fn ConfigError.message(e: ConfigError) -> str {
+    config_error_message(e)
+}
+
+priv fn config_error_message(e: ConfigError) -> str {
+    match e {
+        ConfigError.MissingEquals { line } => "line $line: expected key=value",
+        ConfigError.EmptyKey { line } => "line $line: empty key before '='",
+        ConfigError.InvalidKey { line, key } => "line $line: invalid key '$key'",
+        ConfigError.InvalidKeyName { key } => "invalid key '$key'",
+        ConfigError.InvalidValue { key } => "value for '$key' must be a single line",
+    }
+}
+
+/// True when the file exists; any I/O error is reported as missing.
+pub fn Config.file_exists(path: str) -> bool needs { std.sys.Fs } {
+    config_file_exists(path)
+}
+
+priv fn config_file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) ?? false
+}
+
+/// Reads and parses a config file. Missing file yields an empty Config.
+pub fn Config.load(path: str) -> Config needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, ConfigError } {
+    config_load(path)?
+}
+
+priv fn config_load(path: str) -> Config needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, ConfigError } {
+    if !config_file_exists(path) {
+        return Config {}
+    }
+    config_parse(std.sys.Fs.read_text(path)?)?
+}
+
+/// Writes config text to `path` (caller creates parent directories).
+pub fn Config.save(path: str, text: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    config_save(path, text)?
+}
+
+priv fn config_save(path: str, text: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(path, text)?
+}
+
+priv fn strip_bom(text: str) -> str {
+    if text.starts_with(UTF8_BOM) {
+        text[3..].clone()
+    } else {
+        text.clone()
+    }
+}
+
+priv fn valid_key(key: str) -> bool {
+    if key.len() == 0 {
+        return false
+    }
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        let digit = b >= '0' && b <= '9'
+        if i == 0 {
+            if !letter {
+                return false
+            }
+        } else if !(letter || digit || b == '-' || b == '_' || b == '.') {
+            return false
+        }
+    }
+    true
+}
