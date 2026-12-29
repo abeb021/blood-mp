@@ -68,6 +68,9 @@ pub fn build_options(has_inputs: bool, passthrough: [(str, str)], mpv_conf_dir: 
     out.push(("input-terminal", "no"))
     out.push(("input-default-bindings", "yes"))
     out.push(("input-vo-keyboard", "yes"))
+    // Dropping files on the video window replaces the playlist; Shift+drop appends.
+    out.push(("drag-and-drop", "auto"))
+    out.push(("input-builtin-drag-and-drop", "yes"))
     out.push(("auto-window-resize", "no"))
     out.push(("keepaspect-window", "no"))
     out.push(("title", TITLE))
@@ -363,6 +366,16 @@ pub fn command_for(action: controller.Action) -> Option<Vec<str>> {
         .Previous => .Some(one("playlist-previous")),
         .Quit => .Some(one("quit")),
         .PlaylistPlay(i) => .Some(two("playlist-play-index", "${i}")),
+        .SpeedBy(d) => {
+            if d.is_finite() {
+                .Some(three("add", "speed", format_number(d)))
+            } else {
+                .None
+            }
+        }
+        .ToggleSubtitles => .Some(two("cycle", "sub-visibility")),
+        .NextSubtitle => .Some(two("cycle", "sub")),
+        .NextAudio => .Some(two("cycle", "audio")),
     }
 }
 

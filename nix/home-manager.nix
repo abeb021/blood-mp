@@ -31,6 +31,17 @@ in
         defaults.
       '';
     };
+
+    devBinary = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/home/you/src/blood-mp/build/blood-mp";
+      description = ''
+        Optional path to a locally built binary from a checkout. When set, a
+        `blood-mp-dev` command runs that binary directly, so rebuilding the checkout
+        with `scripts/dev build` does not require a Home Manager switch.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -38,6 +49,13 @@ in
       {
         home.packages = [ cfg.package ];
       }
+      (lib.mkIf (cfg.devBinary != null) {
+        home.packages = [
+          (pkgs.writeShellScriptBin "blood-mp-dev" ''
+            exec ${lib.escapeShellArg cfg.devBinary} "$@"
+          '')
+        ];
+      })
       (lib.mkIf cfg.defaultForVideo {
         xdg.mimeApps.enable = lib.mkDefault true;
         xdg.mimeApps.defaultApplications = lib.genAttrs videoMimeTypes (_: lib.mkDefault desktopFile);

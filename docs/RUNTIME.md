@@ -30,9 +30,10 @@ Pure builders and decoders:
   - `zoom`: `MBTN_LEFT_DBL` (toggle fullscreen).
   - `up`/`down`: `WHEEL_UP`/`WHEEL_DOWN` (volume over the bar).
   - `close`: `ESC` and `MBTN_RIGHT`.
-  - `key`: `SPACE`, `LEFT`/`RIGHT`, `UP`/`DOWN`, `m`/`M`, `f`/`F`, `q`/`Q`,
-    `n`/`N`, `p`/`P`, `<`, `>`.
-  - `menu`: `TAB`.
+  - `key`: `SPACE`/`k`, `LEFT`/`RIGHT`, `HOME`/`END`, `UP`/`DOWN`, `m`, `f`/`F11`,
+    `q`, `n`/`p`/`>`/`<`, `l` (playlist panel), `[`/`]` (speed), `v` (subtitles),
+    `j` (next subtitle), `a` (next audio).
+  - `menu`: `TAB` (playlist panel).
 - Section builders: `press_body`, `zoom_body`, `wheel_body`, `close_body`,
   `key_body`, `menu_body`, `mouse_body`, `keys_body`. Command helpers:
   `define_section_command` (with `force`), `enable_section_command`,
@@ -70,6 +71,7 @@ tick can retry. `Overlay.sync(p, state)` computes `state.draw()` and
 `idle=once`, `force-window=yes` (only when there are no inputs),
 `wayland-app-id=blood-mp`, `x11-name=blood-mp`, `terminal=no`,
 `input-terminal=no`, `input-default-bindings=yes`, `input-vo-keyboard=yes`,
+`drag-and-drop=auto`, `input-builtin-drag-and-drop=yes`,
 `auto-window-resize=no`, `keepaspect-window=no`, `title=blood-mp`; then
 optional `config=yes`/`config-dir=<dir>`; then every CLI pass-through option
 in command-line order.
@@ -149,9 +151,13 @@ non-finite).
   otherwise hides the controller.
 - `menu`: pressed maps to `controller.key_action("TAB")` (toggle menu).
 - `key`: pressed/repeated maps `ev.key` through `controller.key_action`
-  (`SPACE` pause, arrows seek/volume, `m` mute, `f` fullscreen, `q` quit,
-  `n`/`p` next/previous, `<`/`>` previous/next; `TAB` and `ESC` are handled by
-  the dedicated bindings above).
+  (`SPACE`/`k` pause, left/right seek, up/down volume, `Home`/`End` jump,
+  `m` mute, `f`/`F11` fullscreen, `q` quit, `n`/`p`/`<`/`>` previous/next,
+  `l` playlist panel, `[`/`]` speed, `v` subtitles, `j` next subtitle,
+  `a` next audio; `TAB` and `ESC` are handled by the dedicated bindings above).
+  Drag-and-drop is handled by mpv's built-in handler (`drag-and-drop=auto`):
+  dropped files replace the playlist and the observed playlist properties update
+  the panel.
 
 All bindings update `last_activity_ns` so the controller fades in.
 

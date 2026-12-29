@@ -70,6 +70,43 @@ On NixOS or Home Manager, import `nixosModules.default` or `homeManagerModules.d
 `programs.blood-mp.enable = true`; see [`docs/SETUP.md`](docs/SETUP.md) for snippets, MIME
 defaults and desktop integration.
 
+### Fast development loop (no Nix rebuild per change)
+
+```sh
+scripts/dev build      # blood check + blood build -> build/blood-mp
+scripts/dev test       # blood check + lint + tests
+scripts/dev run film.mkv
+```
+
+`scripts/dev` enters the flake dev shell only for the toolchain when needed; it never runs
+`nix build` or `home-manager switch`. For a launcher/desktop entry, set Home Manager
+`programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";` once and run
+`blood-mp-dev` afterwards.
+
+## Controls
+
+| Key / mouse | Action |
+| --- | --- |
+| `Space` / `k` | Play or pause |
+| `←` / `→` | Seek 5 s back or forward |
+| `Home` / `End` | Jump to start or end |
+| `↑` / `↓` | Volume +5% / -5% |
+| `m` | Mute |
+| `f` / `F11` | Fullscreen |
+| `[` / `]` | Speed -0.1x / +0.1x |
+| `v` | Subtitles on/off |
+| `j` | Next subtitle track |
+| `a` | Next audio track |
+| `n` / `p` or `>` / `<` | Next / previous playlist entry |
+| `Tab` / `l` | Open or close the playlist panel |
+| `Esc` or right click | Close the panel, otherwise hide the controls |
+| `s` | Screenshot (mpv default) |
+| `q` | Quit |
+| Drag seek circle / volume knob | Seek / set volume, committed on release |
+| Double click | Fullscreen |
+| Mouse wheel on the bar | Volume |
+| Drop files on the window | Replace the playlist (multiple files form a playlist; Shift+drop appends where mpv supports it) |
+
 ## Docs
 
 - [Setup and building](docs/SETUP.md)

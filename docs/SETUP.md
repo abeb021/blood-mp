@@ -27,6 +27,10 @@ blood lint
 blood test
 blood build -o build/blood-mp
 ./build/blood-mp
+
+# Or from any shell: enter the dev shell for the toolchain only, then build/run
+scripts/dev build
+scripts/dev run film.mkv
 ```
 
 Outside the shell:
@@ -112,6 +116,34 @@ The module adds the package to `home.packages`. With `defaultForVideo` enabled i
 video MIME defaults in `xdg.mimeApps.defaultApplications` and defaults
 `xdg.mimeApps.enable = true` (both overridable; existing associations win). Set
 `defaultForVideo = false` to leave `xdg.mimeApps` untouched.
+
+For local development, point the module at a built checkout once:
+
+```nix
+programs.blood-mp = {
+  enable = true;
+  devBinary = "/home/you/src/blood-mp/build/blood-mp";
+};
+```
+
+That installs a `blood-mp-dev` command that execs the checkout binary directly. After the next
+`home-manager switch`, rebuild code with `scripts/dev build` and run `blood-mp-dev` (or
+`scripts/dev run`) without switching Home Manager again.
+
+### Fast development loop (NixOS without reinstalling)
+
+`scripts/dev` wraps the build with the flake dev shell when needed, but never builds the Nix
+package or touches the system profile:
+
+```sh
+scripts/dev build            # blood check + blood build -o build/blood-mp
+scripts/dev test             # blood check + blood lint + blood test
+scripts/dev run film.mkv     # build and run build/blood-mp with arguments
+```
+
+Alternatively stay in `nix develop` once and run `blood check`, `blood build -o build/blood-mp`
+and `./build/blood-mp` directly. Nix rebuilds are only needed when `flake.nix`/`nix/*` change, not
+after editing `src/*.blood`.
 
 ### Desktop entry, icon and MIME associations
 

@@ -15,7 +15,10 @@ test "input: section bodies dispatch to script-binding" {
     assert m.contains("MBTN_RIGHT script-binding main/close\n")
 
     let k = keys_body("main")
-    for key in ["SPACE", "LEFT", "RIGHT", "UP", "DOWN", "m", "f", "q", "n", "p", "<", ">"] {
+    for key in [
+        "SPACE", "k", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
+        "m", "f", "F11", "q", "n", "p", "<", ">", "l", "[", "]", "v", "j", "a"
+    ] {
         let line = "$key script-binding main/key\n"
         assert k.contains(line)
     }

@@ -42,6 +42,10 @@ pub enum Action {
     OpenMenu(Target),
     CloseMenu,
     PlaylistPlay(u64),
+    SpeedBy(f64),
+    ToggleSubtitles,
+    NextSubtitle,
+    NextAudio,
 }
 
 /// Everything the controller draws and hit-tests, in OSD pixels. Coordinates of the
@@ -256,6 +260,11 @@ pub fn State.apply(mut s: State, action: Action) {
             s.menu_open = false
             if s.playlist_count == 0 || i < s.playlist_count {
                 s.playlist_index = i
+            }
+        }
+        .SpeedBy(d) => {
+            if d.is_finite() && s.speed.is_finite() {
+                s.speed = std.f64.clamp(s.speed + d, 0.25, 4.0)
             }
         }
         _ => {}
@@ -585,18 +594,25 @@ pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
 /// Keyboard binding mapping (mpv key names); `Action.None` for unbound keys.
 pub fn key_action(s: State, key: str) -> Action {
     match key {
-        "SPACE" => Action.TogglePause
+        "SPACE" | "k" | "K" => Action.TogglePause
         "LEFT" => Action.SeekBy(-SEEK_STEP)
         "RIGHT" => Action.SeekBy(SEEK_STEP)
+        "HOME" => Action.SeekTo(0.0)
+        "END" => if s.duration.is_finite() && s.duration > 0.0 { Action.SeekTo(s.duration) } else { Action.None }
         "UP" => Action.VolumeBy(WHEEL_VOLUME_STEP)
         "DOWN" => Action.VolumeBy(-WHEEL_VOLUME_STEP)
         "m" | "M" => Action.ToggleMute
-        "f" | "F" => Action.ToggleFullscreen
+        "f" | "F" | "F11" => Action.ToggleFullscreen
         "q" | "Q" => Action.Quit
         "n" | "N" | ">" => Action.Next
         "p" | "P" | "<" => Action.Previous
-        "TAB" => if s.menu_open { Action.CloseMenu } else { Action.OpenMenu(Target.Menu) }
+        "TAB" | "l" | "L" => if s.menu_open { Action.CloseMenu } else { Action.OpenMenu(Target.Menu) }
         "ESC" => if s.menu_open { Action.CloseMenu } else { Action.None }
+        "[" => Action.SpeedBy(-0.1)
+        "]" => Action.SpeedBy(0.1)
+        "v" | "V" => Action.ToggleSubtitles
+        "j" | "J" => Action.NextSubtitle
+        "a" | "A" => Action.NextAudio
         _ => Action.None
     }
 }

@@ -861,11 +861,40 @@ test "key_action maps playback, volume, menu and quit keys" {
     assert key_action(s, "p") is .Previous
     assert key_action(s, "<") is .Previous
     assert key_action(s, "TAB") is .OpenMenu(Target.Menu)
+    assert key_action(s, "l") is .OpenMenu(Target.Menu)
     assert key_action(s, "ESC") is .None
     assert key_action(s, "x") is .None
     s.menu_open = true
     assert key_action(s, "TAB") is .CloseMenu
+    assert key_action(s, "l") is .CloseMenu
     assert key_action(s, "ESC") is .CloseMenu
+    s.menu_open = false
+
+    // Extra playback controls.
+    assert key_action(s, "k") is .TogglePause
+    assert key_action(s, "F11") is .ToggleFullscreen
+    if key_action(s, "HOME") is .SeekTo(t) { assert near(t, 0.0) } else { assert false }
+    if key_action(s, "END") is .SeekTo(t) { assert near(t, 600.0) } else { assert false }
+    if key_action(s, "[") is .SpeedBy(d) { assert near(d, -0.1) } else { assert false }
+    if key_action(s, "]") is .SpeedBy(d) { assert near(d, 0.1) } else { assert false }
+    assert key_action(s, "v") is .ToggleSubtitles
+    assert key_action(s, "j") is .NextSubtitle
+    assert key_action(s, "a") is .NextAudio
+    s.duration = 0.0
+    assert key_action(s, "END") is .None
+}
+
+test "speed actions apply optimistically and stay in range" {
+    let s = sample(1280.0, 720.0)
+    s.speed = 1.0
+    s.apply(.SpeedBy(0.5))
+    assert near(s.speed, 1.5)
+    s.apply(.SpeedBy(-0.1))
+    assert near(s.speed, 1.4)
+    s.apply(.SpeedBy(100.0))
+    assert near(s.speed, 4.0)
+    s.apply(.SpeedBy(-100.0))
+    assert near(s.speed, 0.25)
 }
 
 test "degenerate viewports, state and pointer values do not trap" {

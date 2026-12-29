@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Fast development loop: rebuild the working tree without rebuilding Nix packages.
+# Usage: scripts/dev [build|test|run [args...]]
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+cmd="${1:-build}"
+case "$cmd" in
+  build|test|run) ;;
+  -h|--help|help)
+    printf 'usage: scripts/dev [build|test|run [args...]]\n'
+    printf '  build  blood check + blood build -o build/blood-mp\n'
+    printf '  test   blood check + blood lint + blood test\n'
+    printf '  run    build, then run build/blood-mp with the given arguments\n'
+    exit 0
+    ;;
+  *)
+    printf 'scripts/dev: unknown command: %s\nusage: scripts/dev [build|test|run [args...]]\n' "$cmd" >&2
+    exit 2
+    ;;
+esac
+
+# Outside `nix develop`, borrow the flake dev shell for the toolchain only.
+# This does not build or install the Nix package, so no home-manager switch is needed.
+if [ "${BLOOD_MP_DEV_IN_SHELL:-0}" != "1" ] && { [ -z "${BLOOD_CC:-}" ] || ! command -v blood >/dev/null 2>&1; }; then
+  export BLOOD_MP_DEV_IN_SHELL=1
+  exec nix develop --command "$script" "$@"
+fi
+
+case "$cmd" in
+  build)
+    blood check
+    blood build -o build/blood-mp
+    ;;
+  test)
+    blood check
+    blood lint
+    blood test
+    ;;
+  run)
+    shift
+    blood check
+    blood build -o build/blood-mp
+    exec ./build/blood-mp "$@"
+    ;;
+esac

@@ -56,8 +56,9 @@ pub fn close_body(client: str) -> str {
 pub fn key_body(client: str) -> str {
     let out = ""
     for key in [
-        "SPACE", "LEFT", "RIGHT", "UP", "DOWN",
-        "m", "M", "f", "F", "q", "Q", "n", "N", "p", "P", "<", ">"
+        "SPACE", "k", "K", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
+        "m", "M", "f", "F", "F11", "q", "Q", "n", "N", "p", "P", "<", ">",
+        "l", "L", "[", "]", "v", "V", "j", "J", "a", "A"
     ] {
         out.push(binding_line(key, client, KEY_BINDING))
     }
