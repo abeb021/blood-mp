@@ -4,37 +4,15 @@
 }:
 
 let
-  mpvLib = pkgs.lib.getLib pkgs.mpv;
+  # `mpv-unwrapped`'s `out` output provides libmpv.so.2 without the `mpv` wrapper's
+  # yt-dlp/Deno/ffmpeg-headless CLI closure.
+  mpvLib = pkgs.lib.getLib pkgs.mpv-unwrapped;
 
-  # Blood's native test runner clears LD_LIBRARY_PATH before running test binaries, so a
-  # binary linked with -lmpv cannot find libmpv.so.2 unless it carries an RPATH. BLOOD_CC is
-  # the one setting Blood always uses to invoke the C compiler, so wrap clang and add the
-  # mpv library directory as a RUNPATH on link steps. Test binaries and `blood build` output
-  # then run both inside and outside the dev shell without LD_LIBRARY_PATH.
-  clangWithMpvRpath = pkgs.writeShellScriptBin "blood-mp-clang" ''
-    link=1
-    input=0
-    for arg in "$@"; do
-      case "$arg" in
-        -c|-S|-E|-M|-MM|-fsyntax-only|--version|--help)
-          link=0
-          ;;
-        -)
-          input=1
-          ;;
-        -*)
-          ;;
-        *)
-          input=1
-          ;;
-      esac
-    done
-    if [ "$link" = 1 ] && [ "$input" = 1 ]; then
-      exec ${pkgs.clang}/bin/clang "$@" -Wl,-rpath,${mpvLib}/lib
-    else
-      exec ${pkgs.clang}/bin/clang "$@"
-    fi
-  '';
+  # Wrap clang so link steps carry an RPATH to libmpv (see nix/cc-wrapper.nix).
+  clangWithMpvRpath = pkgs.callPackage ./cc-wrapper.nix {
+    clang = pkgs.clang;
+    inherit mpvLib;
+  };
 in
 pkgs.mkShell {
   name = "blood-mp";
@@ -43,12 +21,15 @@ pkgs.mkShell {
     blood
     pkgs.clang
     pkgs.lld
-    pkgs.mpv
+    pkgs.mpv-unwrapped
     pkgs.git
     pkgs.python3
     pkgs.ffmpeg
     pkgs.pkg-config
     pkgs.cacert
+    pkgs.nixfmt
+    pkgs.shellcheck
+    pkgs.desktop-file-utils
   ];
 
   BLOOD_CC = "${clangWithMpvRpath}/bin/blood-mp-clang";

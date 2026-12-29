@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fast development loop: rebuild the working tree without rebuilding Nix packages.
-# Usage: scripts/dev [build|test|run [args...]|install-desktop]
+# Usage: scripts/dev [build|test|run [args...]|install-desktop|uninstall-desktop]
 set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
@@ -9,25 +9,89 @@ cd "$root"
 
 cmd="${1:-build}"
 
-install_desktop() {
-  local bin="$root/build/blood-mp"
-  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
-  local apps="$data/applications"
-  local icons="$data/icons/hicolor/scalable/apps"
-  mkdir -p "$apps" "$icons"
-  cp "$root/packaging/blood-mp.svg" "$icons/blood-mp.svg"
-  # Dev entry points at the checkout binary, so `scripts/dev build` updates it in place.
-  sed -e "s|^Exec=.*|Exec=$bin %U|" -e "s|^TryExec=.*|TryExec=$bin|" \
-    "$root/packaging/blood-mp.desktop" > "$apps/blood-mp.desktop"
-  chmod 644 "$apps/blood-mp.desktop" "$icons/blood-mp.svg"
+# Quote/escape a path as a single argument in the desktop entry `Exec` key: enclose it in
+# double quotes and escape the reserved characters per the XDG Desktop Entry spec. A literal
+# `%` is doubled so it is not expanded as a field code.
+desktop_exec_arg() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  value="${value//\`/\\\`}"
+  value="${value//\$/\\\$}"
+  value="${value//%/%%}"
+  printf '"%s"' "$value"
+}
+
+# Escape a desktop entry string value (e.g. TryExec) as a single path.
+desktop_string_value() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  printf '%s' "$value"
+}
+
+desktop_data_dir() {
+  printf '%s' "${XDG_DATA_HOME:-$HOME/.local/share}"
+}
+
+refresh_desktop_caches() {
+  local data="$1"
+  local apps="$2"
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$apps" >/dev/null 2>&1 || true
   fi
   if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$data/icons/hicolor" >/dev/null 2>&1 || true
   fi
-  printf 'installed desktop entry: %s\n' "$apps/blood-mp.desktop"
+}
+
+install_desktop() {
+  local bin="$root/build/blood-mp"
+  local data apps icons entry line exec_line try_exec
+  data="$(desktop_data_dir)"
+  apps="$data/applications"
+  icons="$data/icons/hicolor/scalable/apps"
+  entry="$apps/blood-mp-dev.desktop"
+  mkdir -p "$apps" "$icons"
+  cp "$root/packaging/blood-mp.svg" "$icons/blood-mp.svg"
+  if [ ! -x "$bin" ]; then
+    printf 'warning: %s is missing or not executable; run scripts/dev build first\n' "$bin" >&2
+  fi
+  exec_line="$(desktop_exec_arg "$bin") %U"
+  try_exec="$(desktop_string_value "$bin")"
+  # The dev entry uses its own desktop ID (blood-mp-dev.desktop) so it never shadows the
+  # packaged blood-mp.desktop. It points at the checkout binary, so `scripts/dev build`
+  # updates it in place.
+  {
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        Name=*) printf 'Name=Blood Media Player (dev)\n' ;;
+        Comment=*) printf 'Comment=Play video and audio with libmpv (development build)\n' ;;
+        Exec=*) printf 'Exec=%s\n' "$exec_line" ;;
+        TryExec=*) printf 'TryExec=%s\n' "$try_exec" ;;
+        *) printf '%s\n' "$line" ;;
+      esac
+    done <"$root/packaging/blood-mp.desktop"
+  } >"$entry"
+  chmod 644 "$entry" "$icons/blood-mp.svg"
+  if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "$entry"
+  fi
+  refresh_desktop_caches "$data" "$apps"
+  printf 'installed desktop entry: %s\n' "$entry"
   printf 'installed icon: %s\n' "$icons/blood-mp.svg"
+}
+
+uninstall_desktop() {
+  local data apps icons entry icon
+  data="$(desktop_data_dir)"
+  apps="$data/applications"
+  icons="$data/icons/hicolor/scalable/apps"
+  entry="$apps/blood-mp-dev.desktop"
+  icon="$icons/blood-mp.svg"
+  rm -f "$entry" "$icon"
+  refresh_desktop_caches "$data" "$apps"
+  printf 'removed desktop entry: %s\n' "$entry"
+  printf 'removed icon: %s\n' "$icon"
 }
 
 case "$cmd" in
@@ -36,16 +100,21 @@ case "$cmd" in
     install_desktop
     exit 0
     ;;
+  uninstall-desktop)
+    uninstall_desktop
+    exit 0
+    ;;
   -h|--help|help)
-    printf 'usage: scripts/dev [build|test|run [args...]|install-desktop]\n'
-    printf '  build            blood check + blood build -o build/blood-mp\n'
-    printf '  test             blood check + blood lint + blood test\n'
-    printf '  run              build, then run build/blood-mp with the given arguments\n'
-    printf '  install-desktop  install a user desktop entry + icon pointing at build/blood-mp\n'
+    printf 'usage: scripts/dev [build|test|run [args...]|install-desktop|uninstall-desktop]\n'
+    printf '  build              blood check + blood build -o build/blood-mp\n'
+    printf '  test               blood check + blood lint + blood test\n'
+    printf '  run                build, then run build/blood-mp with the given arguments\n'
+    printf '  install-desktop    install user desktop entry (blood-mp-dev.desktop) + icon for build/blood-mp\n'
+    printf '  uninstall-desktop  remove the dev desktop entry + icon\n'
     exit 0
     ;;
   *)
-    printf 'scripts/dev: unknown command: %s\nusage: scripts/dev [build|test|run [args...]|install-desktop]\n' "$cmd" >&2
+    printf 'scripts/dev: unknown command: %s\nusage: scripts/dev [build|test|run [args...]|install-desktop|uninstall-desktop]\n' "$cmd" >&2
     exit 2
     ;;
 esac

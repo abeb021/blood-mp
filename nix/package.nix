@@ -6,7 +6,7 @@
   clang,
   lld,
   desktop-file-utils,
-  mpv,
+  mpv-unwrapped,
 }:
 
 let
@@ -16,9 +16,15 @@ let
     builtins.match ''.*version: "([^"]+)".*'' (builtins.readFile ../package.blood)
   );
 
-  # libmpv is in mpv's `lib` output in nixpkgs. No headers are needed: src/mpv.blood declares
-  # the C ABI directly and package.blood links `-lmpv`.
-  mpvLib = lib.getLib mpv;
+  # `mpv-unwrapped` provides libmpv.so.2 in its `out` output (there is no separate `lib`
+  # output). Avoid the `mpv` wrapper (`mpv-with-scripts`), which adds yt-dlp, Deno and the
+  # ffmpeg-headless CLI (~250 MiB) to the runtime closure. No headers are needed:
+  # src/mpv.blood declares the C ABI directly and package.blood links `-lmpv`.
+  mpvLib = lib.getLib mpv-unwrapped;
+
+  clangWithMpvRpath = callPackage ./cc-wrapper.nix {
+    inherit clang mpvLib;
+  };
 in
 stdenv.mkDerivation {
   pname = "blood-mp";
@@ -31,6 +37,7 @@ stdenv.mkDerivation {
       ../packaging
       ../package.blood
       ../workspace.blood
+      ../blood-lint.json
       ../LICENSE
       ../README.md
       ../docs
@@ -54,12 +61,25 @@ stdenv.mkDerivation {
     runHook preBuild
     export HOME=$TMPDIR
     export BLOOD_CPU=generic
-    export BLOOD_CC=${clang}/bin/clang
+    export BLOOD_CC=${clangWithMpvRpath}/bin/blood-mp-clang
     export LIBRARY_PATH=${mpvLib}/lib''${LIBRARY_PATH:+:$LIBRARY_PATH}
     mkdir -p build
     blood check
     blood build -o build/blood-mp
     runHook postBuild
+  '';
+
+  doCheck = true;
+
+  checkPhase = ''
+    runHook preCheck
+    export HOME=$TMPDIR
+    export BLOOD_CPU=generic
+    export BLOOD_CC=${clangWithMpvRpath}/bin/blood-mp-clang
+    export LIBRARY_PATH=${mpvLib}/lib''${LIBRARY_PATH:+:$LIBRARY_PATH}
+    blood lint
+    blood test
+    runHook postCheck
   '';
 
   installPhase = ''
@@ -76,6 +96,9 @@ stdenv.mkDerivation {
     homepage = "https://github.com/abeb021/blood-mp";
     license = lib.licenses.mit;
     mainProgram = "blood-mp";
-    platforms = lib.platforms.linux;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
   };
 }

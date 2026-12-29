@@ -49,6 +49,14 @@
         blood-mp = homeManagerModule;
       };
 
-      formatter = forAllSystems (pkgs: pkgs.nixfmt);
+      formatter = forAllSystems (
+        pkgs:
+        pkgs.writeShellScriptBin "nixfmt" ''
+          if [ "$#" -eq 0 ]; then
+            set -- .
+          fi
+          exec ${pkgs.nixfmt}/bin/nixfmt "$@"
+        ''
+      );
     };
 }
