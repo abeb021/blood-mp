@@ -1,0 +1,398 @@
+namespace blood_mp
+
+/// Program name used in help and error text.
+pub const CLI_PROGRAM: str = "blood-mp"
+/// Version reported by `--version`; keep in sync with package.blood.
+pub const CLI_VERSION: str = "0.1.0"
+
+/// What `main` should do after parsing the command line.
+@derive(Copy, Eq, Show)
+pub enum CliAction { Play, Help, Version }
+
+/// A single mpv-style option passed through to libmpv, in command-line order.
+@derive(Eq, Show)
+pub struct PassOption {
+    /// Canonical mpv option name, without the leading `--` and without `no-`.
+    pub name: str
+    /// Value to apply: the text after `=`, or "yes" / "no" for bare flags.
+    pub value: str
+    /// True when written without `=value` (`--name` or `--no-name`).
+    pub bare: bool = false
+    /// True when written as `--no-name`.
+    pub negated: bool = false
+}
+
+/// Parsed command line.
+pub struct Cli {
+    /// Positional inputs: files, URLs, or "-" for stdin. More than one forms a playlist.
+    pub inputs: Vec<str> = []
+    /// mpv pass-through options in the order they were written.
+    pub options: Vec<PassOption> = []
+    /// Directory from `--config-dir`, if given. The last one wins.
+    pub config_dir: Option<str> = .None
+    /// `--no-config`: ignore config.conf, mpv.conf and input.conf.
+    pub no_config: bool = false
+    pub help: bool = false
+    pub version: bool = false
+}
+
+/// Why a command line was rejected.
+@derive(Eq, Show)
+pub enum CliError {
+    /// A single-dash flag that is not ours, such as `-x`.
+    UnknownOption { arg: str }
+    /// `--config-dir` has no following value.
+    MissingValue { option: str }
+    /// `--config-dir=` or `--name=` was given an empty value.
+    EmptyValue { option: str }
+    /// Bad option spelling, such as `---`, `--=x`, `--no-foo=bar` or `--help=x`.
+    InvalidOption { arg: str }
+    /// A dangerous mpv option blocked for security reasons.
+    DeniedOption { name: str, arg: str }
+}
+
+/// Options that must never reach mpv through pass-through. Comparisons use the
+/// canonical name (without `--` and without a leading `no-`), and `-append`
+/// variants of a denied name are denied as well.
+pub const DENIED_OPTIONS: [str; 17] = [
+    "run",
+    "script",
+    "scripts",
+    "script-opts",
+    "input-ipc-server",
+    "input-ipc-client",
+    "log-file",
+    "config",
+    "config-dir",
+    "load-scripts",
+    "load-commands",
+    "load-osd-console",
+    "load-auto-profiles",
+    "include",
+    "input-conf",
+    "ytdl",
+    "dump-stats",
+]
+
+/// Parses arguments after the program name.
+///
+/// Options may appear before or after positional inputs; `--` makes every
+/// remaining argument positional. `-` is always a positional (stdin).
+pub fn Cli.parse(args: [str]) -> Cli fails { CliError } {
+    parse_cli(args)?
+}
+
+priv fn parse_cli(args: [str]) -> Cli fails { CliError } {
+    let out = Cli {}
+    let literal = false
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        if literal {
+            out.inputs.push(arg.clone())
+            i += 1
+            continue
+        }
+        if arg == "--" {
+            literal = true
+            i += 1
+            continue
+        }
+        if arg == "-" || !arg.starts_with("-") {
+            out.inputs.push(arg.clone())
+            i += 1
+            continue
+        }
+        if arg == "--help" || arg == "-h" {
+            out.help = true
+            i += 1
+            continue
+        }
+        if arg == "--version" || arg == "-V" {
+            out.version = true
+            i += 1
+            continue
+        }
+        if arg == "--no-config" {
+            out.no_config = true
+            i += 1
+            continue
+        }
+        if arg == "--config-dir" {
+            if i + 1 >= args.len() {
+                fail CliError.MissingValue { option: "--config-dir" }
+            }
+            let value = args[i + 1]
+            if value == "" {
+                fail CliError.EmptyValue { option: "--config-dir" }
+            }
+            // A following option-like token means the value was forgotten; a
+            // directory whose name starts with "-" can be given with --config-dir=DIR.
+            if value.starts_with("-") {
+                fail CliError.MissingValue { option: "--config-dir" }
+            }
+            out.config_dir = .Some(value.clone())
+            i += 2
+            continue
+        }
+        if arg.starts_with("--config-dir=") {
+            let prefix = "--config-dir="
+            let value = arg[prefix.len()..]
+            if value == "" {
+                fail CliError.EmptyValue { option: "--config-dir" }
+            }
+            out.config_dir = .Some(value.clone())
+            i += 1
+            continue
+        }
+        if arg.starts_with("--help=") || arg.starts_with("--version=") || arg.starts_with("--no-config=") {
+            fail CliError.InvalidOption { arg: arg.clone() }
+        }
+        if arg.starts_with("--") {
+            let option = parse_pass_option(arg)?
+            out.options.push(option)
+            i += 1
+            continue
+        }
+        fail CliError.UnknownOption { arg: arg.clone() }
+    }
+    out
+}
+
+/// Parses `--name=value`, `--name` or `--no-name` into a pass-through option.
+priv fn parse_pass_option(arg: str) -> PassOption fails { CliError } {
+    let body = arg[2..]
+    if body == "" {
+        fail CliError.InvalidOption { arg: arg.clone() }
+    }
+    let eq = body.contains("=")
+    let at = if eq { body.find("=") ?? body.len() } else { body.len() }
+    let raw_name = body[..at]
+    if raw_name == "" {
+        fail CliError.InvalidOption { arg: arg.clone() }
+    }
+    let name = ""
+    let value = ""
+    let bare = false
+    let negated = false
+    if eq {
+        if raw_name.starts_with("no-") {
+            fail CliError.InvalidOption { arg: arg.clone() }
+        }
+        if !valid_option_name(raw_name) {
+            fail CliError.InvalidOption { arg: arg.clone() }
+        }
+        let raw_value = body[at + 1..]
+        if raw_value == "" {
+            fail CliError.EmptyValue { option: "--${raw_name}" }
+        }
+        name = raw_name.clone()
+        value = raw_value.clone()
+        bare = false
+    } else if raw_name.starts_with("no-") {
+        let base = raw_name[3..]
+        if base == "" || !valid_option_name(base) {
+            fail CliError.InvalidOption { arg: arg.clone() }
+        }
+        name = base.clone()
+        value = "no"
+        bare = true
+        negated = true
+    } else {
+        if !valid_option_name(raw_name) {
+            fail CliError.InvalidOption { arg: arg.clone() }
+        }
+        name = raw_name.clone()
+        value = "yes"
+        bare = true
+    }
+    if cli_is_denied_option(name) {
+        fail CliError.DeniedOption { name: name.clone(), arg: arg.clone() }
+    }
+    PassOption { name, value, bare, negated }
+}
+
+/// True when `name` is on the security denylist. Accepts canonical, `no-`
+/// prefixed and `-append` spellings.
+pub fn Cli.is_denied_option(name: str) -> bool {
+    cli_is_denied_option(name)
+}
+
+priv fn cli_is_denied_option(name: str) -> bool {
+    let base = if name.starts_with("no-") { name[3..].clone() } else { name.clone() }
+    if base == "ytdl" || base.starts_with("ytdl-") {
+        return true
+    }
+    for denied in DENIED_OPTIONS {
+        if base == denied {
+            return true
+        }
+    }
+    if base.ends_with("-append") {
+        let original = base[..base.len() - 7].clone()
+        for denied in DENIED_OPTIONS {
+            if original == denied {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Option names are ASCII letters/digits, starting with a letter, then `-` or `_`.
+priv fn valid_option_name(name: str) -> bool {
+    if name.len() == 0 {
+        return false
+    }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        let digit = b >= '0' && b <= '9'
+        if i == 0 {
+            if !letter {
+                return false
+            }
+        } else if !(letter || digit || b == '-' || b == '_') {
+            return false
+        }
+    }
+    true
+}
+
+/// What to do with a parsed command line. `--help` wins over `--version`.
+pub fn Cli.action(c: Cli) -> CliAction {
+    cli_action(c)
+}
+
+priv fn cli_action(c: Cli) -> CliAction {
+    if c.help {
+        .Help
+    } else if c.version {
+        .Version
+    } else {
+        .Play
+    }
+}
+
+pub fn Cli.is_help(c: Cli) -> bool {
+    cli_is_help(c)
+}
+
+pub fn Cli.is_version(c: Cli) -> bool {
+    cli_is_version(c)
+}
+
+pub fn Cli.is_play(c: Cli) -> bool {
+    cli_is_play(c)
+}
+
+priv fn cli_is_help(c: Cli) -> bool {
+    cli_action(c) == .Help
+}
+
+priv fn cli_is_version(c: Cli) -> bool {
+    cli_action(c) == .Version
+}
+
+priv fn cli_is_play(c: Cli) -> bool {
+    cli_action(c) == .Play
+}
+
+/// Value of the last pass-through option with `name`, if any.
+pub fn Cli.option(c: Cli, name: str) -> Option<str> {
+    cli_option(c, name)
+}
+
+priv fn cli_option(c: Cli, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for o in c.options {
+        if o.name == name {
+            found = .Some(o.value.clone())
+        }
+    }
+    found
+}
+
+/// The ordered `(name, value)` pairs to hand to libmpv.
+pub fn Cli.option_pairs(c: Cli) -> Vec<(str, str)> {
+    cli_option_pairs(c)
+}
+
+priv fn cli_option_pairs(c: Cli) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for o in c.options {
+        out.push((o.name.clone(), o.value.clone()))
+    }
+    out
+}
+
+/// Human-readable message without the program prefix.
+pub fn CliError.message(e: CliError) -> str {
+    cli_error_message(e)
+}
+
+priv fn cli_error_message(e: CliError) -> str {
+    match e {
+        CliError.UnknownOption { arg } => "unknown option '$arg'",
+        CliError.MissingValue { option } => "$option needs a value",
+        CliError.EmptyValue { option } => "$option needs a non-empty value",
+        CliError.InvalidOption { arg } => "malformed option '$arg'",
+        CliError.DeniedOption { name, .. } => "option '$name' is not allowed for security reasons",
+    }
+}
+
+/// Full stderr-style report for a bad command line.
+pub fn CliError.report(e: CliError) -> str {
+    cli_error_report(e)
+}
+
+priv fn cli_error_report(e: CliError) -> str {
+    "${CLI_PROGRAM}: ${cli_error_message(e)}\nTry '$CLI_PROGRAM --help' for more information.\n"
+}
+
+/// Command-line errors use exit code 2.
+pub fn CliError.exit_code(e: CliError) -> u8 {
+    cli_error_exit_code(e)
+}
+
+priv fn cli_error_exit_code(_e: CliError) -> u8 {
+    2
+}
+
+/// Short usage text; ends with a newline.
+pub fn Cli.help_text() -> str {
+    cli_help_text()
+}
+
+priv fn cli_help_text() -> str {
+    let text = """
+    usage: blood-mp [options] [--] [FILE|URL ...]
+
+    Plays media with libmpv. Multiple inputs form a playlist; "-" reads from stdin.
+
+    Options:
+      -h, --help             show this help and exit
+      -V, --version          show version and exit
+          --config-dir DIR   use DIR for config.conf, mpv.conf and input.conf
+          --config-dir=DIR   same as above
+          --no-config        ignore all configuration files
+
+    Any other --name=value, --name or --no-name is passed through to mpv
+    (for example --hwdec=auto-safe or --no-osc). Dangerous options such as
+    scripts, run, IPC, log files, extra config files and ytdl are rejected.
+    Options may appear before or after inputs; "--" ends option parsing.
+
+    Config directory: XDG_CONFIG_HOME/blood-mp, or ~/.config/blood-mp.
+    """
+    text.push("\n")
+    text
+}
+
+/// Version line; ends with a newline.
+pub fn Cli.version_text() -> str {
+    cli_version_text()
+}
+
+priv fn cli_version_text() -> str {
+    "${CLI_PROGRAM} ${CLI_VERSION}\n"
+}

@@ -1,0 +1,356 @@
+namespace blood_mp
+
+priv fn config_parse_error(text: str) -> ConfigError {
+    match try config_parse(text) {
+        .Err(e) => e,
+        .Ok(_) => ConfigError.MissingEquals { line: 0 },
+    }
+}
+
+priv fn config_set_error(text: str, key: str, value: str) -> ConfigError {
+    match try config_set_key(text, key, value) {
+        .Err(e) => e,
+        .Ok(_) => ConfigError.MissingEquals { line: 0 },
+    }
+}
+
+test "config: parses key=value pairs in order" {
+    let cfg = config_parse("ui-style=blood\nui-scale=1.25\nosd-font=Noto Sans\n")?
+    assert cfg.entries.len() == 3
+    assert cfg.entries[0].0 == "ui-style" && cfg.entries[0].1 == "blood"
+    assert cfg.entries[1].0 == "ui-scale" && cfg.entries[1].1 == "1.25"
+    assert cfg.entries[2].0 == "osd-font" && cfg.entries[2].1 == "Noto Sans"
+    assert config_get(cfg, "ui-style") == .Some("blood")
+    assert config_get(cfg, "osd-font") == .Some("Noto Sans")
+    assert config_get(cfg, "missing") is .None
+    assert config_contains(cfg, "ui-scale") && !config_contains(cfg, "missing")
+}
+
+test "config: comments, blank lines and surrounding whitespace" {
+    let text = """
+        # leading comment
+          ; semicolon comment
+        	
+          ui-accent = DC1F3A  
+        ui-visibility=auto
+        ui-color=#FF0000
+        sub-font=Noto Sans # not an inline comment
+        expression=a;b;c
+        empty=
+        """
+    let cfg = config_parse(text)?
+    assert cfg.entries.len() == 6
+    assert config_get(cfg, "ui-accent") == .Some("DC1F3A")
+    assert config_get(cfg, "ui-visibility") == .Some("auto")
+    // '#' at the start of a value is data, not a comment.
+    assert config_get(cfg, "ui-color") == .Some("#FF0000")
+    // There is no inline comment stripping: everything after '=' is the value.
+    assert config_get(cfg, "sub-font") == .Some("Noto Sans # not an inline comment")
+    assert config_get(cfg, "expression") == .Some("a;b;c")
+    // Empty values are valid and preserved as "".
+    assert config_get(cfg, "empty") == .Some("")
+}
+
+test "config: empty text, comments only and BOM/CRLF" {
+    assert config_parse("")?.entries.len() == 0
+    assert config_parse("\n\n# only\n; comments\n\t\n")?.entries.len() == 0
+
+    let bom_crlf = "\u{FEFF}ui-scale=2\r\n# comment\r\nui-visibility=never\r\n"
+    let cfg = config_parse(bom_crlf)?
+    assert config_get(cfg, "ui-scale") == .Some("2")
+    assert config_get(cfg, "ui-visibility") == .Some("never")
+    assert cfg.entries.len() == 2
+}
+
+test "config: duplicate keys use last value and keep first position" {
+    let cfg = config_parse("a=1\nb=2\na=3\nb=4\na=5\n")?
+    assert cfg.entries.len() == 2
+    assert cfg.entries[0].0 == "a" && cfg.entries[1].0 == "b"
+    assert config_get(cfg, "a") == .Some("5")
+    assert config_get(cfg, "b") == .Some("4")
+}
+
+test "config: malformed lines report line numbers" {
+    let missing = config_parse_error("ui-scale=1\nbroken line\n")
+    let .MissingEquals { line } = missing else { assert false; return }
+    assert line == 2
+
+    let empty_line = config_parse_error("=value\n")
+    let .EmptyKey { line } = empty_line else { assert false; return }
+    assert line == 1
+
+    let empty_spaced = config_parse_error("\n  = value\n")
+    assert empty_spaced is .EmptyKey { line: 2 }
+
+    let bad_key = config_parse_error("bad key=1\n")
+    let .InvalidKey { line, key } = bad_key else { assert false; return }
+    assert line == 1 && key == "bad key"
+
+    for text in ["bad!key=1\n", "key#=1\n", "key/slash=1\n", "ключ=1\n", "-bad=1\n", ".bad=1\n", "1key=1\n"] {
+        assert config_parse_error(text) is .InvalidKey { .. }
+    }
+
+    // BOM and CRLF do not shift line numbers.
+    let numbered = config_parse_error("\u{FEFF}# comment\r\n\r\nui-scale=1\r\nnope\r\n")
+    let .MissingEquals { line } = numbered else { assert false; return }
+    assert line == 4
+
+    // Whitespace around the key is trimmed before validation.
+    assert config_get(config_parse("  ui-scale = 2  \n")?, "ui-scale") == .Some("2")
+    // Digits, dots, underscores and dashes are allowed after the first letter.
+    assert config_get(config_parse("ui_scale=1\na.b-c2=ok\n")?, "a.b-c2") == .Some("ok")
+    // A colon is still a value, not part of the key.
+    assert config_get(config_parse("url=https://example.com/x\n")?, "url") == .Some("https://example.com/x")
+}
+
+test "config: boolean, float and color getters" {
+    let cfg = config_parse("""
+        b-yes=yes
+        b-no=NO
+        b-true=True
+        b-false=false
+        b-on=on
+        b-off=off
+        b-one=1
+        b-zero=0
+        b-bad=maybe
+        f1=1.5
+        f2=-0.25
+        f3=2
+        f-bad=1.2.3
+        c6=DC1F3A
+        c8=F5050505
+        chash=#ff00aa
+        c-bad1=12345
+        c-bad2=GGGGGG
+        """)?
+    assert config_get_bool(cfg, "b-yes") == .Some(true)
+    assert config_get_bool(cfg, "b-no") == .Some(false)
+    assert config_get_bool(cfg, "b-true") == .Some(true)
+    assert config_get_bool(cfg, "b-false") == .Some(false)
+    assert config_get_bool(cfg, "b-on") == .Some(true)
+    assert config_get_bool(cfg, "b-off") == .Some(false)
+    assert config_get_bool(cfg, "b-one") == .Some(true)
+    assert config_get_bool(cfg, "b-zero") == .Some(false)
+    assert config_get_bool(cfg, "b-bad") is .None
+    assert config_get_bool(cfg, "b-missing") is .None
+
+    assert config_get_f64(cfg, "f1") == .Some(1.5)
+    assert config_get_f64(cfg, "f2") == .Some(-0.25)
+    assert config_get_f64(cfg, "f3") == .Some(2.0)
+    assert config_get_f64(cfg, "f-bad") is .None
+    assert config_get_f64(cfg, "f-missing") is .None
+
+    assert config_get_color(cfg, "c6") == .Some(0xDC1F3A)
+    assert config_get_color(cfg, "c8") == .Some(0xF5050505)
+    assert config_get_color(cfg, "chash") == .Some(0xFF00AA)
+    assert config_get_color(cfg, "c-bad1") is .None
+    assert config_get_color(cfg, "c-bad2") is .None
+    assert config_get_color(cfg, "c-missing") is .None
+
+    assert config_parse_bool(" YES ") == .Some(true)
+    assert config_parse_bool("nope") is .None
+    assert config_parse_color("00ff00") == .Some(0x00FF00)
+    assert config_parse_color("#12345678") == .Some(0x12345678)
+    assert config_parse_color("1234567") is .None
+}
+
+test "config: set_key replaces an active line in place and keeps comments" {
+    let original = "# header\nui-scale=1\n\n# ui-accent=old\nui-visibility=auto\n"
+    let updated = config_set_key(original, "ui-scale", "1.5")?
+    assert updated == "# header\nui-scale=1.5\n\n# ui-accent=old\nui-visibility=auto\n"
+    let cfg = config_parse(updated)?
+    assert config_get(cfg, "ui-scale") == .Some("1.5") && config_get(cfg, "ui-visibility") == .Some("auto")
+    assert cfg.entries.len() == 2
+
+    // Setting the same value again is a no-op.
+    let same = config_set_key(updated, "ui-scale", "1.5")?
+    assert same == updated
+
+    // Commented definitions are never considered active.
+    let commented = "#ui-scale=1\nui-visibility=auto\n"
+    let appended = config_set_key(commented, "ui-scale", "2")?
+    assert appended == "#ui-scale=1\nui-visibility=auto\nui-scale=2\n"
+}
+
+test "config: set_key appends when absent" {
+    let updated = config_set_key("# header\nui-scale=1\n", "ui-accent", "DC1F3A")?
+    assert updated == "# header\nui-scale=1\nui-accent=DC1F3A\n"
+    let cfg = config_parse(updated)?
+    assert config_get(cfg, "ui-accent") == .Some("DC1F3A") && config_get(cfg, "ui-scale") == .Some("1")
+
+    assert config_set_key("", "ui-scale", "2")? == "ui-scale=2\n"
+    assert config_set_key("# only comment\n", "k", "v")? == "# only comment\nk=v\n"
+
+    // Existing file without trailing newline: appending starts a new line and
+    // ends it with a newline; replacing keeps the missing final newline.
+    assert config_set_key("ui-scale=1", "ui-accent", "DC1F3A")? == "ui-scale=1\nui-accent=DC1F3A\n"
+    assert config_set_key("ui-scale=1", "ui-scale", "2")? == "ui-scale=2"
+    assert config_set_key("a=1\n\n", "b", "2")? == "a=1\n\nb=2\n"
+}
+
+test "config: set_key replaces the last duplicate and trims keys" {
+    let original = "ui-scale=1\nui-visibility=auto\nui-scale=2\n"
+    let updated = config_set_key(original, "ui-scale", "3")?
+    assert updated == "ui-scale=1\nui-visibility=auto\nui-scale=3\n"
+    // Parse sees the updated last value.
+    assert config_get(config_parse(updated)?, "ui-scale") == .Some("3")
+
+    // Whitespace around the existing key still matches; the line becomes canonical.
+    assert config_set_key("  ui-scale = 1  \n", "ui-scale", "2")? == "ui-scale=2\n"
+    assert config_set_key("k = old\n", "k", "new")? == "k=new\n"
+}
+
+test "config: set_key preserves BOM and CRLF" {
+    let bom = "\u{FEFF}# c\nui-scale=1\n"
+    let bom_out = config_set_key(bom, "ui-scale", "2")?
+    assert bom_out.starts_with("\u{FEFF}")
+    assert bom_out == "\u{FEFF}# c\nui-scale=2\n"
+    assert config_get(config_parse(bom_out)?, "ui-scale") == .Some("2")
+
+    let crash = "# c\r\nui-scale=1\r\n"
+    let crash_out = config_set_key(crash, "ui-scale", "2")?
+    assert crash_out == "# c\r\nui-scale=2\r\n"
+    assert config_get(config_parse(crash_out)?, "ui-scale") == .Some("2")
+
+    let crash_append = config_set_key("ui-scale=1\r\n", "ui-accent", "DC1F3A")?
+    assert crash_append == "ui-scale=1\r\nui-accent=DC1F3A\r\n"
+}
+
+test "config: set_key validates keys and values" {
+    let bad_key = config_set_error("a=1\n", "bad key", "2")
+    let .InvalidKeyName { key } = bad_key else { assert false; return }
+    assert key == "bad key"
+
+    assert config_set_error("", "", "2") is .InvalidKeyName { .. }
+    assert config_set_error("", "k#", "2") is .InvalidKeyName { .. }
+    assert config_set_error("", "k=1", "2") is .InvalidKeyName { .. }
+
+    assert config_set_error("", "k", "line1\nline2") is .InvalidValue { .. }
+    assert config_set_error("", "k", "line1\rline2") is .InvalidValue { .. }
+
+    // Values may contain spaces, '=', '#', ';' and be empty.
+    let cfg = config_parse(
+        config_set_key("", "sub-font", "Noto Sans #1")?,
+    )?
+    assert config_get(cfg, "sub-font") == .Some("Noto Sans #1")
+    let eq_val = config_parse(config_set_key("", "opt", "a=b=c")?)?
+    assert config_get(eq_val, "opt") == .Some("a=b=c")
+    let empty_val = config_parse(config_set_key("", "opt", "")?)?
+    assert config_get(empty_val, "opt") == .Some("")
+}
+
+test "config: comments and unrelated lines survive a sequence of updates" {
+    let text = "# top\n; other\na=1\n\n# note\nb=2\n"
+    text = config_set_key(text, "a", "10")?
+    text = config_set_key(text, "c", "30")?
+    text = config_set_key(text, "b", "20")?
+    assert text == "# top\n; other\na=10\n\n# note\nb=20\nc=30\n"
+    let cfg = config_parse(text)?
+    assert cfg.entries.len() == 3
+    assert config_get(cfg, "a") == .Some("10") && config_get(cfg, "b") == .Some("20") && config_get(cfg, "c") == .Some("30")
+}
+
+test "config: error messages include line numbers" {
+    let e: ConfigError = .MissingEquals { line: 7 }
+    assert config_error_message(e) == "line 7: expected key=value"
+    let k: ConfigError = .InvalidKey { line: 3, key: "bad key" }
+    assert config_error_message(k) == "line 3: invalid key 'bad key'"
+    let ek: ConfigError = .EmptyKey { line: 2 }
+    assert config_error_message(ek) == "line 2: empty key before '='"
+    let ik: ConfigError = .InvalidKeyName { key: "x y" }
+    assert config_error_message(ik) == "invalid key 'x y'"
+    let iv: ConfigError = .InvalidValue { key: "x" }
+    assert config_error_message(iv) == "value for 'x' must be a single line"
+}
+
+test "config: directory resolution" {
+    assert config_dir_from(.None, .Some("/home/u/.config"), .Some("/home/u")) == .Some("/home/u/.config/blood-mp")
+    assert config_dir_from(.None, .Some(""), .Some("/home/u")) == .Some("/home/u/.config/blood-mp")
+    // XDG_CONFIG_HOME must be absolute; relative values are ignored.
+    assert config_dir_from(.None, .Some("relative"), .Some("/home/u")) == .Some("/home/u/.config/blood-mp")
+    assert config_dir_from(.None, .None, .Some("/home/u")) == .Some("/home/u/.config/blood-mp")
+    assert config_dir_from(.None, .None, .None) is .None
+    assert config_dir_from(.None, .Some(""), .Some("")) is .None
+
+    // Explicit --config-dir overrides XDG and HOME.
+    assert config_dir_from(.Some("/custom/cfg"), .Some("/xdg"), .Some("/home/u")) == .Some("/custom/cfg")
+    assert config_dir_from(.Some(""), .Some("/xdg"), .Some("/home/u")) == .Some("/xdg/blood-mp")
+}
+
+test "config: directory resolution from environment" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/xdg")
+        std.sys.Env.Test.set("HOME", "/home/u")
+        assert config_dir(.None) == .Some("/xdg/blood-mp")
+        assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+        assert config_default_dir() == .Some("/xdg/blood-mp")
+
+        std.sys.Env.Test.unset("XDG_CONFIG_HOME")
+        assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "")
+        assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "relative/path")
+        assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+
+        std.sys.Env.Test.unset("HOME")
+        assert config_default_dir() is .None
+        // Explicit CLI dir still works when the environment has no home.
+        assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+    }
+}
+
+test "config: file paths and optional mpv/input configs" {
+    let paths = config_paths_at("/cfg")
+    assert paths.dir == "/cfg"
+    assert paths.config == "/cfg/config.conf"
+    assert paths.mpv == "/cfg/mpv.conf"
+    assert paths.input == "/cfg/input.conf"
+}
+
+test "config: load, save and optional files with in-memory fs" {
+    provide { std.sys.MemFs } {
+        let paths = config_paths_at("/cfg")
+        assert !config_file_exists(paths.config)
+        // Missing config file yields defaults, not an error.
+        let empty = config_load(paths.config)?
+        assert empty.entries.len() == 0
+
+        std.sys.Fs.make_dir_all("/cfg")?
+        let text = "# keep\nui-scale=1\nui-accent=DC1F3A\n"
+        config_save(paths.config, text)?
+        assert config_file_exists(paths.config)
+        let loaded = config_load(paths.config)?
+        assert config_get(loaded, "ui-scale") == .Some("1")
+        assert config_get(loaded, "ui-accent") == .Some("DC1F3A")
+
+        // Update on disk via set_key + save keeps comments.
+        let updated = config_set_key(std.sys.Fs.read_text(paths.config)?, "ui-scale", "1.5")?
+        config_save(paths.config, updated)?
+        assert std.sys.Fs.read_text(paths.config)? == updated
+
+        let (mpv0, input0) = config_paths_optional(paths)
+        assert mpv0 is .None && input0 is .None
+        config_save(paths.mpv, "vo=gpu-next\n")?
+        let (mpv1, input1) = config_paths_optional(paths)
+        assert mpv1 == .Some("/cfg/mpv.conf") && input1 is .None
+        config_save(paths.input, "q quit\n")?
+        let (mpv2, input2) = config_paths_optional(paths)
+        assert mpv2 == .Some("/cfg/mpv.conf") && input2 == .Some("/cfg/input.conf")
+
+        // A malformed config file reports the ConfigError with its line.
+        config_save("/cfg/bad.conf", "ui-scale=1\nnot a setting\n")?
+        let line = try {
+            let _ = config_load("/cfg/bad.conf")?
+            -1
+        } catch {
+            ConfigError.MissingEquals { line } => line.to_i64(),
+            std.sys.IoError { .. } => -2,
+            std.Malformed { .. } => -3,
+            _ => ?,
+        }
+        assert line == 2
+    }
+}
