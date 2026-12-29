@@ -57,8 +57,8 @@ priv fn wait_loaded(p: Player, tries: u64) -> bool needs { Lib, std.Unsafe } {
 test "reports client API version and error text" {
     provide { Lib, std.Unsafe } {
         let (major, minor) = api_version()
-        // Tested against mpv 0.42.0 / libmpv client API 2.6.0.
-        assert major > 2 || (major == 2 && minor >= 6)
+        // Tested against mpv 0.37 (CI) and mpv 0.42.0 (local): keep to client API 2.x.
+        assert major == 2 && minor >= 1
         assert error_text(ERROR_SUCCESS) == "success"
         assert error_text(ERROR_OPTION_NOT_FOUND) == "option not found"
         assert error_text(ERROR_PROPERTY_FORMAT) == "unsupported format for accessing property"
