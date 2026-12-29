@@ -195,10 +195,11 @@ test "player: property events update controller state" {
     assert apply_unset(mut s, TOK_MEDIA_TITLE) && s.title == ""
     assert apply_unset(mut s, TOK_OSD_DIMENSIONS) && s.w == 0.0 && s.h == 0.0
     assert apply_unset(mut s, TOK_PLAYLIST) && s.playlist.len() == 0
-    assert apply_unset(mut s, TOK_PLAYLIST_POS) && s.playlist_index == 0
+    // Already-default fields report no change on repeated unset.
+    assert !apply_unset(mut s, TOK_PLAYLIST_POS) && s.playlist_index == 0
     assert apply_unset(mut s, TOK_PLAYLIST_COUNT) && s.playlist_count == 0
-    assert apply_unset(mut s, TOK_PAUSED_FOR_CACHE) && !s.buffering
-    assert apply_unset(mut s, TOK_MOUSE_POS) && s.x == -1.0 && !s.hovered
+    assert !apply_unset(mut s, TOK_PAUSED_FOR_CACHE) && !s.buffering
+    assert !apply_unset(mut s, TOK_MOUSE_POS) && s.x == -1.0 && !s.hovered
     assert !apply_unset(mut s, 9999)
     assert !apply_text(mut s, 9999, "x")
     assert !apply_number(mut s, 9999, 1.0)
@@ -681,7 +682,292 @@ test "player: title and playlist metadata caps" {
     assert apply_number(mut s, TOK_PLAYLIST_POS, 4.0) && s.playlist_index == 4
     assert apply_number(mut s, TOK_PLAYLIST_COUNT, 3.0) && s.playlist_index == 2
     assert apply_number(mut s, TOK_PLAYLIST_COUNT, 0.0) && s.playlist_index == 0
-    assert apply_number(mut s, TOK_PLAYLIST_COUNT, std.f64.NAN) && s.playlist_count == 0
+    assert !apply_number(mut s, TOK_PLAYLIST_COUNT, std.f64.NAN) && s.playlist_count == 0
     assert apply_number(mut s, TOK_PLAYLIST_COUNT, 1.0e15) && s.playlist_count == 1_000_000_000
-    assert apply_number(mut s, TOK_PLAYLIST_POS, -4.0) && s.playlist_index == 0
+    assert !apply_number(mut s, TOK_PLAYLIST_POS, -4.0) && s.playlist_index == 0
+}
+
+test "player: property mapping changed flags are accurate" {
+    let s = controller.State {}
+    assert !apply_text(mut s, TOK_PAUSE, "no")
+    assert apply_text(mut s, TOK_PAUSE, "yes")
+    assert !apply_text(mut s, TOK_PAUSE, "yes")
+    assert !apply_text(mut s, TOK_MUTE, "no")
+    assert apply_text(mut s, TOK_MUTE, "yes")
+    assert !apply_text(mut s, TOK_MUTE, "yes")
+    assert !apply_text(mut s, TOK_FULLSCREEN, "no")
+    assert apply_text(mut s, TOK_FULLSCREEN, "yes")
+    assert !apply_text(mut s, TOK_FULLSCREEN, "yes")
+    assert !apply_text(mut s, TOK_MEDIA_TITLE, "")
+    assert apply_text(mut s, TOK_MEDIA_TITLE, "Film.mkv")
+    assert !apply_text(mut s, TOK_MEDIA_TITLE, "Film.mkv")
+    assert !apply_text(mut s, TOK_OSD_DIMENSIONS, "{\"w\":0,\"h\":0}")
+    assert apply_text(mut s, TOK_OSD_DIMENSIONS, "{\"w\":1280,\"h\":720}")
+    assert !apply_text(mut s, TOK_OSD_DIMENSIONS, "{\"w\":1280,\"h\":720}")
+    assert !apply_text(mut s, TOK_PLAYLIST, "[]")
+    assert apply_text(mut s, TOK_PLAYLIST, "[{\"filename\":\"a.mkv\"}]")
+    assert !apply_text(mut s, TOK_PLAYLIST, "[{\"filename\":\"a.mkv\"}]")
+    assert apply_text(mut s, TOK_PLAYLIST, "[{\"filename\":\"b.mkv\"}]")
+
+    // Buffering off clears the percent and reports that change too.
+    assert !apply_text(mut s, TOK_PAUSED_FOR_CACHE, "no")
+    assert !apply_number(mut s, TOK_CACHE_BUFFERING_STATE, 0.0)
+    assert apply_number(mut s, TOK_CACHE_BUFFERING_STATE, 42.0)
+    assert !apply_number(mut s, TOK_CACHE_BUFFERING_STATE, 42.0)
+    assert apply_text(mut s, TOK_PAUSED_FOR_CACHE, "no")
+    assert s.buffering_percent == 0.0
+    assert !apply_text(mut s, TOK_PAUSED_FOR_CACHE, "no")
+    assert apply_text(mut s, TOK_PAUSED_FOR_CACHE, "yes")
+    assert !apply_text(mut s, TOK_PAUSED_FOR_CACHE, "yes")
+
+    // Numbers compare before writing.
+    assert !apply_number(mut s, TOK_TIME_POS, 0.0)
+    assert apply_number(mut s, TOK_TIME_POS, 1.5)
+    assert !apply_number(mut s, TOK_TIME_POS, 1.5)
+    assert apply_number(mut s, TOK_TIME_POS, 1.6)
+    assert !apply_number(mut s, TOK_DURATION, 0.0)
+    assert apply_number(mut s, TOK_DURATION, 60.0)
+    assert !apply_number(mut s, TOK_DURATION, 60.0)
+    assert !apply_number(mut s, TOK_VOLUME, 100.0)
+    assert apply_number(mut s, TOK_VOLUME, 37.0)
+    assert !apply_number(mut s, TOK_VOLUME, 37.0)
+    assert !apply_number(mut s, TOK_SPEED, 1.0)
+    assert apply_number(mut s, TOK_SPEED, 1.25)
+    assert !apply_number(mut s, TOK_SPEED, 1.25)
+    assert !apply_number(mut s, TOK_VIDEO_ZOOM, 0.0)
+    assert apply_number(mut s, TOK_VIDEO_ZOOM, 0.5)
+    assert !apply_number(mut s, TOK_VIDEO_ZOOM, 0.5)
+    assert !apply_number(mut s, TOK_PLAYLIST_COUNT, 0.0)
+    assert apply_number(mut s, TOK_PLAYLIST_COUNT, 2.0)
+    assert !apply_number(mut s, TOK_PLAYLIST_COUNT, 2.0)
+    assert !apply_number(mut s, TOK_PLAYLIST_POS, 0.0)
+    assert apply_number(mut s, TOK_PLAYLIST_POS, 1.0)
+    assert !apply_number(mut s, TOK_PLAYLIST_POS, 1.0)
+    assert apply_number(mut s, TOK_PLAYLIST_COUNT, 1.0)
+    assert s.playlist_index == 0
+
+    // Pointer mapping compares changed fields.
+    assert !apply_text(mut s, TOK_MOUSE_POS, "{\"x\":-1,\"y\":-1,\"hover\":false}")
+    assert apply_text(mut s, TOK_MOUSE_POS, "{\"x\":10,\"y\":20,\"hover\":true}")
+    assert !apply_text(mut s, TOK_MOUSE_POS, "{\"x\":10,\"y\":20,\"hover\":true}")
+    assert apply_text(mut s, TOK_MOUSE_POS, "{\"x\":11,\"y\":20,\"hover\":true}")
+    assert apply_text(mut s, TOK_MOUSE_POS, "{\"x\":11,\"y\":20,\"hover\":false}")
+    assert !apply_text(mut s, TOK_MOUSE_POS, "{\"x\":-1,\"y\":-1,\"hover\":false}")
+
+    // Unset reports only actual resets.
+    let fresh = controller.State {}
+    assert !apply_unset(mut fresh, TOK_TIME_POS)
+    assert !apply_unset(mut fresh, TOK_DURATION)
+    assert !apply_unset(mut fresh, TOK_MEDIA_TITLE)
+    assert !apply_unset(mut fresh, TOK_FULLSCREEN)
+    assert !apply_unset(mut fresh, TOK_PAUSED_FOR_CACHE)
+    assert !apply_unset(mut fresh, TOK_MOUSE_POS)
+    assert !apply_unset(mut fresh, TOK_OSD_DIMENSIONS)
+    assert !apply_unset(mut fresh, TOK_PLAYLIST)
+    assert !apply_unset(mut fresh, TOK_PLAYLIST_COUNT)
+    assert !apply_unset(mut fresh, TOK_PLAYLIST_POS)
+    assert !apply_unset(mut fresh, TOK_SPEED)
+    assert !apply_unset(mut fresh, TOK_VIDEO_ZOOM)
+    assert apply_number(mut fresh, TOK_TIME_POS, 2.0)
+    assert apply_unset(mut fresh, TOK_TIME_POS)
+    assert !apply_unset(mut fresh, TOK_TIME_POS)
+}
+
+test "player: session dirty tracking and time-only throttle" {
+    let sess = Session.new(look.Theme {}, 0)
+    assert sess.render_dirty && sess.render_urgent
+    sess.mark_synced(0)
+    assert !sess.render_dirty && !sess.render_due(0)
+
+    // Unchanged property values do not dirty the overlay.
+    sess.handle_text(TOK_PAUSE, "no", 0)
+    sess.handle_number(TOK_TIME_POS, 0.0)
+    sess.handle_number(TOK_DURATION, 0.0)
+    sess.handle_unset(TOK_MEDIA_TITLE)
+    assert !sess.render_dirty
+
+    // UI state changes are urgent and due immediately.
+    sess.handle_text(TOK_PAUSE, "yes", 10)
+    assert sess.render_dirty && sess.render_urgent
+    assert sess.render_due(10)
+    sess.mark_synced(10)
+    assert !sess.render_dirty
+
+    // Time-only changes coalesce until TIME_RENDER_INTERVAL_NS elapses.
+    let base = 1_000_000_000
+    sess.mark_synced(base)
+    sess.handle_number(TOK_TIME_POS, 1.5)
+    assert sess.render_dirty && !sess.render_urgent
+    assert !sess.render_due(base)
+    assert !sess.render_due(base + TIME_RENDER_INTERVAL_NS - 1)
+    assert sess.render_due(base + TIME_RENDER_INTERVAL_NS)
+    sess.handle_number(TOK_DURATION, 120.0)
+    assert sess.render_dirty && !sess.render_urgent
+    // Any other property change jumps the queue immediately.
+    sess.handle_text(TOK_MUTE, "yes", base + 2)
+    assert sess.render_urgent && sess.render_due(base + 2)
+    sess.mark_synced(base + 2)
+
+    // Fade advance only dirties when visibility or opacity changed.
+    sess.state.show()
+    sess.mark_synced(base + 3)
+    sess.advance(0.016, true)
+    assert !sess.render_dirty
+    sess.advance(0.016, false)
+    assert sess.render_dirty && sess.render_urgent
+    assert sess.state.fade < 1.0 && sess.state.fade > 0.0
+    // Unset always asks for an immediate redraw.
+    sess.mark_synced(base + 4)
+    sess.handle_unset(TOK_TIME_POS)
+    assert sess.render_dirty && sess.render_urgent
+}
+
+test "player: pointer moves dirty only when hovered output can change" {
+    let sess = Session.new(look.Theme {}, 0)
+    sess.state.w = 1280.0
+    sess.state.h = 720.0
+    sess.state.show()
+    sess.mark_synced(1)
+    assert !sess.render_dirty
+
+    // Entering the window changes hovered state -> dirty; moving over empty
+    // video afterwards updates the pointer silently.
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":640,\"y\":100,\"hover\":true}", 10)
+    assert sess.render_dirty && sess.render_urgent
+    sess.mark_synced(11)
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":700,\"y\":140,\"hover\":true}", 12)
+    assert !sess.render_dirty
+    assert sess.state.x == 700.0 && sess.state.y == 140.0
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":700,\"y\":140,\"hover\":true}", 13)
+    assert !sess.render_dirty
+
+    // Hovering the seek bar dirties on every move (tooltip follows x).
+    let l = sess.state.layout()
+    let sy = l.seek.y + l.seek.h / 2.0
+    let sx1 = l.seek.x + l.seek.w * 0.3
+    let sx2 = l.seek.x + l.seek.w * 0.6
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":${sx1},\"y\":${sy},\"hover\":true}", 14)
+    assert sess.render_dirty && sess.render_urgent
+    sess.mark_synced(15)
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":${sx2},\"y\":${sy},\"hover\":true}", 16)
+    assert sess.render_dirty && sess.render_urgent
+
+    // Leaving the seek bar for empty video changes the hover target -> dirty.
+    sess.mark_synced(17)
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":640,\"y\":100,\"hover\":true}", 18)
+    assert sess.render_dirty
+    sess.mark_synced(19)
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":650,\"y\":110,\"hover\":true}", 20)
+    assert !sess.render_dirty
+
+    // Seeking drags dirty even when mpv reports the pointer outside the window.
+    let sec = sess.state.layout().seek
+    let cy = sec.y + sec.h / 2.0
+    let px = sec.x + sec.w * 0.25
+    assert controller.press(mut sess.state, px, cy) is .None
+    assert sess.state.pressed == controller.Target.Seek
+    sess.mark_synced(21)
+    sess.handle_text(TOK_MOUSE_POS, "{\"x\":900,\"y\":640,\"hover\":false}", 22)
+    assert sess.render_dirty && sess.render_urgent
+    assert sess.state.pressed == controller.Target.Seek
+}
+
+test "player: wait timeout follows fade, hide deadline and throttle" {
+    let sess = Session.new(look.Theme {}, 0)
+    sess.state.w = 1280.0
+    sess.state.h = 720.0
+    sess.state.show()
+    sess.mark_synced(0)
+
+    // Steady visible waits at most IDLE_WAIT_SECONDS while activity is fresh.
+    assert close(sess.wait_timeout(0, sess.want_visible(0)), IDLE_WAIT_SECONDS)
+    // The auto-hide deadline shortens the wait when it arrives sooner.
+    let near = 2_400_000_000
+    assert sess.want_visible(near)
+    let t1 = sess.wait_timeout(near, true)
+    assert t1 > 0.095 && t1 < 0.105
+
+    // At the deadline the fade starts; a long idle gap is capped to one fade
+    // tick so the fade does not snap, and the loop ticks at 33 ms.
+    let deadline = 2_500_000_000
+    assert !sess.want_visible(deadline)
+    sess.advance(0.25, false)
+    assert sess.fade_animating(false)
+    assert sess.render_dirty && sess.render_urgent
+    assert sess.state.fade > 0.0 && sess.state.fade < 1.0
+    assert close(sess.wait_timeout(deadline, false), FADE_TICK_SECONDS)
+
+    // Once hidden, wait 250 ms; never a zero busy-wait timeout.
+    sess.advance(1.0, false)
+    assert !sess.state.shown()
+    assert !sess.fade_animating(false)
+    assert close(sess.wait_timeout(deadline + 1_000_000_000, false), IDLE_WAIT_SECONDS)
+
+    // Paused controls stay visible regardless of activity age: 250 ms cap.
+    sess.state.show()
+    sess.state.paused = true
+    let late = 60_000_000_000
+    assert sess.want_visible(late)
+    assert close(sess.wait_timeout(late, true), IDLE_WAIT_SECONDS)
+
+    // Pending time-only render shortens the wait to its throttle deadline.
+    let s2 = Session.new(look.Theme {}, 0)
+    s2.state.w = 1280.0
+    s2.state.h = 720.0
+    s2.state.show()
+    let base = 1_000_000_000
+    s2.mark_synced(base)
+    s2.handle_number(TOK_TIME_POS, 1.0)
+    assert s2.render_dirty && !s2.render_urgent
+    let t2 = s2.wait_timeout(base + 75_000_000, true)
+    assert t2 > 0.049 && t2 < 0.051
+    assert s2.wait_timeout(base + TIME_RENDER_INTERVAL_NS, true) == 0.0
+}
+
+@timeout(ms: 8000)
+test "player: actions, hide/show and load events mark overlay dirty" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let now = std.sys.Clock.now()
+        let sess = Session.new(look.Theme {}, now)
+        sess.state.w = 1280.0
+        sess.state.h = 720.0
+        sess.state.show()
+        sess.mark_synced(now)
+        assert !sess.render_dirty
+
+        // An action marks the overlay dirty (urgent) even if time was throttled.
+        sess.handle_number(TOK_TIME_POS, 1.0)
+        assert sess.render_dirty && !sess.render_urgent
+        assert !sess.execute(p, controller.Action.TogglePause)
+        assert sess.render_dirty && sess.render_urgent
+        sess.mark_synced(now)
+
+        // Explicit hide via the close binding marks dirty for the clear.
+        let hide = ["key-binding", "close", "p-", "ESC", ""]
+        assert !sess.handle_message(p, hide, now + 1_000)
+        assert !sess.state.shown() && sess.hidden_by_user
+        assert sess.render_dirty && sess.render_urgent
+        sess.mark_synced(now + 1_000)
+
+        // First click/press while hidden shows the controls and marks dirty.
+        sess.state.pointer(100.0, 100.0)
+        let down = ["key-binding", "press", "dm-", "MBTN_LEFT", "", "1.000000", ""]
+        assert !sess.handle_message(p, down, now + 2_000)
+        assert sess.state.shown() && sess.render_dirty && sess.render_urgent
+        sess.mark_synced(now + 2_000)
+
+        // Releasing the held video click toggles pause via action and dirties.
+        let up = ["key-binding", "press", "um-", "MBTN_LEFT", "", "1.000000", ""]
+        assert !sess.handle_message(p, up, now + 3_000)
+        assert sess.render_dirty && sess.render_urgent
+        sess.mark_synced(now + 3_000)
+
+        // Time-only property updates are dirty but non-urgent.
+        sess.handle_number(TOK_TIME_POS, 2.0)
+        sess.handle_number(TOK_DURATION, 30.0)
+        assert sess.render_dirty && !sess.render_urgent
+    }
 }
