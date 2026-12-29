@@ -1,0 +1,15 @@
+[
+  "video/mp4"
+  "video/x-matroska"
+  "video/webm"
+  "video/ogg"
+  "video/quicktime"
+  "video/x-msvideo"
+  "video/x-flv"
+  "video/mpeg"
+  "video/mp2t"
+  "video/3gpp"
+  "video/x-ms-wmv"
+  "video/x-ms-asf"
+  "video/x-m4v"
+]

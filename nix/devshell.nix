@@ -5,6 +5,36 @@
 
 let
   mpvLib = pkgs.lib.getLib pkgs.mpv;
+
+  # Blood's native test runner clears LD_LIBRARY_PATH before running test binaries, so a
+  # binary linked with -lmpv cannot find libmpv.so.2 unless it carries an RPATH. BLOOD_CC is
+  # the one setting Blood always uses to invoke the C compiler, so wrap clang and add the
+  # mpv library directory as a RUNPATH on link steps. Test binaries and `blood build` output
+  # then run both inside and outside the dev shell without LD_LIBRARY_PATH.
+  clangWithMpvRpath = pkgs.writeShellScriptBin "blood-mp-clang" ''
+    link=1
+    input=0
+    for arg in "$@"; do
+      case "$arg" in
+        -c|-S|-E|-M|-MM|-fsyntax-only|--version|--help)
+          link=0
+          ;;
+        -)
+          input=1
+          ;;
+        -*)
+          ;;
+        *)
+          input=1
+          ;;
+      esac
+    done
+    if [ "$link" = 1 ] && [ "$input" = 1 ]; then
+      exec ${pkgs.clang}/bin/clang "$@" -Wl,-rpath,${mpvLib}/lib
+    else
+      exec ${pkgs.clang}/bin/clang "$@"
+    fi
+  '';
 in
 pkgs.mkShell {
   name = "blood-mp";
@@ -21,7 +51,7 @@ pkgs.mkShell {
     pkgs.cacert
   ];
 
-  BLOOD_CC = "${pkgs.clang}/bin/clang";
+  BLOOD_CC = "${clangWithMpvRpath}/bin/blood-mp-clang";
   BLOOD_CPU = "generic";
 
   shellHook = ''

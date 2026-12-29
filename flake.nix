@@ -13,6 +13,9 @@
         "aarch64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      nixosModule = import ./nix/nixos.nix { inherit self; };
+      homeManagerModule = import ./nix/home-manager.nix { inherit self; };
     in
     {
       packages = forAllSystems (
@@ -35,6 +38,16 @@
           default = pkgs.callPackage ./nix/devshell.nix { inherit blood; };
         }
       );
+
+      nixosModules = {
+        default = nixosModule;
+        blood-mp = nixosModule;
+      };
+
+      homeManagerModules = {
+        default = homeManagerModule;
+        blood-mp = homeManagerModule;
+      };
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
     };
