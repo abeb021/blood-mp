@@ -22,7 +22,7 @@ nested sway), and is also published on the landing page at
 
 ## Status
 
-**v0.1.0 is release-ready** with **276+ automated Blood tests** (ASan/UBSan runs pass locally)
+**v0.1.0 is release-ready** with **285 automated Blood tests** (ASan/UBSan runs pass locally)
 and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), a headless Wayland GUI smoke test,
 tag-driven release builds and GitHub Pages deployment.
 
@@ -123,7 +123,7 @@ manual toolchain setup.
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test   # 276+ tests
+blood check && blood lint && blood test   # 285 tests
 blood build -o build/blood-mp
 
 nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry/icon
@@ -148,7 +148,7 @@ associations under `xdg.mimeApps`.
 
 ```sh
 scripts/dev build            # blood check + blood build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests (276+)
+scripts/dev test             # blood check + lint + tests (285)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -400,7 +400,7 @@ reference.
 
 ## Verification and release tooling
 
-- **Tests:** `blood test` runs 276+ colocated tests in `src/*_tests.blood` covering CLI, config,
+- **Tests:** `blood test` runs 285 colocated tests in `src/*_tests.blood` covering CLI, config,
   controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
   integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
   private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally.

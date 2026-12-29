@@ -531,8 +531,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**276+ tests** live in `src/*_tests.blood` (276 before the MPRIS runtime wiring, which adds a
-few); run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally. Key
+**285 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding
@@ -576,7 +575,7 @@ suites:
   `ui-font` are file-only (no settings row). With `--no-config`, settings apply in-session but
   are not persisted.
 - **MPRIS:** requires a session bus using a path socket (`unix:abstract=...` unsupported by Blood
-  0.0.26 std); `HasTrackList=false`; runtime wiring lands with the v0.1 release.
+  0.0.26 std); `HasTrackList=false`; runtime wiring is implemented for v0.1.
 - **Input:** `input.conf` is never loaded; forced sections override mpv default bindings for the
   keys we bind (other mpv defaults stay active). Touchpad pinch is not exposed by mpv; touchscreen
   pinch uses `touch-pos`. Drag-and-drop is mpv's built-in handler (`drag-and-drop=auto`); no

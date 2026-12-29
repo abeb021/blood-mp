@@ -102,7 +102,7 @@ process exits.
 parsing, `PlayerState` helpers, `PropertiesChanged` selection (Position excluded) and a private
 `dbus-daemon` integration test that starts a temporary session bus and exercises handshake,
 property replies, commands and signals (skipped when `dbus-daemon` is unavailable). MPRIS is
-part of the 276+ test suite; the runtime wiring adds a few integration tests.
+part of the 285 test suite.
 
 ## Known limits
 

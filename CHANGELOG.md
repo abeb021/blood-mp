@@ -84,7 +84,7 @@ the playback engine and subtitle/overlay rendering come from libmpv, FFmpeg and 
 - Static landing page in `site/` (no external assets/fonts/analytics, no build step,
   progressive-enhancement local JS) deployed to https://abeb021.github.io/blood-mp/ with local
   screenshots in `site/assets`.
-- **276+ Blood tests** covering CLI, config, controller/layout/hit-testing, ASS output, themes,
+- **285 Blood tests** covering CLI, config, controller/layout/hit-testing, ASS output, themes,
   overlay, input, player/runtime, library/M3U/resume, subtitle study, MPRIS wire protocol and
   dispatch (plus a private dbus-daemon integration test) and libmpv FFI; ASan/UBSan runs pass
   locally.
@@ -105,7 +105,7 @@ the playback engine and subtitle/overlay rendering come from libmpv, FFmpeg and 
 - Controller/overlay optimization: pointer-driven dirty gating, throttled time updates (~8 Hz),
   dirty-gated overlay sends, fade-aware 33 ms ticks and 250 ms idle waits.
 - Nix package links `mpv-unwrapped` (no yt-dlp/script wrapper), uses `autoPatchelfHook` for
-  `libmpv.so.2`, runs lint and tests (276+) in `checkPhase` through the RPATH-injecting compiler
+  `libmpv.so.2`, runs lint and tests (285) in `checkPhase` through the RPATH-injecting compiler
   wrapper, and declares native x86_64-linux/aarch64-linux support.
 
 ### Fixed

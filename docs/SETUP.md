@@ -25,7 +25,7 @@ nix develop
 # Inside the shell
 blood check
 blood lint
-blood test             # 276+ tests
+blood test             # 285 tests
 blood build -o build/blood-mp
 ./build/blood-mp
 
@@ -62,7 +62,7 @@ How the flake works:
 - `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `packaging/`,
   `package.blood`, `workspace.blood`, `blood-lint.json`, `LICENSE`, `README.md` and `docs/`.
   `buildPhase` runs `blood check` and `blood build -o build/blood-mp`; `checkPhase` runs
-  `blood lint` and `blood test` (276+ tests) headlessly through the same RPATH-injecting clang
+  `blood lint` and `blood test` (285 tests) headlessly through the same RPATH-injecting clang
   wrapper (`nix/cc-wrapper.nix`), so a broken test/lint fails `nix build`. It installs
   `$out/bin/blood-mp`, the desktop entry (`$out/share/applications/blood-mp.desktop`) and
   scalable icon (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop
@@ -163,7 +163,7 @@ package or touches the system profile:
 
 ```sh
 scripts/dev build            # blood check + blood build -o build/blood-mp
-scripts/dev test             # blood check + blood lint + blood test (276+ tests)
+scripts/dev test             # blood check + blood lint + blood test (285 tests)
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -258,7 +258,7 @@ export BLOOD_CC=$(command -v clang)
 
 blood check
 blood lint
-blood test             # 276+ tests
+blood test             # 285 tests
 mkdir -p build
 blood build -o build/blood-mp
 ./build/blood-mp
@@ -287,8 +287,7 @@ compositor or `vo=null`/`ao=null` for automated checks.
 
 ### Tests and sanitizers
 
-- `blood test` runs **276+** colocated tests in `src/*_tests.blood` (the MPRIS runtime wiring
-  adds a few beyond the 276 currently in `main`). Suites cover CLI, config, main helpers,
+- `blood test` runs **285** colocated tests in `src/*_tests.blood`. Suites cover CLI, config, main helpers,
   controller/layout/hit-testing, ASS, themes, overlay, input decoding, player integration,
   library (paths/URLs/natural sort/folders/M3U/resume), subtitles (parsing/sidecar/search/study),
   MPRIS wire protocol/dispatch (plus a private `dbus-daemon` integration test that skips when no

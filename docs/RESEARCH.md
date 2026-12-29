@@ -196,7 +196,7 @@ Keep it deliberately small and audited:
 - **MPRIS:** `org.mpris.MediaPlayer2.blood_mp` on the session bus (pure-Blood D-Bus module,
   optional connection), Metadata/PlaybackStatus/Position/Volume/Rate/LoopStatus/Shuffle/caps,
   Play/Pause/PlayPause/Stop/Next/Previous/Seek/SetPosition/OpenUri/Raise/Quit, PropertiesChanged,
-  ScreenSaver inhibit while playing. Runtime wiring lands with the v0.1 release.
+  ScreenSaver inhibit while playing. Runtime wiring is implemented in `src/player.blood`/`src/main.blood` for v0.1.
 - **Security:** media is untrusted input to FFmpeg/libmpv; no scripts/ytdl by default; validate
   CLI/mp.conf options; keep authenticated URLs out of logs; keep the FFI symbol list tight;
   metadata, playlist, subtitle, M3U, resume, config and D-Bus frames are capped.
@@ -219,7 +219,7 @@ src/ass.blood           ASS event/string builders
 src/library.blood       URLs/paths, natural sort, folder scan, M3U, resume store, recent helpers
 src/subtitles.blood     SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
 src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit
-src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 276+
+src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 285
 nix/                    package/devShell, cc-wrapper, NixOS + Home Manager modules, MIME list
 packaging/              desktop entry, icon, AppImage AppRun
 scripts/                dev, gui-smoke.sh + smoke/pixdiff.py, bench.sh, compat.sh,
@@ -266,7 +266,7 @@ in v0.1; `input.conf` support remains deliberately absent.
   (Implemented; Home Manager MIME defaults are opt-in via `defaultForVideo = true` (default
   false), the NixOS module defaults `defaultForVideo = true` gated on `xdg.mime.enable`, and
   Home Manager owns/backs up `mimeapps.list` when enabled.)
-- MPRIS/D-Bus controls in pure Blood (`src/mpris.blood`; runtime wiring lands with v0.1).
+- MPRIS/D-Bus controls in pure Blood (`src/mpris.blood`; runtime wiring implemented for v0.1).
 - Benchmarks vs mpv (`scripts/bench.sh`, `docs/BENCHMARKS.md`) and compatibility matrix
   (`scripts/compat.sh`, `docs/COMPATIBILITY.md`); headless GUI smoke (`scripts/gui-smoke.sh`).
 
@@ -306,8 +306,7 @@ in v0.1; `input.conf` support remains deliberately absent.
    **never disturb the user's live niri session without asking**.
 4. **Differential vs mpv:** `scripts/bench.sh` (startup, memory, CPU, wall time on same host;
    single-host caveats documented) and `scripts/compat.sh` (fixture formats + input/exit checks).
-5. **Sanitizers/CI:** **276+ Blood tests** in `src/*_tests.blood` (MPRIS runtime wiring adds a
-   few); ASan/UBSan runs pass locally where supported; CI runs Linux tests (libmpv 0.37), Nix
+5. **Sanitizers/CI:** **285 Blood tests** in `src/*_tests.blood`; ASan/UBSan runs pass locally where supported; CI runs Linux tests (libmpv 0.37), Nix
    package build/tests (mpv 0.42), GUI smoke + compat, tag-driven release checks and Pages
    deployment. aarch64 is not CI-built.
 

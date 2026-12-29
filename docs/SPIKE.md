@@ -53,10 +53,9 @@ in [`STUDY.md`](STUDY.md), MPRIS in [`MPRIS.md`](MPRIS.md) and the binding API i
   subtitles, dialogue study, open prompt/folders/M3U, playlist keyboard/scroll, idle/resume and
   compact audio are wired into the runtime and covered by headless tests.
 - Automated verification is headless (`vo=null`, `ao=null`, generated `av://lavfi` media and
-  synthetic/real input events); `blood check`/`blood lint` are clean and **276+ Blood tests
+  synthetic/real input events); `blood check`/`blood lint` are clean and **285 Blood tests
   pass** (`src/*_tests.blood`, including libmpv FFI, overlay, player, controller, library,
-  subtitles, themes and MPRIS tests). The MPRIS runtime wiring adds a few more. ASan/UBSan runs
-  pass locally.
+  subtitles, themes and MPRIS tests). ASan/UBSan runs pass locally.
 - Headless GUI verification: `scripts/gui-smoke.sh` runs a private Xvfb + nested sway session
   (`vo=wlshm`, `ao=null`), pixel-diffs play/pause/resume and playlist toggling, checks the
   audio-only window, clean quit and CLI exit codes; `.github/workflows/gui-smoke.yml` runs it
@@ -105,8 +104,7 @@ in [`STUDY.md`](STUDY.md), MPRIS in [`MPRIS.md`](MPRIS.md) and the binding API i
 - `config.conf` settings persistence and live reload are implemented; `ui-accent`/`ui-font` are
   config-file only (no settings row). `--no-config` disables config load/save/reload but not the
   resume store.
-- MPRIS 2.2 + ScreenSaver inhibit module is complete and tested; runtime wiring lands with the
-  v0.1 release. It uses a D-Bus session-bus path socket (abstract-only addresses unsupported by
+- MPRIS 2.2 + ScreenSaver inhibit module is complete and tested; runtime wiring is implemented for v0.1. It uses a D-Bus session-bus path socket (abstract-only addresses unsupported by
   Blood 0.0.26 std) and disables silently when no bus is available.
 - aarch64-linux is supported by the flake/package definition but local/CI verification is
   x86_64-linux; Nix package builds assert native (non-cross) builds. No custom window/renderer,

@@ -14,10 +14,10 @@ Blood Media Player: a fast native media player for Linux/Wayland built on **mpv/
 live reload and comment-preserving settings persistence, direct libmpv FFI, mpv-owned window,
 ASS controller overlay with settings/themes/tracks/study/open/playlist/idle/resume/compact-audio
 panels, subtitle study (sidecar search + live capture + dual subtitles), playlist/path/resume
-library, pure-Blood MPRIS 2.2 + ScreenSaver inhibit (runtime wiring lands in v0.1), Nix
+library, pure-Blood MPRIS 2.2 + ScreenSaver inhibit (wired into the runtime), Nix
 package/modules, desktop entry/icon, release tarball/AppImage/`install.sh`/release workflow,
-bench/compat/GUI-smoke/screenshot tooling, and the static `site/` landing page. Tests: **276+**
-colocated Blood tests (the MPRIS runtime wiring adds a few more); ASan/UBSan runs pass locally.
+bench/compat/GUI-smoke/screenshot tooling, and the static `site/` landing page. Tests: **285**
+colocated Blood tests; ASan/UBSan runs pass locally.
 Do not regress the working player; update docs when behavior or contracts change.
 
 ## Hard constraints
@@ -73,7 +73,7 @@ src/ass.blood           pure ASS builders
 src/library.blood       paths/URLs, natural sort, folder scan, M3U, resume store, recent helpers
 src/subtitles.blood     SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
 src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit module
-src/*_tests.blood       colocated Blood tests (no separate tests/ directory); 276+
+src/*_tests.blood       colocated Blood tests (no separate tests/ directory); 285
 nix/                    package.nix, devshell.nix, blood.nix, cc-wrapper.nix, modules, mime list
 packaging/              desktop entry, icon, AppImage AppRun
 scripts/dev             fast dev loop (build/test/run/install-desktop/uninstall-desktop)
@@ -105,10 +105,10 @@ docs/                   research, plan, spike, setup, CLI/runtime/controller/API
 - Blood builds need Clang/LLD ≥ 16 (`BLOOD_CC`); the Nix flake wraps the compiler and sets the
   environment. Follow the flake/dev shell for local builds.
 - `blood test` includes FFI/libmpv headless tests; tests are colocated in `src/*_tests.blood`
-  and currently total **276+** (276 before the MPRIS runtime wiring, which adds a few).
+  and currently total **285**.
   Pure helper suites cover library/subtitles/themes/mpris without a display or bus; the MPRIS
   suite includes a private `dbus-daemon` integration test that skips when no daemon is
-  available. `tests` exist for every module; keep docs' "276+" wording when adding only a few
+  available. `tests` exist for every module; keep docs' "285" wording when adding only a few
   wiring tests.
 
 ## Commands
@@ -117,7 +117,7 @@ docs/                   research, plan, spike, setup, CLI/runtime/controller/API
 nix develop            # Blood 0.0.26, clang/lld, libmpv, ffmpeg, ...
 blood check
 blood lint
-blood test             # 276+ tests; needs libmpv.so.2 discoverable
+blood test             # 285 tests; needs libmpv.so.2 discoverable
 blood build -o build/blood-mp
 
 scripts/dev build      # blood check + blood build
