@@ -1,0 +1,400 @@
+#!/usr/bin/env bash
+# Build Linux x86_64 release artifacts for blood-mp: tarball, AppImage (when possible), SHA256SUMS.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$script_dir/.." && pwd)"
+
+binary=""
+version=""
+out="dist"
+appimagetool_opt=""
+build_appimage=1
+require_appimage=0
+workdir=""
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/release [options] [BINARY]
+
+Build blood-mp Linux x86_64 release artifacts into OUT (default: dist):
+  blood-mp-<version>-x86_64-linux.tar.gz
+  blood-mp-<version>-x86_64.AppImage     (when appimagetool and dependencies are available)
+  SHA256SUMS
+
+Options:
+  --binary PATH          Built blood-mp binary (default: build/blood-mp)
+  --version VERSION      Release version without leading "v" (default: package.blood)
+  --out DIR              Output directory (default: dist)
+  --appimagetool PATH    Use this appimagetool binary/AppImage
+  --no-appimage          Build only the tarball and SHA256SUMS
+  --require-appimage     Fail if the AppImage cannot be built
+  -h, --help             Show this help
+
+Environment:
+  APPIMAGETOOL, BLOOD_MP_APPIMAGETOOL   appimagetool override
+  BLOOD_MP_RELEASE_CACHE                download cache (default: ~/.cache/blood-mp-release)
+  SOURCE_DATE_EPOCH                     timestamp used for tar entries
+EOF
+}
+
+die() { printf 'release: error: %s\n' "$*" >&2; exit 1; }
+warn() { printf 'release: warning: %s\n' "$*" >&2; }
+
+cleanup() {
+  if [ -n "${workdir:-}" ] && [ -d "$workdir" ]; then
+    rm -rf "$workdir"
+  fi
+}
+trap cleanup EXIT
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --binary)
+      [ $# -ge 2 ] || die "--binary requires a path"
+      binary="$2"
+      shift 2
+      ;;
+    --binary=*)
+      binary="${1#*=}"
+      shift
+      ;;
+    --version)
+      [ $# -ge 2 ] || die "--version requires a value"
+      version="$2"
+      shift 2
+      ;;
+    --version=*)
+      version="${1#*=}"
+      shift
+      ;;
+    --out)
+      [ $# -ge 2 ] || die "--out requires a directory"
+      out="$2"
+      shift 2
+      ;;
+    --out=*)
+      out="${1#*=}"
+      shift
+      ;;
+    --appimagetool)
+      [ $# -ge 2 ] || die "--appimagetool requires a path"
+      appimagetool_opt="$2"
+      shift 2
+      ;;
+    --appimagetool=*)
+      appimagetool_opt="${1#*=}"
+      shift
+      ;;
+    --no-appimage)
+      build_appimage=0
+      shift
+      ;;
+    --require-appimage)
+      require_appimage=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      while [ $# -gt 0 ]; do
+        [ -z "$binary" ] || die "unexpected argument: $1"
+        binary="$1"
+        shift
+      done
+      ;;
+    -*)
+      die "unknown option: $1 (try --help)"
+      ;;
+    *)
+      [ -z "$binary" ] || die "unexpected argument: $1"
+      binary="$1"
+      shift
+      ;;
+  esac
+done
+
+if [ "$build_appimage" -eq 0 ] && [ "$require_appimage" -eq 1 ]; then
+  die "--no-appimage and --require-appimage cannot be combined"
+fi
+
+[ "$(uname -m)" = "x86_64" ] || die "only x86_64-linux artifacts are built by this script (host: $(uname -m))"
+
+pkg_version="$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' "$root/package.blood" | head -n1)"
+[ -n "$pkg_version" ] || die "could not read version from $root/package.blood"
+if [ -z "$version" ]; then
+  version="$pkg_version"
+else
+  version="${version#v}"
+fi
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+  die "invalid version: $version"
+fi
+
+if [ -z "$binary" ]; then
+  binary="$root/build/blood-mp"
+fi
+case "$binary" in
+  /*) ;;
+  *) binary="$PWD/$binary" ;;
+esac
+[ -f "$binary" ] || die "binary not found: $binary"
+[ -x "$binary" ] || die "binary is not executable: $binary"
+
+mkdir -p "$out" || die "could not create output directory: $out"
+out="$(cd "$out" && pwd)"
+
+tarball_name="blood-mp-${version}-x86_64-linux.tar.gz"
+appimage_name="blood-mp-${version}-x86_64.AppImage"
+appdir_preserved="$out/blood-mp-${version}-x86_64.AppDir"
+
+rm -f "$out/$tarball_name" "$out/$appimage_name" "$out/SHA256SUMS"
+rm -rf "$appdir_preserved"
+
+workdir="$(mktemp -d "${TMPDIR:-/tmp}/blood-mp-release.XXXXXX")"
+
+# --- Tarball ------------------------------------------------------------------------------------
+
+pkgdir_name="blood-mp-${version}"
+pkgdir="$workdir/$pkgdir_name"
+mkdir -p \
+  "$pkgdir/bin" \
+  "$pkgdir/share/applications" \
+  "$pkgdir/share/icons/hicolor/scalable/apps" \
+  "$pkgdir/share/doc/blood-mp"
+install -m 755 "$binary" "$pkgdir/bin/blood-mp"
+install -m 644 "$root/packaging/blood-mp.desktop" "$pkgdir/share/applications/blood-mp.desktop"
+install -m 644 "$root/packaging/blood-mp.svg" \
+  "$pkgdir/share/icons/hicolor/scalable/apps/blood-mp.svg"
+for doc in LICENSE README.md CHANGELOG.md; do
+  install -m 644 "$root/$doc" "$pkgdir/share/doc/blood-mp/$doc"
+done
+
+if command -v desktop-file-validate >/dev/null 2>&1; then
+  desktop-file-validate "$pkgdir/share/applications/blood-mp.desktop" \
+    || die "desktop-file-validate failed for packaging/blood-mp.desktop"
+fi
+
+mtime="UTC 2000-01-01"
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+  mtime="@${SOURCE_DATE_EPOCH}"
+fi
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$mtime" \
+  -C "$workdir" -cf - "$pkgdir_name" | gzip -n -9 > "$out/$tarball_name"
+
+# --- AppImage -----------------------------------------------------------------------------------
+
+is_system_lib() {
+  case "$1" in
+    linux-vdso.so.*|ld-linux*.so.*|ld-musl-*.so.*|libc.so.*|libc_malloc_debug.so.*|\
+    libpthread.so.*|libdl.so.*|librt.so.*|libm.so.*|libmvec.so.*|libresolv.so.*|\
+    libutil.so.*|libnsl.so.*|libanl.so.*|libnss_*.so.*|libBrokenLocale.so.*|\
+    libthread_db.so.*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+parse_ldd() {
+  awk '
+    {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      if (index(line, "=>") > 0) {
+        i = index(line, "=>")
+        name = substr(line, 1, i - 1)
+        gsub(/[[:space:]]/, "", name)
+        rest = substr(line, i + 2)
+        sub(/^[[:space:]]+/, "", rest)
+        if (rest ~ /^not found/) {
+          print "MISSING " name
+          next
+        }
+        split(rest, parts, /[[:space:]]+/)
+        if (parts[1] ~ /^\//) {
+          print "LIB " name " " parts[1]
+        }
+        next
+      }
+      if (line ~ /^\//) {
+        split(line, parts, /[[:space:]]+/)
+        path = parts[1]
+        m = split(path, segs, "/")
+        print "LIB " segs[m] " " path
+      }
+    }
+  '
+}
+
+collect_libs() {
+  local bin="$1" libdir="$2"
+  local -a queue=("$bin")
+  local -A seen=()
+  local current ldd_out parsed kind name path base dest_name missing=0
+  while [ "${#queue[@]}" -gt 0 ]; do
+    current="${queue[0]}"
+    queue=("${queue[@]:1}")
+    if ! ldd_out="$(ldd "$current" 2>/dev/null)"; then
+      printf 'release: error: ldd failed for %s\n' "$current" >&2
+      return 1
+    fi
+    parsed="$(printf '%s\n' "$ldd_out" | parse_ldd)"
+    while IFS=' ' read -r kind name path; do
+      [ -n "${kind:-}" ] || continue
+      if [ "$kind" = "MISSING" ]; then
+        printf 'release: error: unresolved shared library %s (needed by %s)\n' "$name" "$current" >&2
+        missing=1
+        continue
+      fi
+      [ "$kind" = "LIB" ] || continue
+      base="$(basename "$path")"
+      if is_system_lib "$name" || is_system_lib "$base"; then
+        continue
+      fi
+      dest_name="$name"
+      if [ -z "$dest_name" ] || [[ "$dest_name" != *".so"* ]]; then
+        dest_name="$base"
+      fi
+      if [ -z "${seen[$dest_name]:-}" ]; then
+        seen[$dest_name]=1
+        if ! cp -L "$path" "$libdir/$dest_name"; then
+          printf 'release: error: failed to copy %s\n' "$path" >&2
+          return 1
+        fi
+        queue+=("$libdir/$dest_name")
+      fi
+    done <<< "$parsed"
+  done
+  [ "$missing" -eq 0 ] || return 1
+}
+
+prepare_appdir() {
+  local appdir="$1" doc
+  mkdir -p \
+    "$appdir/usr/bin" \
+    "$appdir/usr/share/applications" \
+    "$appdir/usr/share/icons/hicolor/scalable/apps" \
+    "$appdir/usr/lib" \
+    "$appdir/usr/share/doc/blood-mp" || return 1
+  install -m 755 "$binary" "$appdir/usr/bin/blood-mp" || return 1
+  install -m 644 "$root/packaging/blood-mp.desktop" "$appdir/blood-mp.desktop" || return 1
+  install -m 644 "$root/packaging/blood-mp.desktop" \
+    "$appdir/usr/share/applications/blood-mp.desktop" || return 1
+  install -m 644 "$root/packaging/blood-mp.svg" "$appdir/blood-mp.svg" || return 1
+  install -m 644 "$root/packaging/blood-mp.svg" \
+    "$appdir/usr/share/icons/hicolor/scalable/apps/blood-mp.svg" || return 1
+  install -m 755 "$root/packaging/AppRun" "$appdir/AppRun" || return 1
+  for doc in LICENSE README.md CHANGELOG.md; do
+    install -m 644 "$root/$doc" "$appdir/usr/share/doc/blood-mp/$doc" || return 1
+  done
+  collect_libs "$appdir/usr/bin/blood-mp" "$appdir/usr/lib" || return 1
+}
+
+download_appimagetool() {
+  local dest="$1" url tmp
+  url="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+  printf 'release: downloading appimagetool to %s\n' "$dest" >&2
+  mkdir -p "$(dirname "$dest")" || return 1
+  tmp="$dest.part.$$"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$tmp" "$url" || { rm -f "$tmp"; return 1; }
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$tmp" "$url" || { rm -f "$tmp"; return 1; }
+  else
+    printf 'release: error: curl or wget is required to download appimagetool\n' >&2
+    return 1
+  fi
+  chmod +x "$tmp" || { rm -f "$tmp"; return 1; }
+  mv "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
+}
+
+resolve_appimagetool() {
+  local cache_dir tool
+  if [ -n "$appimagetool_opt" ]; then
+    tool="$appimagetool_opt"
+  elif [ -n "${BLOOD_MP_APPIMAGETOOL:-}" ]; then
+    tool="$BLOOD_MP_APPIMAGETOOL"
+  elif [ -n "${APPIMAGETOOL:-}" ]; then
+    tool="$APPIMAGETOOL"
+  elif command -v appimagetool >/dev/null 2>&1; then
+    tool="$(command -v appimagetool)"
+  else
+    cache_dir="${BLOOD_MP_RELEASE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/blood-mp-release}"
+    tool="$cache_dir/appimagetool-x86_64.AppImage"
+    if [ ! -f "$tool" ]; then
+      download_appimagetool "$tool" || return 1
+    fi
+  fi
+  if [ -f "$tool" ]; then
+    if [ -x "$tool" ]; then
+      printf '%s\n' "$tool"
+      return 0
+    fi
+    printf 'release: error: appimagetool is not executable: %s\n' "$tool" >&2
+    return 1
+  fi
+  if command -v "$tool" >/dev/null 2>&1; then
+    command -v "$tool"
+    return 0
+  fi
+  printf 'release: error: appimagetool not found: %s\n' "$tool" >&2
+  return 1
+}
+
+appimage_built=0
+if [ "$build_appimage" -eq 1 ]; then
+  appdir="$workdir/blood-mp.AppDir"
+  if ! prepare_appdir "$appdir"; then
+    warn "AppImage skipped: could not bundle shared libraries"
+  else
+    tool=""
+    if tool="$(resolve_appimagetool)"; then
+      printf 'Building AppImage with %s\n' "$tool"
+      if (cd "$out" && ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" "$appdir" "$appimage_name"); then
+        if [ -f "$out/$appimage_name" ]; then
+          appimage_built=1
+        else
+          warn "AppImage skipped: appimagetool did not create $appimage_name"
+        fi
+      else
+        rm -f "$out/$appimage_name"
+        warn "AppImage skipped: appimagetool failed"
+      fi
+    else
+      warn "AppImage skipped: appimagetool is not available"
+    fi
+  fi
+  if [ "$appimage_built" -ne 1 ] && [ -d "$appdir" ]; then
+    if cp -a "$appdir" "$appdir_preserved"; then
+      printf 'release: AppDir kept at %s\n' "$appdir_preserved" >&2
+    else
+      warn "could not preserve AppDir at $appdir_preserved"
+    fi
+  fi
+else
+  printf 'Skipping AppImage build (--no-appimage)\n'
+fi
+
+# --- Checksums and summary ----------------------------------------------------------------------
+
+artifacts=("$tarball_name")
+if [ "$appimage_built" -eq 1 ]; then
+  artifacts+=("$appimage_name")
+fi
+(cd "$out" && sha256sum "${artifacts[@]}" > SHA256SUMS)
+
+printf '\nRelease artifacts in %s:\n' "$out"
+for artifact in "${artifacts[@]}"; do
+  printf '  %s\n' "$out/$artifact"
+done
+printf '  %s\n' "$out/SHA256SUMS"
+
+if [ "$require_appimage" -eq 1 ] && [ "$appimage_built" -ne 1 ]; then
+  die "AppImage build failed or was skipped (--require-appimage)"
+fi
