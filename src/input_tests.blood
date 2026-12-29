@@ -11,13 +11,16 @@ test "input: section bodies dispatch to script-binding" {
     assert m.contains("MBTN_LEFT_DBL script-binding main/zoom\n")
     assert m.contains("WHEEL_UP script-binding main/up\n")
     assert m.contains("WHEEL_DOWN script-binding main/down\n")
+    assert m.contains("Ctrl+WHEEL_UP script-binding main/zoom_in\n")
+    assert m.contains("Ctrl+WHEEL_DOWN script-binding main/zoom_out\n")
     assert m.contains("ESC script-binding main/close\n")
     assert m.contains("MBTN_RIGHT script-binding main/close\n")
 
     let k = keys_body("main")
     for key in [
         "SPACE", "k", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
-        "m", "f", "F11", "q", "n", "p", "<", ">", "l", "[", "]", "v", "j", "a"
+        "m", "f", "F11", "q", "n", "p", "<", ">", "l", "[", "]", "v", "j", "a",
+        "+", "=", "KP_ADD", "-", "_", "KP_SUBTRACT", "z", "Z"
     ] {
         let line = "$key script-binding main/key\n"
         assert k.contains(line)

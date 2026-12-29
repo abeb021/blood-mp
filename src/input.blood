@@ -22,6 +22,8 @@ pub const DOWN_BINDING: str = "down"
 pub const CLOSE_BINDING: str = "close"
 pub const KEY_BINDING: str = "key"
 pub const MENU_BINDING: str = "menu"
+pub const ZOOM_IN_BINDING: str = "zoom_in"
+pub const ZOOM_OUT_BINDING: str = "zoom_out"
 
 priv fn binding_line(key: str, client: str, binding: str) -> str {
     "$key script-binding $client/$binding\n"
@@ -45,6 +47,13 @@ pub fn wheel_body(client: str) -> str {
     out
 }
 
+/// Ctrl + wheel (Ctrl + two-finger scroll on a touchpad) zooms the picture.
+pub fn zoom_wheel_body(client: str) -> str {
+    let out = binding_line("Ctrl+WHEEL_UP", client, ZOOM_IN_BINDING)
+    out.push(binding_line("Ctrl+WHEEL_DOWN", client, ZOOM_OUT_BINDING))
+    out
+}
+
 /// Escape or right mouse button closes the open menu (or hides the controller).
 pub fn close_body(client: str) -> str {
     let out = binding_line("ESC", client, CLOSE_BINDING)
@@ -58,7 +67,8 @@ pub fn key_body(client: str) -> str {
     for key in [
         "SPACE", "k", "K", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
         "m", "M", "f", "F", "F11", "q", "Q", "n", "N", "p", "P", "<", ">",
-        "l", "L", "[", "]", "v", "V", "j", "J", "a", "A"
+        "l", "L", "[", "]", "v", "V", "j", "J", "a", "A",
+        "+", "=", "KP_ADD", "-", "_", "KP_SUBTRACT", "z", "Z"
     ] {
         out.push(binding_line(key, client, KEY_BINDING))
     }
@@ -75,6 +85,7 @@ pub fn mouse_body(client: str) -> str {
     let out = press_body(client)
     out.push(zoom_body(client))
     out.push(wheel_body(client))
+    out.push(zoom_wheel_body(client))
     out.push(close_body(client))
     out
 }

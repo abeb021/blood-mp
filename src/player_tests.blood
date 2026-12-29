@@ -9,6 +9,11 @@ priv fn opt_value(opts: [(str, str)], key: str) -> Option<str> {
     .None
 }
 
+priv fn close(a: f64, b: f64) -> bool {
+    let d = a - b
+    d < 0.001 && d > -0.001
+}
+
 priv fn check_cmd(action: controller.Action, want: [str]) -> bool {
     match command_for(action) {
         .Some(cmd) => {
@@ -84,12 +89,15 @@ test "player: actions map to mpv commands" {
     assert check_cmd(controller.Action.ToggleMute, ["cycle", "mute"])
     assert check_cmd(controller.Action.ToggleFullscreen, ["cycle", "fullscreen"])
     assert check_cmd(controller.Action.Next, ["playlist-next"])
-    assert check_cmd(controller.Action.Previous, ["playlist-previous"])
+    assert check_cmd(controller.Action.Previous, ["playlist-prev"])
     assert check_cmd(controller.Action.SpeedBy(0.1), ["add", "speed", "0.1"])
     assert check_cmd(controller.Action.SpeedBy(-0.1), ["add", "speed", "-0.1"])
     assert check_cmd(controller.Action.ToggleSubtitles, ["cycle", "sub-visibility"])
     assert check_cmd(controller.Action.NextSubtitle, ["cycle", "sub"])
     assert check_cmd(controller.Action.NextAudio, ["cycle", "audio"])
+    assert check_cmd(controller.Action.ZoomBy(0.1), ["add", "video-zoom", "0.1"])
+    assert check_cmd(controller.Action.ZoomBy(-0.1), ["add", "video-zoom", "-0.1"])
+    assert check_cmd(controller.Action.ZoomReset, ["set", "video-zoom", "0"])
     assert check_cmd(controller.Action.Quit, ["quit"])
     assert check_cmd(controller.Action.PlaylistPlay(2), ["playlist-play-index", "2"])
 
@@ -305,4 +313,92 @@ test "mouse-pos outside hover keeps an active seek drag alive" {
     }
     s.apply(action)
     assert s.time_pos > 0.0
+}
+
+test "pinch zoom helper maps distance ratios and clamps jumps" {
+    assert close(pinch_zoom_delta(100.0, 100.0), 0.0)
+    assert close(pinch_zoom_delta(100.0, 200.0), 0.5)
+    assert close(pinch_zoom_delta(100.0, 50.0), -0.5)
+    assert close(pinch_zoom_delta(100.0, 100000.0), 0.5)
+    assert close(pinch_zoom_delta(100.0, 0.001), -0.5)
+    assert close(pinch_zoom_delta(0.0, 100.0), 0.0)
+    assert close(pinch_zoom_delta(-1.0, 100.0), 0.0)
+    assert close(pinch_zoom_delta(100.0, 0.0), 0.0)
+    assert close(pinch_zoom_delta(std.f64.NAN, 100.0), 0.0)
+
+    // Two-finger spread through the observed touch-pos tokens queues zoom in.
+    let sess = Session {}
+    // Adding the second finger cancels a touch-emulated video click.
+    sess.state.press_video = true
+    sess.handle_number(TOK_TOUCH_COUNT, 2.0)
+    assert !sess.state.press_video
+    sess.handle_number(TOK_TOUCH0_X, 100.0)
+    sess.handle_number(TOK_TOUCH0_Y, 100.0)
+    sess.handle_number(TOK_TOUCH1_X, 200.0)
+    sess.handle_number(TOK_TOUCH1_Y, 100.0)
+    assert close(sess.pinch_dist, 100.0)
+    assert close(sess.pending_zoom, 0.0)
+    // Move finger 1 to (200,200): distance 100 -> ~141 (log2 ratio ~0.5, clamped).
+    sess.handle_number(TOK_TOUCH1_Y, 200.0)
+    assert close(sess.pinch_dist, 141.421356)
+    assert close(sess.pending_zoom, 0.5)
+    // Further spread queues more, clamped per event.
+    sess.pending_zoom = 0.0
+    sess.handle_number(TOK_TOUCH1_X, 300.0)
+    assert close(sess.pending_zoom, 0.5)
+    // Lifting fingers resets the pinch distance but keeps the queued zoom.
+    sess.handle_number(TOK_TOUCH_COUNT, 1.0)
+    assert close(sess.pinch_dist, 0.0)
+    assert sess.pending_zoom > 0.0
+    // Pinch in gives a negative delta.
+    sess.pending_zoom = 0.0
+    sess.handle_number(TOK_TOUCH_COUNT, 2.0)
+    sess.handle_number(TOK_TOUCH0_X, 0.0)
+    sess.handle_number(TOK_TOUCH0_Y, 0.0)
+    sess.handle_number(TOK_TOUCH1_X, 100.0)
+    sess.handle_number(TOK_TOUCH1_Y, 0.0)
+    assert close(sess.pending_zoom, 0.0)
+    sess.handle_number(TOK_TOUCH1_X, 50.0)
+    assert sess.pending_zoom < 0.0
+    // video-zoom observation maps into controller.State.
+    let st = controller.State {}
+    assert apply_number(mut st, TOK_VIDEO_ZOOM, 0.5) && st.zoom == 0.5
+    assert apply_unset(mut st, TOK_VIDEO_ZOOM) && st.zoom == 0.0
+}
+
+@timeout(ms: 8000)
+test "player: clicking empty video toggles pause, multi-touch cancels it" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+        let opts = build_options(false, [("vo", "null"), ("ao", "null")], .None)
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+
+        let sess = Session.new(look.Theme {}, std.sys.Clock.now())
+        sess.state.w = 1280.0
+        sess.state.h = 720.0
+        sess.state.show()
+        sess.state.pointer(640.0, 360.0)
+        let now = std.sys.Clock.now()
+        let down = ["key-binding", "press", "dm-", "MBTN_LEFT", "", "1.000000", ""]
+        let up = ["key-binding", "press", "um-", "MBTN_LEFT", "", "1.000000", ""]
+        assert !sess.state.paused
+        assert !sess.handle_message(p, down.clone(), now)
+        assert sess.state.press_video
+        assert !sess.state.paused
+        assert !sess.handle_message(p, up.clone(), now)
+        assert sess.state.paused
+        assert !sess.handle_message(p, down.clone(), now)
+        assert !sess.handle_message(p, up.clone(), now)
+        assert !sess.state.paused
+
+        // A second finger during a press clears the pending video click.
+        sess.state.pointer(640.0, 360.0)
+        assert !sess.handle_message(p, down.clone(), now)
+        assert sess.state.press_video
+        sess.handle_number(TOK_TOUCH_COUNT, 2.0)
+        assert !sess.state.press_video
+        sess.state.pointer(640.0, 360.0)
+        assert !sess.handle_message(p, up.clone(), now)
+        assert !sess.state.paused
+    }
 }

@@ -123,7 +123,9 @@ test "layout at 1280x720 has the expected geometry" {
     assert l.time_text == "2:05 / 10:00"
     assert l.time.x > l.volume.x + l.volume.w && l.time.x + l.time.w <= l.menu.x
     assert l.title_text == "Film Night"
-    assert near(l.title.x, 16.0) && near(l.title.y, 16.0) && l.title.w > 0.0
+    assert l.title.w > 0.0
+    assert near(l.title.x + l.title.w / 2.0, 640.0)
+    assert near(l.title.y + l.title.h, l.bar.y - s.theme.title_gap)
     assert l.title.y + l.title.h < l.bar.y
     assert l.panel.w == 0.0 && l.rows.len() == 0 && !s.menu_open
 }
@@ -196,6 +198,7 @@ test "every visible control is hit at its centre and nowhere outside" {
         let l = s.layout()
         for target in [Target.Play, Target.Mute, Target.Menu, Target.Fullscreen, Target.Seek, Target.Title] {
             let r = find_spot(l, target)
+            if target == Target.Title && r.w == 0.0 { continue }
             assert r.w > 0.0
             let (cx, cy) = center_of(r)
             // Avoid the tiny gap between the seek and buttons; centres are well inside.
@@ -345,17 +348,32 @@ test "press fires buttons and release finishes slider drags" {
     if release(mut s, vx0 + vw * 0.75, 0.0) is .SetVolume(v) { assert near(v, 75.0) } else { assert false }
     assert s.pressed == Target.None
 
-    // Bar background and empty video: no action, nothing held.
+    // Bar background: no action, nothing held.
     assert is_none(press(mut s, l.bar.x + l.bar.w / 2.0, l.bar.y + l.bar.h - 1.5 * l.scale))
     assert s.pressed == Target.None
-    assert is_none(press(mut s, 10.0, 10.0))
+    assert is_none(release(mut s, l.bar.x + l.bar.w / 2.0, l.bar.y + l.bar.h - 1.5 * l.scale))
 
-    // Cancel discards a pending drag.
+    // Empty video: press is silent, release toggles pause (click on video).
+    assert is_none(press(mut s, 10.0, 10.0))
+    assert s.press_video && s.pressed == Target.None
+    assert release(mut s, 10.0, 10.0) is .TogglePause
+    assert !s.press_video
+
+    // Empty video while controls are hidden still toggles pause on release.
+    s.hide()
+    assert is_none(press(mut s, 640.0, 360.0))
+    assert release(mut s, 640.0, 360.0) is .TogglePause
+    s.show()
+
+    // Cancel discards a pending drag and a pending video click.
     press(mut s, sx, l.seek.y + 5.0)
     assert s.pressed == Target.Seek
     cancel_press(mut s)
     assert s.pressed == Target.None
     assert release(mut s, sx, 0.0) is .None
+    press(mut s, 10.0, 10.0)
+    cancel_press(mut s)
+    assert release(mut s, 10.0, 10.0) is .None
 }
 
 test "state.apply makes optimistic UI transitions and menu picks" {
@@ -880,8 +898,45 @@ test "key_action maps playback, volume, menu and quit keys" {
     assert key_action(s, "v") is .ToggleSubtitles
     assert key_action(s, "j") is .NextSubtitle
     assert key_action(s, "a") is .NextAudio
+    if key_action(s, "+") is .ZoomBy(d) { assert near(d, 0.1) } else { assert false }
+    if key_action(s, "-") is .ZoomBy(d) { assert near(d, -0.1) } else { assert false }
+    assert key_action(s, "z") is .ZoomReset
     s.duration = 0.0
     assert key_action(s, "END") is .None
+}
+
+test "zoom state, label and badge follow video-zoom" {
+    let s = sample(1280.0, 720.0)
+    assert zoom_is_normal(s.zoom)
+    assert zoom_label(0.0) == "100%"
+    assert zoom_label(1.0) == "200%"
+    assert zoom_label(-1.0) == "50%"
+    s.apply(.ZoomBy(0.5))
+    assert near(s.zoom, 0.5)
+    assert !zoom_is_normal(s.zoom)
+    assert s.draw().contains(zoom_label(0.5))
+    s.apply(.ZoomReset)
+    assert near(s.zoom, 0.0)
+    assert !s.draw().contains("100%")
+    s.apply(.ZoomBy(50.0))
+    assert near(s.zoom, 10.0)
+    s.apply(.ZoomBy(-100.0))
+    assert near(s.zoom, -10.0)
+}
+
+test "title moves to bottom center above the bar and clears an open panel" {
+    let s = sample(1280.0, 720.0)
+    let l = s.layout()
+    assert near(l.title.x + l.title.w / 2.0, 640.0)
+    assert near(l.title.y + l.title.h, l.bar.y - s.theme.title_gap)
+    // With the playlist panel open the title centers in the free area left of it.
+    s.menu_open = true
+    let p = s.layout()
+    let panel_left = p.panel.x
+    assert panel_left > 0.0
+    assert p.title.x + p.title.w <= panel_left
+    let free_center = (s.theme.bar_margin + panel_left - s.theme.bar_margin) / 2.0
+    assert (p.title.x + p.title.w / 2.0) > free_center - 2.0 && (p.title.x + p.title.w / 2.0) < free_center + 2.0
 }
 
 test "speed actions apply optimistically and stay in range" {

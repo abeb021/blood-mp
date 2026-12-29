@@ -89,12 +89,18 @@ scripts/dev install-desktop  # user desktop entry + icon pointing at build/blood
 | Key / mouse | Action |
 | --- | --- |
 | `Space` / `k` | Play or pause |
+| Click on the video | Play or pause (a second finger cancels the tap on touchscreens) |
 | `←` / `→` | Seek 5 s back or forward |
 | `Home` / `End` | Jump to start or end |
 | `↑` / `↓` | Volume +5% / -5% |
 | `m` | Mute |
 | `f` / `F11` | Fullscreen |
 | `[` / `]` | Speed -0.1x / +0.1x |
+| `+` / `=` (or keypad `+`) | Zoom in 10% (video-zoom +0.1) |
+| `-` / `_` (or keypad `-`) | Zoom out 10% |
+| `z` | Reset zoom to 100% |
+| `Ctrl` + mouse wheel / two-finger scroll | Zoom in / out |
+| Two-finger pinch on a touchscreen | Zoom in / out |
 | `v` | Subtitles on/off |
 | `j` | Next subtitle track |
 | `a` | Next audio track |

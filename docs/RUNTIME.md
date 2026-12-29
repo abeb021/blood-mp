@@ -27,15 +27,18 @@ Pure builders and decoders:
 - Bindings:
   - `press`: `MBTN_LEFT`; mpv reports the press and release through the same
     `press` binding with state `dm-`/`um-`/`pm-` (and `uc` for a canceled drag).
+    A click that starts over empty video toggles pause on release.
   - `zoom`: `MBTN_LEFT_DBL` (toggle fullscreen).
   - `up`/`down`: `WHEEL_UP`/`WHEEL_DOWN` (volume over the bar).
+  - `zoom_in`/`zoom_out`: `Ctrl+WHEEL_UP`/`Ctrl+WHEEL_DOWN` (picture zoom).
   - `close`: `ESC` and `MBTN_RIGHT`.
   - `key`: `SPACE`/`k`, `LEFT`/`RIGHT`, `HOME`/`END`, `UP`/`DOWN`, `m`, `f`/`F11`,
-    `q`, `n`/`p`/`>`/`<`, `l` (playlist panel), `[`/`]` (speed), `v` (subtitles),
+    `q`, `n`/`p`/`>`/`<`, `l` (playlist panel), `[`/`]` (speed), `+`/`=`/`KP_ADD`
+    and `-`/`_`/`KP_SUBTRACT` (zoom), `z` (zoom reset), `v` (subtitles),
     `j` (next subtitle), `a` (next audio).
   - `menu`: `TAB` (playlist panel).
-- Section builders: `press_body`, `zoom_body`, `wheel_body`, `close_body`,
-  `key_body`, `menu_body`, `mouse_body`, `keys_body`. Command helpers:
+- Section builders: `press_body`, `zoom_body`, `wheel_body`, `zoom_wheel_body`,
+  `close_body`, `key_body`, `menu_body`, `mouse_body`, `keys_body`. Command helpers:
   `define_section_command` (with `force`), `enable_section_command`,
   `disable_section_command` (all return `Vec<str>` for `Player.command`).
 - `decode_message(args)` decodes mpv's `["key-binding", name, state, key,
@@ -110,9 +113,24 @@ Observed properties (`OBSERVED` const, token constants `TOK_*`):
 | 14 | `playlist` | string JSON | `playlist` row labels |
 | 15 | `speed` | double | `speed` |
 | 16 | `sub-visibility` | string | `Session.sub_visible` (tracked, not drawn yet) |
+| 17 | `video-zoom` | double | `zoom` (clamped -10..10) |
+| 18 | `touch-pos/count` | double | `Session.touch_count` (2+ cancels a touch click) |
+| 19–22 | `touch-pos/0/x`, `0/y`, `1/x`, `1/y` | double | pinch distance → `pending_zoom` |
 
 Pure mapping helpers `apply_text`, `apply_number`, `apply_unset` mutate a
 `controller.State` and return whether anything changed.
+
+### Touch and zoom
+
+Two touch points (`touch-pos/count >= 2` with both points' x/y known) are
+tracked as a pinch: the distance between the fingers is compared on every
+update, `log2(new_dist / old_dist)` is clamped to ±0.5 per sample and queued in
+`Session.pending_zoom`; the event loop flushes it as `Action.ZoomBy` (`add
+video-zoom`) after each property event. `pinch_zoom_delta` is the pure helper.
+A second finger also calls `controller.cancel_press` so the touch-emulated
+left click cannot toggle pause during a pinch. `video-zoom` observations keep
+`State.zoom` in sync and the controller shows a percentage badge when zoom is
+not 100%.
 
 ### Actions → mpv commands
 
@@ -128,8 +146,11 @@ Pure mapping helpers `apply_text`, `apply_number`, `apply_unset` mutate a
 | `VolumeBy(d)` | `add volume <d>` |
 | `ToggleMute` | `cycle mute` |
 | `ToggleFullscreen` | `cycle fullscreen` |
-| `Next` / `Previous` | `playlist-next` / `playlist-previous` |
+| `Next` / `Previous` | `playlist-next` / `playlist-prev` |
 | `PlaylistPlay(i)` | `playlist-play-index <i>` |
+| `SpeedBy(d)` | `add speed <d>` |
+| `ToggleSubtitles` / `NextSubtitle` / `NextAudio` | `cycle sub-visibility` / `cycle sub` / `cycle audio` |
+| `ZoomBy(d)` / `ZoomReset` | `add video-zoom <d>` / `set video-zoom 0` |
 | `Quit` | `quit` |
 | `OpenMenu` / `CloseMenu` / `None` | UI only (`State.apply`), no command |
 
@@ -143,10 +164,12 @@ non-finite).
 
 - `press`: on `pressed()` calls `controller.press` with the stored pointer; on
   `released()` calls `controller.release` (emitting `SeekTo`/`SetVolume` for
-  drags); on canceled states cancels the drag.
+  drags and `TogglePause` for a click that started on empty video); on canceled
+  states cancels the drag/click.
 - `zoom`: pressed toggles fullscreen.
 - `up`/`down`: pressed/repeated calls `controller.wheel` with ±`scale`
   (default 1); acts only when the pointer is over the bar/mute/volume area.
+- `zoom_in`/`zoom_out`: pressed/repeated emits `ZoomBy(±0.1 * scale)`.
 - `close`: pressed closes an open menu (`controller.key_action("ESC")`);
   otherwise hides the controller.
 - `menu`: pressed maps to `controller.key_action("TAB")` (toggle menu).

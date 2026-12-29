@@ -22,9 +22,16 @@ pub const TOK_PLAYLIST_POS: u64 = 13
 pub const TOK_PLAYLIST: u64 = 14
 pub const TOK_SPEED: u64 = 15
 pub const TOK_SUB_VISIBILITY: u64 = 16
+pub const TOK_VIDEO_ZOOM: u64 = 17
+// Touch points for two-finger pinch zoom (touchscreen; mpv touch-pos sub-properties).
+pub const TOK_TOUCH_COUNT: u64 = 18
+pub const TOK_TOUCH0_X: u64 = 19
+pub const TOK_TOUCH0_Y: u64 = 20
+pub const TOK_TOUCH1_X: u64 = 21
+pub const TOK_TOUCH1_Y: u64 = 22
 
 /// (token, property name, mpv format) pairs observed once per player.
-pub const OBSERVED: [(u64, str, i32); 16] = [
+pub const OBSERVED: [(u64, str, i32); 22] = [
     (TOK_TIME_POS, "time-pos", mpv.FORMAT_DOUBLE),
     (TOK_DURATION, "duration", mpv.FORMAT_DOUBLE),
     (TOK_PAUSE, "pause", mpv.FORMAT_STRING),
@@ -41,6 +48,12 @@ pub const OBSERVED: [(u64, str, i32); 16] = [
     (TOK_PLAYLIST, "playlist", mpv.FORMAT_STRING),
     (TOK_SPEED, "speed", mpv.FORMAT_DOUBLE),
     (TOK_SUB_VISIBILITY, "sub-visibility", mpv.FORMAT_STRING),
+    (TOK_VIDEO_ZOOM, "video-zoom", mpv.FORMAT_DOUBLE),
+    (TOK_TOUCH_COUNT, "touch-pos/count", mpv.FORMAT_DOUBLE),
+    (TOK_TOUCH0_X, "touch-pos/0/x", mpv.FORMAT_DOUBLE),
+    (TOK_TOUCH0_Y, "touch-pos/0/y", mpv.FORMAT_DOUBLE),
+    (TOK_TOUCH1_X, "touch-pos/1/x", mpv.FORMAT_DOUBLE),
+    (TOK_TOUCH1_Y, "touch-pos/1/y", mpv.FORMAT_DOUBLE),
 ]
 
 // ---------------------------------------------------------------------------
@@ -260,6 +273,13 @@ pub fn apply_number(mut s: controller.State, token: u64, value: f64) -> bool {
             0.0
         }
         true
+    } else if token == TOK_VIDEO_ZOOM {
+        if value.is_finite() {
+            s.zoom = std.f64.clamp(value, -10.0, 10.0)
+            true
+        } else {
+            false
+        }
     } else {
         false
     }
@@ -301,6 +321,9 @@ pub fn apply_unset(mut s: controller.State, token: u64) -> bool {
         true
     } else if token == TOK_SPEED {
         s.speed = 1.0
+        true
+    } else if token == TOK_VIDEO_ZOOM {
+        s.zoom = 0.0
         true
     } else {
         false
@@ -363,7 +386,7 @@ pub fn command_for(action: controller.Action) -> Option<Vec<str>> {
         .ToggleMute => .Some(two("cycle", "mute")),
         .ToggleFullscreen => .Some(two("cycle", "fullscreen")),
         .Next => .Some(one("playlist-next")),
-        .Previous => .Some(one("playlist-previous")),
+        .Previous => .Some(one("playlist-prev")),
         .Quit => .Some(one("quit")),
         .PlaylistPlay(i) => .Some(two("playlist-play-index", "${i}")),
         .SpeedBy(d) => {
@@ -376,6 +399,14 @@ pub fn command_for(action: controller.Action) -> Option<Vec<str>> {
         .ToggleSubtitles => .Some(two("cycle", "sub-visibility")),
         .NextSubtitle => .Some(two("cycle", "sub")),
         .NextAudio => .Some(two("cycle", "audio")),
+        .ZoomBy(d) => {
+            if d.is_finite() {
+                .Some(three("add", "video-zoom", format_number(d)))
+            } else {
+                .None
+            }
+        }
+        .ZoomReset => .Some(three("set", "video-zoom", "0")),
     }
 }
 
@@ -534,6 +565,19 @@ pub struct Session {
     pub loaded_any: bool = false
     /// Last non-fatal error (e.g. failed command), if any.
     pub last_error: str = ""
+    /// Touch points for two-finger pinch zoom (touchscreen).
+    pub touch_count: u64 = 0
+    pub touch_x0: f64 = 0.0
+    pub touch_y0: f64 = 0.0
+    pub touch_x1: f64 = 0.0
+    pub touch_y1: f64 = 0.0
+    pub touch_hx0: bool = false
+    pub touch_hy0: bool = false
+    pub touch_hx1: bool = false
+    pub touch_hy1: bool = false
+    pub pinch_dist: f64 = 0.0
+    /// Zoom delta accumulated from touch events, applied on the next flush.
+    pub pending_zoom: f64 = 0.0
 }
 
 pub fn Session.new(theme: look.Theme, now_ns: u64) -> Session {
@@ -555,7 +599,69 @@ pub fn Session.handle_text(mut s: Session, token: u64, value: str) {
     let _ = apply_text(mut s.state, token, value)
 }
 
+/// Zoom step from one pinch distance to the next: log2 of the ratio, clamped so a
+/// jittery touch sample cannot jump the picture. Non-positive/non-finite input
+/// yields 0.
+pub fn pinch_zoom_delta(prev_dist: f64, cur_dist: f64) -> f64 {
+    if !prev_dist.is_finite() || !cur_dist.is_finite() || prev_dist <= 0.0 || cur_dist <= 0.0 {
+        return 0.0
+    }
+    let ratio = cur_dist / prev_dist
+    if !ratio.is_finite() || ratio <= 0.0 { return 0.0 }
+    std.f64.clamp(std.f64.log2(ratio), -0.5, 0.5)
+}
+
+priv fn reset_touch(mut s: Session) {
+    s.touch_hx0 = false
+    s.touch_hy0 = false
+    s.touch_hx1 = false
+    s.touch_hy1 = false
+    s.pinch_dist = 0.0
+}
+
+priv fn recalc_pinch(mut s: Session) {
+    if s.touch_count < 2 || !s.touch_hx0 || !s.touch_hy0 || !s.touch_hx1 || !s.touch_hy1 {
+        // Wait until both coordinates of both fingers are known before measuring.
+        if s.touch_count < 2 { s.pinch_dist = 0.0 }
+        return
+    }
+    let dist = std.f64.hypot(s.touch_x1 - s.touch_x0, s.touch_y1 - s.touch_y0)
+    if !dist.is_finite() || dist <= 0.0 {
+        s.pinch_dist = 0.0
+        return
+    }
+    if s.pinch_dist > 0.0 {
+        let delta = pinch_zoom_delta(s.pinch_dist, dist)
+        if delta > 0.0001 || delta < -0.0001 {
+            s.pending_zoom = std.f64.clamp(s.pending_zoom + delta, -0.5, 0.5)
+        }
+    }
+    s.pinch_dist = dist
+}
+
 pub fn Session.handle_number(mut s: Session, token: u64, value: f64) {
+    if token >= TOK_TOUCH_COUNT {
+        if token == TOK_TOUCH_COUNT {
+            let count = if value.is_finite() && value >= 0.0 { value.round().to_u64() } else { 0 }
+            if count != s.touch_count {
+                // A second finger cancels the touch-emulated left click: pinches
+                // and two-finger taps must zoom/do nothing, never toggle pause.
+                if count >= 2 {
+                    controller.cancel_press(mut s.state)
+                }
+                s.touch_count = count
+                reset_touch(mut s)
+            }
+            return
+        }
+        if !value.is_finite() { return }
+        if token == TOK_TOUCH0_X { s.touch_x0 = value; s.touch_hx0 = true }
+        else if token == TOK_TOUCH0_Y { s.touch_y0 = value; s.touch_hy0 = true }
+        else if token == TOK_TOUCH1_X { s.touch_x1 = value; s.touch_hx1 = true }
+        else if token == TOK_TOUCH1_Y { s.touch_y1 = value; s.touch_hy1 = true }
+        recalc_pinch(mut s)
+        return
+    }
     let _ = apply_number(mut s.state, token, value)
 }
 
@@ -564,7 +670,21 @@ pub fn Session.handle_unset(mut s: Session, token: u64) {
         s.sub_visible = true
         return
     }
+    if token >= TOK_TOUCH_COUNT {
+        if token == TOK_TOUCH_COUNT { s.touch_count = 0 }
+        reset_touch(mut s)
+        return
+    }
     let _ = apply_unset(mut s.state, token)
+}
+
+/// Apply a zoom delta collected from a two-finger pinch.
+priv fn flush_pinch(mut s: Session, p: mpv.Player) needs { mpv.Lib, std.Unsafe } {
+    let dz = s.pending_zoom
+    s.pending_zoom = 0.0
+    if dz > 0.0001 || dz < -0.0001 {
+        let _ = s.execute(p, controller.Action.ZoomBy(dz))
+    }
 }
 
 /// Apply UI-local state and issue the matching mpv command. Returns true when
@@ -592,8 +712,11 @@ priv fn apply_and_check(mut s: Session, p: mpv.Player, action: controller.Action
 priv fn refresh_pointer(p: mpv.Player, mut s: Session) needs { mpv.Lib, std.Unsafe } {
     let .Some(raw) = mpv.Player.get_property(p, "mouse-pos") else { return }
     let .Some(m) = input.parse_mouse_pos(raw) else { return }
-    if m.x >= 0.0 && m.y >= 0.0 { s.state.pointer(m.x, m.y) }
-    if m.hovered {
+    let inside = m.x >= 0.0 && m.y >= 0.0
+    if inside { s.state.pointer(m.x, m.y) }
+    if m.hovered || (inside && s.state.pressed == controller.Target.None) {
+        // Touch input emulates mouse buttons without a pointer enter event, so
+        // valid coordinates on a button event also count as inside the window.
         s.state.set_hovered(true)
     } else if s.state.pressed == controller.Target.None {
         s.state.leave()
@@ -644,6 +767,13 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
             let delta = if ev.name == input.UP_BINDING { step } else { -step }
             let action = controller.wheel(s.state, s.state.x, s.state.y, delta)
             return apply_and_check(mut s, p, action)
+        }
+        false
+    } else if ev.name == input.ZOOM_IN_BINDING || ev.name == input.ZOOM_OUT_BINDING {
+        if ev.pressed() || ev.repeated() {
+            let step = if ev.scale.is_finite() && ev.scale > 0.0 { ev.scale } else { 1.0 }
+            let delta = if ev.name == input.ZOOM_IN_BINDING { 0.1 * step } else { -0.1 * step }
+            return apply_and_check(mut s, p, controller.Action.ZoomBy(delta))
         }
         false
     } else if ev.name == input.CLOSE_BINDING {
@@ -715,14 +845,17 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         }
         .Text(token, value) => {
             s.handle_text(token, value)
+            flush_pinch(mut s, p)
             Flow.Continue
         }
         .Number(token, value) => {
             s.handle_number(token, value)
+            flush_pinch(mut s, p)
             Flow.Continue
         }
         .Unset(token) => {
             s.handle_unset(token)
+            flush_pinch(mut s, p)
             Flow.Continue
         }
         .Loaded => {

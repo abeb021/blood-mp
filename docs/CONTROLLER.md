@@ -38,7 +38,7 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `w`, `h` | `0` | Viewport size in OSD pixels. Zero/NaN/invalid gives an empty layout and empty draw. |
-| `title` | `""` | Media title shown in the top-left chip (auto-truncated/escaped). |
+| `title` | `""` | Media title shown in the bottom-center chip above the bar (auto-truncated/escaped; centers in the free area left of an open playlist panel). |
 | `time_pos`, `duration` | `0` | Seconds. `duration <= 0` or non-finite = unknown: no seek progress, no total time, seek inert. |
 | `paused` | `false` | Picks play (triangle) vs pause (bars) icon. |
 | `volume` | `100` | 0..100, mapped linearly (clamped) on the volume slider; values outside are clamped when drawn. |
@@ -48,12 +48,14 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | `playlist_index`, `playlist_count` | `0`, `0` | 0-based current entry and count; prev/next enable only when there is a neighbour; the panel scrolls around `playlist_index`. |
 | `playlist` | `[]` | Optional panel row titles; missing/empty entries render as "Item N". |
 | `speed` | `1` | Playback rate; a top-right badge appears when it is not ~1x. |
+| `zoom` | `0` | mpv `video-zoom` (log2 scale: `0` = 100%, `1` = 200%); a top-right badge shows the rounded percentage when not 100%. |
 | `x`, `y` | `-1` | Pointer position in OSD pixels; negative/outside means away. |
 | `hovered` | `false` | True while the pointer is over the window (mpv `mouse-pos.hovered`). Gates hover plates/tooltips. |
 | `visible` | `true` | Master visibility switch. If false, `draw` returns `""` and `hit` returns `Target.None`. |
 | `fade` | `1` | Current opacity 0..1. Fade-out keeps `visible` true until `advance` reaches 0. |
 | `menu_open` | `false` | Shows the playlist panel. |
 | `pressed` | `Target.None` | Control currently held (seek/volume drag). |
+| `press_video` | `false` | True while a press started over empty video; release toggles pause. |
 | `theme` | `look.Theme {}` | Copy of the look; tweak fields to customise colours/sizes. |
 
 ### State transitions (pure)
@@ -68,7 +70,7 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | `State.leave(mut s)` | Pointer away: `x = y = -1`, `hovered = false`, cancels a held drag. |
 | `State.open_menu(mut s)` / `State.close_menu(mut s)` | Open/close the playlist panel. |
 | `State.apply(mut s, action)` | UI-local optimistic updates: toggles `paused`/`muted`/`fullscreen`, opens/closes the menu, applies `PlaylistPlay(i)` and closes the menu. Playback commands are still the caller's job; mpv observations should overwrite these flags. |
-| `controller.cancel_press(mut s)` | Clears `pressed` without emitting an action. |
+| `controller.cancel_press(mut s)` | Clears `pressed`/`press_video` without emitting an action. |
 | `State.shown(s)` | `visible && fade > 0`. |
 | `State.enabled(s, target)` | False for end-of-playlist Next/Previous, Seek with unknown duration, out-of-range rows, and non-interactive targets. |
 | `State.hover_target(s)` | Target under the pointer when `hovered` && shown, else `None`. |
@@ -105,8 +107,8 @@ Layout is identical to drawing, tested at 1280×720, 1920×1080, 640×360, 400×
 | --- | --- |
 | `>= 400` | Volume slider shown. |
 | `>= 300` | Previous/next buttons shown (dimmed when `enabled` is false; hidden below). |
-| always | Play, mute, menu, fullscreen, seek bar, play/pause state, time label (when it fits), title chip (if room above bar), buffering pill, speed badge. |
-| title | Truncated with `…` to fit ≤62% of viewport width and hidden if it would collide with the bar. |
+| always | Play, mute, menu, fullscreen, seek bar, play/pause state, time label (when it fits), title chip (if room above bar), buffering pill, speed/zoom badges. |
+| title | Bottom-center above the bar (centered in the area left of an open playlist panel), truncated with `…` to fit ≤62% of viewport width and hidden if there is no room. |
 | playlist panel | Max 8 rows (`theme.panel_rows_max`), height limited to the room above the bar, hidden when even one row cannot fit. |
 
 ### Targets
@@ -124,15 +126,16 @@ Panel, Row(u64)`.
 
 | Function | Behaviour |
 | --- | --- |
-| `press(mut s, x, y) -> Action` | Updates pointer/hovered, hit-tests. Buttons return their action immediately. `Seek`/`Volume` return `None` and set `s.pressed` to start a drag. Clicking empty bar/title/panel/video returns `None`. |
-| `release(mut s, x, y) -> Action` | Ends a drag: `Seek` → `SeekTo(seek_seconds(s, x))`; `Volume` → `SetVolume(volume_at(s, x))`; otherwise `None`. |
+| `press(mut s, x, y) -> Action` | Updates pointer/hovered, hit-tests. Buttons return their action immediately. `Seek`/`Volume` return `None` and set `s.pressed` to start a drag. Empty video sets `press_video` and returns `None`. Clicking empty bar/title/panel returns `None`. |
+| `release(mut s, x, y) -> Action` | Ends a drag: `Seek` → `SeekTo(seek_seconds(s, x))`; `Volume` → `SetVolume(volume_at(s, x))`; a click that started on empty video → `TogglePause`; otherwise `None`. |
 | `wheel(s, x, y, delta) -> Action` | Over `Bar`, `Mute` or `Volume`: `VolumeBy(delta * WHEEL_VOLUME_STEP)` (5% per notch, positive = up). Else `None`. |
 | `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. `Seek` uses the supplied `duration`; `Volume` uses the drawn track; `Menu` toggles Open/Close; `Row(i)` → `PlaylistPlay(i)`; disabled controls → `None`. |
-| `key_action(s, key) -> Action` | `SPACE` TogglePause · `LEFT`/`RIGHT` SeekBy ∓5s · `UP`/`DOWN` VolumeBy ±5 · `m` mute · `f` fullscreen · `q` Quit · `n`/`>` Next · `p`/`<` Previous · `TAB` open/close menu · `ESC` close menu (or `None`). |
+| `key_action(s, key) -> Action` | `SPACE`/`k` TogglePause · `LEFT`/`RIGHT` SeekBy ∓5s · `HOME`/`END` seek · `UP`/`DOWN` VolumeBy ±5 · `m` mute · `f`/`F11` fullscreen · `[`/`]` SpeedBy ∓0.1 · `+`/`=` zoom in · `-` zoom out · `z` reset zoom · `v` subtitles · `j` next subtitle · `a` next audio · `q` Quit · `n`/`>` Next · `p`/`<` Previous · `TAB`/`l` open/close menu · `ESC` close menu (or `None`). |
 
 `Action`: `None, TogglePause, SeekTo(f64), SeekBy(f64), SetVolume(f64), VolumeBy(f64),
 ToggleMute, ToggleFullscreen, Next, Previous, Quit, OpenMenu(Target), CloseMenu,
-PlaylistPlay(u64)`.
+PlaylistPlay(u64), SpeedBy(f64), ToggleSubtitles, NextSubtitle, NextAudio, ZoomBy(f64),
+ZoomReset`.
 
 Suggested mpv wiring (integration layer):
 
@@ -142,7 +145,7 @@ Suggested mpv wiring (integration layer):
 | `SeekTo(t)` / `SeekBy(d)` | `seek <t> absolute+exact` / `seek <d> relative+exact` |
 | `SetVolume(v)` / `VolumeBy(d)` | `set volume <v>` / `add volume <d>` |
 | `ToggleMute` / `ToggleFullscreen` | `cycle mute` / `cycle fullscreen` |
-| `Next` / `Previous` | `playlist-next` / `playlist-previous` |
+| `Next` / `Previous` | `playlist-next` / `playlist-prev` |
 | `PlaylistPlay(i)` | `playlist-play-index <i>` |
 | `OpenMenu` / `CloseMenu` | UI only (or `state.apply(action)`); `None`/`Quit` → `quit` for Quit |
 | `Quit` | `quit` |

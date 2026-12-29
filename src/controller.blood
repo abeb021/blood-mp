@@ -46,6 +46,8 @@ pub enum Action {
     ToggleSubtitles,
     NextSubtitle,
     NextAudio,
+    ZoomBy(f64),
+    ZoomReset,
 }
 
 /// Everything the controller draws and hit-tests, in OSD pixels. Coordinates of the
@@ -71,6 +73,8 @@ pub struct State {
     /// Optional playlist titles for the playlist panel; missing entries become "Item N".
     pub playlist: Vec<str> = []
     pub speed: f64 = 1.0
+    /// mpv `video-zoom` (log2 scale): 0 is fit-to-window, 1 is 2x.
+    pub zoom: f64 = 0.0
     /// Pointer position in OSD pixels; negative while outside the window.
     pub x: f64 = -1.0
     pub y: f64 = -1.0
@@ -81,6 +85,8 @@ pub struct State {
     pub menu_open: bool = false
     /// Control currently held down (for dragging the seek or volume slider).
     pub pressed: Target = Target.None
+    /// True when the current press started over empty video (release toggles pause).
+    pub press_video: bool = false
     pub theme: look.Theme = look.Theme {},
 }
 
@@ -267,6 +273,12 @@ pub fn State.apply(mut s: State, action: Action) {
                 s.speed = std.f64.clamp(s.speed + d, 0.25, 4.0)
             }
         }
+        .ZoomBy(d) => {
+            if d.is_finite() && s.zoom.is_finite() {
+                s.zoom = std.f64.clamp(s.zoom + d, -10.0, 10.0)
+            }
+        }
+        .ZoomReset => s.zoom = 0.0
         _ => {}
     }
 }
@@ -347,23 +359,6 @@ pub fn State.layout(s: State) -> Layout {
         ""
     }
 
-    let title = Rect {}
-    let title_text = ""
-    if s.title != "" {
-        let title_size = th.title_size * u
-        let title_h = th.title_height * u
-        let max_w = std.f64.max(std.f64.min(w - 2.0 * margin, w * 0.62), 0.0)
-        let chrome = (th.title_pad_left + th.title_dot + th.title_dot_gap + th.title_pad_right) * u
-        if max_w > chrome + 12.0 * u && margin + title_h + 4.0 * u < bar.y {
-            let label = truncate(s.title, title_size, max_w - chrome)
-            if label != "" {
-                let tw = std.f64.min(text_width(label, title_size) + chrome, max_w)
-                title = Rect { x: margin, y: margin, w: tw, h: title_h }
-                title_text = label
-            }
-        }
-    }
-
     let panel = Rect {}
     let panel_header = Rect {}
     let rows: Vec<Spot> = []
@@ -403,6 +398,28 @@ pub fn State.layout(s: State) -> Layout {
                     let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
                     rows.push(Spot { target: Target.Row(row_first + i), rect: rr })
                 }
+            }
+        }
+    }
+
+    // Title chip: bottom center, just above the controller; shifts into the free
+    // area left of the playlist panel when the panel is open.
+    let title = Rect {}
+    let title_text = ""
+    if s.title != "" {
+        let title_size = th.title_size * u
+        let title_h = th.title_height * u
+        let right_edge = if panel.w > 0.0 { panel.x - margin } else { w - margin }
+        let avail_w = std.f64.max(right_edge - margin, 0.0)
+        let max_w = std.f64.min(avail_w, w * 0.62)
+        let chrome = (th.title_pad_left + th.title_dot + th.title_dot_gap + th.title_pad_right) * u
+        let title_y = bar.y - th.title_gap * u - title_h
+        if max_w > chrome + 12.0 * u && title_y >= margin && title_y + title_h <= bar.y - 1.0 * u {
+            let label = truncate(s.title, title_size, max_w - chrome)
+            if label != "" {
+                let tw = std.f64.min(text_width(label, title_size) + chrome, max_w)
+                title = Rect { x: margin + (avail_w - tw) / 2.0, y: title_y, w: tw, h: title_h }
+                title_text = label
             }
         }
     }
@@ -544,24 +561,33 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
 
 /// Pointer-down: record the pointer, hit-test and start a drag or return the button's
 /// action immediately. Seek and volume return `Action.None` on press; their action is
-/// produced by `release` at the final pointer position.
+/// produced by `release` at the final pointer position. Empty video also waits for
+/// release so a click (not a window drag) toggles pause.
 pub fn press(mut s: State, x: f64, y: f64) -> Action {
     s.pointer(x, y)
     s.set_hovered(true)
     let target = hit(s, x, y)
+    s.press_video = false
     if target == Target.Seek || target == Target.Volume {
         s.pressed = target
         return Action.None
     }
     s.pressed = Target.None
+    if target == Target.None {
+        s.press_video = true
+        return Action.None
+    }
     action_for(s, target, x, y, s.duration)
 }
 
-/// Pointer-up: finishes a seek or volume drag. Plain buttons already fired in `press`.
+/// Pointer-up: finishes a seek or volume drag, toggles pause for a click on
+/// empty video, or nothing. Plain buttons already fired in `press`.
 pub fn release(mut s: State, x: f64, y: f64) -> Action {
     s.pointer(x, y)
     let held = s.pressed
+    let video_click = s.press_video
     s.pressed = Target.None
+    s.press_video = false
     if held == Target.Seek {
         if !s.duration.is_finite() || s.duration <= 0.0 { return Action.None }
         return Action.SeekTo(seek_seconds(s, x))
@@ -571,12 +597,16 @@ pub fn release(mut s: State, x: f64, y: f64) -> Action {
         if !(l.volume.w > 0.0) { return Action.None }
         return Action.SetVolume(volume_at(s, x))
     }
+    if video_click {
+        return Action.TogglePause
+    }
     Action.None
 }
 
-/// Cancel an in-progress drag without emitting an action.
+/// Cancel an in-progress drag or video click without emitting an action.
 pub fn cancel_press(mut s: State) {
     s.pressed = Target.None
+    s.press_video = false
 }
 
 /// Mouse wheel over the bar: positive `delta` (wheel up) raises volume by
@@ -613,6 +643,9 @@ pub fn key_action(s: State, key: str) -> Action {
         "v" | "V" => Action.ToggleSubtitles
         "j" | "J" => Action.NextSubtitle
         "a" | "A" => Action.NextAudio
+        "+" | "=" | "KP_ADD" => Action.ZoomBy(0.1)
+        "-" | "_" | "KP_SUBTRACT" => Action.ZoomBy(-0.1)
+        "z" | "Z" => Action.ZoomReset
         _ => Action.None
     }
 }
@@ -728,6 +761,17 @@ priv fn speed_is_normal(speed: f64) -> bool {
     true
 }
 
+/// Zoom badge text as a percentage of the fit-to-window size, e.g. "107%".
+pub fn zoom_label(zoom: f64) -> str {
+    if !zoom.is_finite() { return "100%" }
+    let pct = (std.f64.exp2(std.f64.clamp(zoom, -10.0, 10.0)) * 100.0).round().to_u64()
+    "$pct%"
+}
+
+pub fn zoom_is_normal(zoom: f64) -> bool {
+    !zoom.is_finite() || (zoom > -0.005 && zoom < 0.005)
+}
+
 priv fn icon_play(cx: f64, cy: f64, u: f64, paused: bool) -> str {
     if paused {
         ass.triangle_path(cx - 6.0 * u, cy - 7.5 * u, cx + 6.5 * u, cy, cx - 6.0 * u, cy + 7.5 * u)
@@ -824,19 +868,24 @@ pub fn State.draw(s: State) -> str {
         emit_text(mut out, s, fade, tx, r.y + r.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
     }
 
-    // Speed badge at the top right when speed is not 1x.
-    if !speed_is_normal(s.speed) && l.w > 2.0 * margin && l.h > th.badge_height * u {
-        let label = speed_label(s.speed)
+    // Top-right status badges, stacked: speed (when not 1x), zoom (when not 100%).
+    let badges: Vec<str> = []
+    if !speed_is_normal(s.speed) { badges.push(speed_label(s.speed)) }
+    if !zoom_is_normal(s.zoom) { badges.push(zoom_label(s.zoom)) }
+    if badges.len() > 0 && l.w > 2.0 * margin && l.h > th.badge_height * u {
         let size = th.small_size * u
-        let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
         let bh = th.badge_height * u
-        let bx = l.w - margin - bw
-        let by = margin + (th.title_height * u - bh) / 2.0
-        if bx > margin && by + bh < l.bar.y {
-            let rad = bh / 2.0
-            emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(bx - 1.0 * u, by - 1.0 * u, bw + 2.0 * u, bh + 2.0 * u, rad + 1.0 * u))
-            emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
-            emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, size, th.text, 0.95, true, true, label)
+        for i in 0..badges.len() {
+            let label = badges[i].clone()
+            let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
+            let bx = l.w - margin - bw
+            let by = margin + i.to_f64() * (bh + 6.0 * u)
+            if bx > margin && by + bh < l.bar.y {
+                let rad = bh / 2.0
+                emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(bx - 1.0 * u, by - 1.0 * u, bw + 2.0 * u, bh + 2.0 * u, rad + 1.0 * u))
+                emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
+                emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, size, th.text, 0.95, true, true, label)
+            }
         }
     }
 
