@@ -1,0 +1,62 @@
+name: GUI smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gui-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gui-smoke:
+    name: Headless Wayland GUI smoke (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang lld libmpv-dev ffmpeg xvfb sway xdotool imagemagick python3 shellcheck
+          clang --version
+          ld.lld --version
+          ldconfig -p | grep 'libmpv\.so\.2'
+          sway --version
+          xdotool --version
+          identify -version | head -1
+          python3 --version
+
+      - name: Install Blood
+        uses: anomalyco/blood/.github/actions/setup-blood@5e39bf1df33b6f948a10ad29dc8060682bf0233d # v0.0.26
+
+      - name: Show toolchain
+        run: blood --version
+
+      - name: Build
+        run: |
+          mkdir -p build
+          blood build -o build/blood-mp
+          file build/blood-mp
+          ldd build/blood-mp | grep mpv
+
+      - name: Script checks
+        run: |
+          bash -n scripts/gui-smoke.sh scripts/bench.sh scripts/compat.sh scripts/screenshots.sh
+          shellcheck scripts/gui-smoke.sh scripts/bench.sh scripts/compat.sh scripts/screenshots.sh
+          python3 -m py_compile scripts/smoke/pixdiff.py
+
+      - name: Headless Wayland GUI smoke test
+        run: ./scripts/gui-smoke.sh
+
+      - name: Compatibility fixtures (libmpv from libmpv-dev)
+        run: ./scripts/compat.sh
