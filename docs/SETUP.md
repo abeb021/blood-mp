@@ -91,7 +91,7 @@ Exported as `nixosModules.default` (and `nixosModules.blood-mp`):
         {
           programs.blood-mp.enable = true;
           # programs.blood-mp.package = blood-mp.packages.x86_64-linux.default;
-          # programs.blood-mp.defaultForVideo = true; # opt-in; default false
+          # programs.blood-mp.defaultForVideo = false; # NixOS default: true
         }
       ];
     };
@@ -99,13 +99,15 @@ Exported as `nixosModules.default` (and `nixosModules.blood-mp`):
 }
 ```
 
-The module adds the package to `environment.systemPackages`. Video MIME associations are
-**opt-in**: `defaultForVideo` defaults to `false`. Set `programs.blood-mp.defaultForVideo = true`
-to register blood-mp as a default handler for the common video MIME types
-(`video/mp4`, `video/x-matroska`, `video/webm`, `video/ogg`, `video/quicktime`, and others)
-through `xdg.mime.defaultApplications`. Associations are set with `lib.mkDefault` so another
-declarative module choice can override them; they only take effect when XDG MIME management is
-enabled (`xdg.mime.enable`).
+The module adds the package to `environment.systemPackages`. Its `defaultForVideo` option
+defaults to `true` for the NixOS module (unlike Home Manager): set
+`programs.blood-mp.defaultForVideo = false` to install only the package. When enabled it
+registers blood-mp as a default handler for the common video MIME types (`video/mp4`,
+`video/x-matroska`, `video/webm`, `video/ogg`, `video/quicktime`, and others) through
+`xdg.mime.defaultApplications`. Associations are set with `lib.mkDefault` so another declarative
+module choice can override them, and they take effect when XDG MIME management is enabled
+(`xdg.mime.enable`, the NixOS default); evaluation fails if `defaultForVideo = true` while
+`xdg.mime.enable = false` (set `defaultForVideo = false` or enable `xdg.mime`).
 
 ### Home Manager module
 
@@ -127,7 +129,8 @@ The module adds the package to `home.packages`. Video MIME associations are **op
 `defaultForVideo` defaults to `false`, so the module does not silently enable `xdg.mimeApps`
 or touch `~/.config/mimeapps.list`.
 
-When you opt in with `programs.blood-mp.defaultForVideo = true`, the module configures
+When you opt in with `programs.blood-mp.defaultForVideo = true` (`xdg.mimeApps.enable = true`
+is required; evaluation fails otherwise), the module configures
 `xdg.mimeApps.defaultApplications` for the 13 common video MIME types (audio types are in the
 desktop entry but not in the module's default set) and Home Manager owns the generated
 `xdg.mimeApps` `mimeapps.list`. It does **not** merge an existing unmanaged
@@ -157,7 +160,7 @@ package or touches the system profile:
 
 ```sh
 scripts/dev build            # blood check + blood build -o build/blood-mp
-scripts/dev test             # blood check + blood lint + blood test (134 tests)
+scripts/dev test             # blood check + blood lint + blood test (139 tests)
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -185,8 +188,9 @@ after editing `src/*.blood`.
 `blood-mp.desktop`, which is what the modules use for `xdg.mime.defaultApplications` /
 `xdg.mimeApps.defaultApplications`. A system or Home Manager profile with the package installed
 can launch it from application launchers and "Open With" menus; the desktop entry's `TryExec`
-and `Exec` name is `blood-mp`. The modules' opt-in `defaultForVideo` covers the 13 common video
-types only; the desktop entry also lists common audio types for the "Open With" menu.
+and `Exec` name is `blood-mp`. The modules' `defaultForVideo` option (opt-in on Home Manager,
+on by default for the NixOS module) covers the 13 common video types only; the desktop entry
+also lists common audio types for the "Open With" menu.
 
 ## Local toolchain (without Nix)
 

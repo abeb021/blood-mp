@@ -226,9 +226,10 @@ implemented; config persistence/settings UI and input.conf support are not part 
 - Stream URLs (HLS/DASH via mpv), cache/buffer indicator, network settings without credential
   leaks.
 - Look/settings menu with live config reload; multiple built-in looks.
-- NixOS + Home Manager modules, desktop file, MIME associations. (Implemented; MIME defaults
-  are opt-in via `defaultForVideo = true`, and Home Manager owns/backs up `mimeapps.list` when
-  enabled.)
+- NixOS + Home Manager modules, desktop file, MIME associations. (Implemented; Home Manager
+  MIME defaults are opt-in via `defaultForVideo = true` (default false), the NixOS module
+  defaults `defaultForVideo = true` gated on `xdg.mime.enable`, and Home Manager owns/backs up
+  `mimeapps.list` when enabled.)
 - Tanjun Desktop integration (launcher/IPC, optional palette/font sync).
 - MPRIS/D-Bus controls if feasible in Blood.
 - Benchmarks vs mpv (startup, memory, CPU, dropped frames) in `bench/`.
@@ -265,7 +266,7 @@ implemented; config persistence/settings UI and input.conf support are not part 
    session without asking**.
 4. **Differential vs mpv:** same files/options; playback completion, wall time, memory, CPU,
    dropped frames.
-5. **Sanitizers/CI:** 134 Blood tests colocated in `src/*_tests.blood`; `--asan/--ubsan` run
+5. **Sanitizers/CI:** 139 Blood tests colocated in `src/*_tests.blood`; `--asan/--ubsan` run
    locally where supported; CI runs Linux tests, headless smoke/CLI exit checks, desktop
    validation, shellcheck and a Nix job; later macOS.
 

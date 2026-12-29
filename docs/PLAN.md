@@ -114,7 +114,7 @@ Target: a daily-usable player for local files on niri/Hyprland.
 - [x] Error/diagnostics: in-window error pill and stderr messages; `--version`/`--help` clean;
       `BLOOD_MP_DEBUG` optional logs not implemented yet.
 - [x] Unit tests: controller/layout/hit-test/ASS snapshots, config parse/comments, CLI parse,
-      clock format, key mapping — colocated `src/*_tests.blood`, 134 tests total.
+      clock format, key mapping — colocated `src/*_tests.blood`, 139 tests total.
 - [x] Integration tests: `vo=null`/`ao=null` CLI/libmpv runs; generated media; exit codes;
       overlay command accepted; track switch; subtitle add; missing file; playlist failure
       continuation.
@@ -144,8 +144,9 @@ track/chapter menus remain M2 items; hardening/audit fixes are in progress.**
 - [x] Drag-and-drop files onto window (delegated to mpv `drag-and-drop=auto`; no visual drop
       affordance yet; Wayland modifier behavior for Shift+drop is not guaranteed).
 - [x] NixOS + Home Manager modules, desktop file, icons, MIME associations, default flags
-      (`defaultForVideo` is opt-in, default false; HM owns/backs up `mimeapps.list` when enabled;
-      native-only package builds; closure links `mpv-unwrapped`).
+      (HM `defaultForVideo` opt-in, default false; NixOS module default true, gated on
+      `xdg.mime.enable`; HM owns/backs up `mimeapps.list` when enabled; native-only package
+      builds; closure links `mpv-unwrapped`).
 - [ ] Tanjun Desktop integration: launch/ipc group; optional palette/font sync.
 - [ ] MPRIS/D-Bus media controls (`playerctl` compatibility) if feasible in Blood.
 - [ ] Benchmarks vs mpv: start, memory, CPU, dropped frames, controller hidden/visible; record in

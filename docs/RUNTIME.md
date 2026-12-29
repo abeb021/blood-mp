@@ -217,27 +217,40 @@ All input bindings touch activity so the controller fades in.
 `run(p, mut session)` drives the loop using `std.sys.Clock.now()` for
 monotonic time:
 
-1. Compute `dt`, auto-hide `want_visible` (active while menu open, a drag is
-   held, pointer is over a control, paused, or buffering; otherwise visible
-   for `theme.hide_delay` seconds after the last activity), call
-   `state.advance(dt, want_visible)` and `overlay.sync(p, state)`. When
-   `ui-fade` is 0 (`theme.fade_seconds == 0`), `advance` snaps immediately
-   instead of fading. The overlay command is only issued when the ASS/PlayResY
-   changes.
-2. `mpv.Player.wait(timeout)` with 33 ms while visible/fading and 250 ms while
-   hidden, then drain up to 256 `poll()` events.
-3. Events: observed property updates map into state; `Loaded` sets
-   `loaded_any` and touches activity; `Seeked` touches activity (shows the
-   controller); `Message` decodes input as above; `Ended(Failed(msg))` records
-   the failure (stderr/error pill) and skips to the next playlist entry when
-   one remains; if no valid entry can be played the run ends with
+1. Compute `dt` and auto-hide `want_visible` (active while menu open, a drag
+   is held, pointer is over a control, paused, buffering, or an error pill is
+   shown; otherwise visible for `theme.hide_delay` seconds after the last
+   activity), then advance the fade via `Session.advance(dt, want_visible)`.
+   When `ui-fade` is 0 (`theme.fade_seconds == 0`), `advance` snaps immediately
+   instead of fading.
+2. Overlay rendering is dirty-gated (`Session.render_dirty`/`render_urgent`):
+   `State.draw()` and `overlay.sync()` run only when a field that affects
+   drawing changed (or the fade/visibility changed); hidden states whose
+   overlay is already cleared skip drawing entirely. Actions, key/button
+   input, errors and `Loaded`/`Seeked` mark the render urgent and draw
+   immediately. Time-only progress updates (`time_pos`/`duration`) are
+   coalesced to at most one render per `TIME_RENDER_INTERVAL_NS` (125 ms,
+   ~8 Hz); `Seeked` and user actions bypass the throttle. Pointer motion over
+   empty video updates `x`/`y` without forcing a redraw unless hover target,
+   tooltip/preview or a drag changes. Within `Overlay.apply`, the mpv
+   `osd-overlay` command is still issued only when the ASS/PlayResY changes.
+3. `mpv.Player.wait(timeout)` uses 33 ms only while a fade animation is in
+   flight; otherwise the wait cap is 250 ms, shortened to the next auto-hide
+   deadline or pending throttled time render when sooner (mpv events still
+   wake the wait immediately). Then drain up to 256 `poll()` events.
+4. Events: observed property updates map into state (and mark dirty only when
+   the observed value actually changed); `Loaded` sets `loaded_any`, touches
+   activity and marks urgent; `Seeked` touches activity (shows the controller)
+   and marks urgent; `Message` decodes input as above; `Ended(Failed(msg))`
+   records the failure (stderr/error pill) and skips to the next playlist entry
+   when one remains; if no valid entry can be played the run ends with
    `Outcome.Failed(msg)`; `Shutdown` ends the loop (normal end-of-playlist with
    `idle=once`, or user quit). A `Quit` action sends `quit` and exits with
    `Outcome.Ok`.
-4. Command failures, playback failures and input errors update `Session.last_error`
-   and `controller.State.error` (the in-window error pill) as well as stderr
-   diagnostics for terminal launches. The final overlay sync runs before
-   returning.
+5. Command failures, playback failures and input errors update
+   `Session.last_error` and `controller.State.error` (the in-window error pill)
+   as well as stderr diagnostics for terminal launches. The final overlay sync
+   runs before returning.
 
 `Outcome` is `Ok` or `Failed(str)` with `exit_code()` (0/1) and `message()`.
 
@@ -276,7 +289,7 @@ codes.
 
 ## Tests
 
-134 tests live in `src/*_tests.blood`; run `blood test` (or `nix develop --
+139 tests live in `src/*_tests.blood`; run `blood test` (or `nix develop --
 blood test`). Key suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, key-binding message

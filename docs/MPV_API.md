@@ -189,4 +189,4 @@ Covered by `src/mpv_tests.blood`:
   the host environment. Since the test binary links `libmpv.so.2`, tests in
   `src/mpv_tests.blood` (and other FFI tests) provide `mpv.Lib` / `std.Unsafe` (directly or
   through `api_version()` / `Player`) so they run with the host `LD_LIBRARY_PATH`. The full
-  suite is 134 tests in `src/*_tests.blood`.
+  suite is 139 tests in `src/*_tests.blood`.

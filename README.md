@@ -26,7 +26,7 @@ What works now:
 - `config.conf` keys `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade` (0 disables fading),
   `ui-font`; `mpv.conf` is parsed/validated by blood-mp and applied between player defaults and
   CLI options (CLI wins; profiles/sections are ignored). `input.conf` is not loaded.
-- Nix package, dev shell, NixOS/Home Manager modules, desktop entry/icon; 134 Blood tests.
+- Nix package, dev shell, NixOS/Home Manager modules, desktop entry/icon; 139 Blood tests.
 
 Read first:
 
@@ -90,11 +90,13 @@ runtime closure (~717 MiB on x86_64-linux).
 
 On NixOS or Home Manager, import `nixosModules.default` or `homeManagerModules.default` and set
 `programs.blood-mp.enable = true`; see [`docs/SETUP.md`](docs/SETUP.md) for snippets, MIME
-defaults and desktop integration. Desktop associations are opt-in:
-`programs.blood-mp.defaultForVideo` defaults to `false`. When enabled on Home Manager, the module
-owns `xdg.mimeApps`/`mimeapps.list`; an existing unmanaged `~/.config/mimeapps.list` is not
-merged (Home Manager backs it up as `mimeapps.list.hm-bak`), so declare any other associations
-under `xdg.mimeApps` or leave `defaultForVideo = false`.
+defaults and desktop integration. Home Manager associations are opt-in
+(`programs.blood-mp.defaultForVideo` defaults to `false`; enabling it requires an already
+enabled `xdg.mimeApps` and makes Home Manager own `mimeapps.list`). The NixOS module's
+`defaultForVideo` defaults to `true` and only sets system-level defaults when
+`xdg.mime.enable` is on. An existing unmanaged `~/.config/mimeapps.list` is not merged with
+Home Manager's file (Home Manager backs it up as `mimeapps.list.hm-bak`); declare your other
+associations under `xdg.mimeApps`.
 
 ### Fast development loop (no Nix rebuild per change)
 

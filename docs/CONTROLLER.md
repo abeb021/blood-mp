@@ -249,7 +249,7 @@ semantics, state transitions and fade (including `ui-fade=0` snapping), edge-cas
 escaping/truncation, draw emptiness when hidden, error pill rendering, icon changes for
 pause/mute/fullscreen, disabled navigation, hover/drag tooltips, volume mute dimming,
 buffering/speed/zoom badges, playlist panel rows/scrolling/empty state, theme overrides,
-fade alphas and degenerate inputs. They are part of the 134 colocated tests in
+fade alphas and degenerate inputs. They are part of the 139 colocated tests in
 `src/*_tests.blood`; run with `blood test` inside `nix develop` (or otherwise make
 `libmpv.so.2` discoverable to native test binaries; see `SETUP.md`).
 
