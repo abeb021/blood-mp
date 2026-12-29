@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SC2016: Markdown code spans use literal backticks in single-quoted strings.
 # SC2329: cleanup() runs from the EXIT trap (shellcheck false positive).
-# shellcheck disable=SC2016,SC2329
+# shellcheck disable=SC2016,SC2329,SC2317,SC2329
 # Format / input compatibility matrix for blood-mp (headless).
 #
 # Generates small fixtures from lavfi (testsrc2 + sine) in a temporary

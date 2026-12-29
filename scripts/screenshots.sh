@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2317,SC2329
 # Generate real UI screenshots + demo GIF of blood-mp under a headless
 # Xvfb + nested sway session (vo=wlshm, 1280x720).
 #

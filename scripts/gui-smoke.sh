@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2317,SC2329
 # Headless Wayland GUI smoke test for blood-mp.
 #
 # Starts a private Xvfb + nested sway session (X11 backend, pixman software

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2317,SC2329
 # Headless benchmark: blood-mp vs system mpv.
 #
 # Prints a markdown table with startup (--version) and headless playback
