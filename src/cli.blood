@@ -51,14 +51,18 @@ pub enum CliError {
     DeniedOption { name: str, arg: str }
 }
 
-/// Options that must never reach mpv through pass-through. Comparisons use the
-/// canonical name (without `--` and without a leading `no-`), and `-append`
-/// variants of a denied name are denied as well.
-pub const DENIED_OPTIONS: [str; 17] = [
+/// Options that must never reach mpv through pass-through or a user `mpv.conf`.
+/// Comparisons use `canonical_option_key`: trim, strip leading `--`, strip a
+/// leading `no-`, lowercase, and strip mpv list-action suffixes
+/// (`-append`, `-add`, `-set`, `-pre`, `-toggle`, `-clr`, `-del`, `-remove`).
+/// Prefix families (`script*`, `input-ipc*`, `ytdl*`, `input-conf*`, `load-*`)
+/// are also denied by `option_key_denied`.
+pub const DENIED_OPTIONS: [str; 25] = [
     "run",
     "script",
     "scripts",
     "script-opts",
+    "script-opt",
     "input-ipc-server",
     "input-ipc-client",
     "log-file",
@@ -66,13 +70,67 @@ pub const DENIED_OPTIONS: [str; 17] = [
     "config-dir",
     "load-scripts",
     "load-commands",
+    "load-console",
     "load-osd-console",
+    "load-unsafe-playlists",
+    "load-stats-overlay",
+    "load-context-menu",
+    "load-select",
+    "load-positioning",
     "load-auto-profiles",
     "include",
     "input-conf",
     "ytdl",
     "dump-stats",
+    "tls-verify",
 ]
+
+// Suffixes mpv accepts on list options (`--scripts-add`, `--sub-file-append`, ...).
+// Longest suffixes are checked first; only the base option is compared.
+priv fn strip_list_action(key: str) -> str {
+    let k = key
+    let n = k.len()
+    if n > 7 && k.ends_with("-append") { return k[..n - 7].clone() }
+    if n > 7 && k.ends_with("-toggle") { return k[..n - 7].clone() }
+    if n > 7 && k.ends_with("-remove") { return k[..n - 7].clone() }
+    if n > 4 && k.ends_with("-add") { return k[..n - 4].clone() }
+    if n > 4 && k.ends_with("-set") { return k[..n - 4].clone() }
+    if n > 4 && k.ends_with("-pre") { return k[..n - 4].clone() }
+    if n > 4 && k.ends_with("-clr") { return k[..n - 4].clone() }
+    if n > 4 && k.ends_with("-del") { return k[..n - 4].clone() }
+    k.clone()
+}
+
+/// Canonical security-comparison name for a CLI/mpv.conf option key.
+pub fn canonical_option_key(raw: str) -> str {
+    let trimmed = std.text.trim(raw)
+    let no_dashes = if trimmed.starts_with("--") { trimmed[2..].clone() } else { trimmed.clone() }
+    let no_neg = if no_dashes.starts_with("no-") { no_dashes[3..].clone() } else { no_dashes.clone() }
+    strip_list_action(std.text.lower(no_neg))
+}
+
+/// True when an option key refers to a denied option, including aliases,
+/// `no-` negations and list-action suffix variants.
+pub fn option_key_denied(raw: str) -> bool {
+    let key = canonical_option_key(raw)
+    if key == "" {
+        return false
+    }
+    if key.starts_with("script")
+        || key.starts_with("input-ipc")
+        || key.starts_with("ytdl")
+        || key.starts_with("input-conf")
+        || key.starts_with("load-")
+    {
+        return true
+    }
+    for denied in DENIED_OPTIONS {
+        if key == denied {
+            return true
+        }
+    }
+    false
+}
 
 /// Parses arguments after the program name.
 ///
@@ -212,31 +270,14 @@ priv fn parse_pass_option(arg: str) -> PassOption fails { CliError } {
     PassOption { name, value, bare, negated }
 }
 
-/// True when `name` is on the security denylist. Accepts canonical, `no-`
-/// prefixed and `-append` spellings.
+/// True when `name` is on the security denylist. Accepts canonical, `--`
+/// prefixed, `no-` negated and list-action suffix spellings.
 pub fn Cli.is_denied_option(name: str) -> bool {
     cli_is_denied_option(name)
 }
 
 priv fn cli_is_denied_option(name: str) -> bool {
-    let base = if name.starts_with("no-") { name[3..].clone() } else { name.clone() }
-    if base == "ytdl" || base.starts_with("ytdl-") {
-        return true
-    }
-    for denied in DENIED_OPTIONS {
-        if base == denied {
-            return true
-        }
-    }
-    if base.ends_with("-append") {
-        let original = base[..base.len() - 7].clone()
-        for denied in DENIED_OPTIONS {
-            if original == denied {
-                return true
-            }
-        }
-    }
-    false
+    option_key_denied(name)
 }
 
 /// Option names are ASCII letters/digits, starting with a letter, then `-` or `_`.
@@ -373,7 +414,7 @@ priv fn cli_help_text() -> str {
     Options:
       -h, --help             show this help and exit
       -V, --version          show version and exit
-          --config-dir DIR   use DIR for config.conf, mpv.conf and input.conf
+          --config-dir DIR   use DIR for config.conf and mpv.conf
           --config-dir=DIR   same as above
           --no-config        ignore all configuration files
 

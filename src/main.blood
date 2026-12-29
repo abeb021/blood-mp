@@ -20,7 +20,7 @@ pub fn theme_from_config(cfg: Config) -> look.Theme {
         theme.hide_delay = std.f64.clamp(v, 0.0, 3600.0)
     }
     let fade = Config.get_f64(cfg, "ui-fade")
-    if fade is .Some(v) && v.is_finite() && v > 0.0 {
+    if fade is .Some(v) && v.is_finite() && v >= 0.0 {
         theme.fade_seconds = std.f64.clamp(v, 0.0, 10.0)
     }
     let font = Config.get(cfg, "ui-font")
@@ -71,7 +71,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     }
 
     let cfg = Config {}
-    let mpv_conf_dir: Option<str> = .None
+    let mpv_conf_opts: Vec<(str, str)> = []
     if !cli.no_config {
         let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME")
         let home = std.sys.Env.var_non_empty("HOME")
@@ -92,15 +92,18 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
                         }
                     }
                 }
-                let (mpv_path, _input_path) = ConfigPaths.optional(paths)
+                let (mpv_path, input_path) = ConfigPaths.optional(paths)
+                if input_path is .Some(path) {
+                    std.sys.Stdio.eprintln("blood-mp: ignoring ${path}: input.conf is not loaded")
+                }
                 if mpv_path is .Some(path) {
                     let maybe_mpv: Option<str> = try std.sys.Fs.read_text(path)
                     if maybe_mpv is .Some(text) {
-                        match player.mpv_config_problem(text) {
-                            .Some(key) => {
+                        match player.parse_mpv_conf(text) {
+                            .Ok(opts) => { mpv_conf_opts = opts }
+                            .Err(key) => {
                                 std.sys.Stdio.eprintln("blood-mp: ignoring ${path}: unsafe option '$key'")
                             }
-                            .None => { mpv_conf_dir = .Some(paths.dir.clone()) }
                         }
                     } else {
                         std.sys.Stdio.eprintln("blood-mp: ignoring unreadable ${path}")
@@ -112,9 +115,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     }
 
     let theme = theme_from_config(cfg)
-    let has_inputs = cli.inputs.len() > 0
     let passthrough = cli.option_pairs()
-    let options = player.build_options(has_inputs, passthrough, mpv_conf_dir)
+    let options = player.build_options(mpv_conf_opts, passthrough)
     provide { mpv.Lib, std.Unsafe } {
         let p = match player.open(options, cli.inputs) {
             .Ok(p) => p,
@@ -129,6 +131,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         let msg = player.Outcome.message(outcome)
         if msg != "" {
             std.sys.Stdio.eprintln("blood-mp: $msg")
+        } else if session.last_error != "" {
+            std.sys.Stdio.eprintln("blood-mp: ${session.last_error}")
         }
         player.Outcome.exit_code(outcome)
     }

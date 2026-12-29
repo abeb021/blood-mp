@@ -38,3 +38,14 @@ test "main: theme_from_config ignores invalid values and accepts 8-digit colors"
     assert defaults.scale == 1.0
     assert defaults.accent.rgb == "E5383B"
 }
+
+test "main: theme_from_config accepts zero fade and clamps large values" {
+    let zero = theme_from_config(Config.parse("ui-fade=0\n")?)
+    assert zero.fade_seconds == 0.0
+    let negative = theme_from_config(Config.parse("ui-fade=-1\n")?)
+    assert negative.fade_seconds == 0.18
+    let huge = theme_from_config(Config.parse("ui-fade=99\n")?)
+    assert huge.fade_seconds == 10.0
+    let nan = theme_from_config(Config.parse("ui-fade=nan\n")?)
+    assert nan.fade_seconds == 0.18
+}

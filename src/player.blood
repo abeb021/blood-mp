@@ -60,11 +60,14 @@ pub const OBSERVED: [(u64, str, i32); 22] = [
 // Options
 // ---------------------------------------------------------------------------
 
-/// Player defaults followed by optional mpv.conf activation and the CLI
-/// pass-through options, in order. `mpv.Player.open` applies its safe
-/// defaults (`config=no`, `load-scripts=no`, `ytdl=no`, `tls-verify=yes`)
-/// before these.
-pub fn build_options(has_inputs: bool, passthrough: [(str, str)], mpv_conf_dir: Option<str>) -> Vec<(str, str)> {
+/// Player defaults, then validated `mpv.conf` options, then CLI pass-through
+/// options, in order so CLI wins for scalar options. `mpv.Player.open` applies
+/// its safe defaults (`config=no`, `load-scripts=no`, `ytdl=no`,
+/// `tls-verify=yes`) before these. `config=yes`/`config-dir` are never passed:
+/// `mpv.conf` is parsed in Blood and `input.conf` is never loaded.
+/// `force-window=yes` is always included so audio-only playback still shows a
+/// window (explicit `--force-window=no` can override it).
+pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     out.push(("vo", "gpu-next"))
     out.push(("hwdec", "auto-safe"))
@@ -72,9 +75,7 @@ pub fn build_options(has_inputs: bool, passthrough: [(str, str)], mpv_conf_dir: 
     out.push(("osd-bar", "no"))
     out.push(("osd-on-seek", "no"))
     out.push(("idle", "once"))
-    if !has_inputs {
-        out.push(("force-window", "yes"))
-    }
+    out.push(("force-window", "yes"))
     out.push(("wayland-app-id", "blood-mp"))
     out.push(("x11-name", "blood-mp"))
     out.push(("terminal", "no"))
@@ -87,14 +88,34 @@ pub fn build_options(has_inputs: bool, passthrough: [(str, str)], mpv_conf_dir: 
     out.push(("auto-window-resize", "no"))
     out.push(("keepaspect-window", "no"))
     out.push(("title", TITLE))
-    if mpv_conf_dir is .Some(dir) {
-        out.push(("config", "yes"))
-        out.push(("config-dir", dir.clone()))
+    for opt in mpv_conf {
+        out.push((opt.0.clone(), opt.1.clone()))
     }
     for opt in passthrough {
         out.push((opt.0.clone(), opt.1.clone()))
     }
     out
+}
+
+/// Base list option for an mpv CLI/config alias, or `None` when `name` is not
+/// a list option. libmpv rejects the CLI-only aliases via
+/// `mpv_set_option_string`, and repeated base list options replace instead of
+/// appending, so list options are applied post-init with `change-list append`.
+pub fn list_option_base(name: str) -> Option<str> {
+    let k = std.text.lower(std.text.trim(name))
+    if k == "sub-file" || k == "sub-files" {
+        .Some("sub-files")
+    } else if k == "audio-file" || k == "audio-files" {
+        .Some("audio-files")
+    } else if k == "external-file" || k == "external-files" {
+        .Some("external-files")
+    } else if k == "cover-art-file" || k == "cover-art-files" {
+        .Some("cover-art-files")
+    } else if k == "glsl-shader" || k == "glsl-shaders" {
+        .Some("glsl-shaders")
+    } else {
+        .None
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -128,9 +149,28 @@ priv fn install_observes(p: mpv.Player) -> i32 needs { mpv.Lib } {
 /// inputs: the first with `replace`, later ones with `append`. With no inputs
 /// the player stays open idle (`force-window=yes` is part of `build_options`).
 pub fn open(options: [(str, str)], inputs: [str]) -> Result<mpv.Player, mpv.PlayerError> needs { mpv.Lib, std.Unsafe } {
-    let p = match mpv.Player.open(options) {
+    let pre: Vec<(str, str)> = []
+    let list_opts: Vec<(str, str)> = []
+    for opt in options {
+        match list_option_base(opt.0) {
+            .Some(base) => list_opts.push((base, opt.1.clone())),
+            .None => pre.push((opt.0.clone(), opt.1.clone())),
+        }
+    }
+    let p = match mpv.Player.open(pre) {
         .Ok(p) => p,
         .Err(err) => return .Err(err),
+    }
+    // List options cannot be embedded in the pre-init option set: the CLI
+    // aliases are rejected and repeated base names overwrite. Append them after
+    // initialize (before loadfile) so mpv.conf and CLI entries accumulate.
+    for item in list_opts {
+        let list_code = mpv.Player.command(p, ["change-list", item.0.clone(), "append", item.1.clone()])
+        if list_code < 0 {
+            let text = mpv.error_text(list_code)
+            mpv.Player.close(move p)
+            return .Err(mpv.PlayerError { code: list_code, text })
+        }
     }
     let code = install_sections(p)
     if code < 0 {
@@ -165,6 +205,9 @@ pub fn parse_flag(value: str) -> bool {
     v == "yes" || v == "true" || v == "on" || v == "1"
 }
 
+/// Maximum bytes kept from the observed `media-title` property.
+pub const MAX_MEDIA_TITLE_BYTES: u64 = 2048
+
 priv fn count_value(v: f64) -> u64 {
     if !v.is_finite() || v <= 0.0 {
         0
@@ -187,8 +230,9 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
         s.muted = on
         changed
     } else if token == TOK_MEDIA_TITLE {
-        let changed = s.title != value
-        s.title = value.clone()
+        let capped = input.cap_text(value, MAX_MEDIA_TITLE_BYTES)
+        let changed = s.title != capped
+        s.title = capped
         changed
     } else if token == TOK_FULLSCREEN {
         let on = parse_flag(value)
@@ -258,7 +302,13 @@ pub fn apply_number(mut s: controller.State, token: u64, value: f64) -> bool {
             false
         }
     } else if token == TOK_PLAYLIST_COUNT {
-        s.playlist_count = count_value(value)
+        let count = count_value(value)
+        s.playlist_count = count
+        if count == 0 {
+            s.playlist_index = 0
+        } else if s.playlist_index >= count {
+            s.playlist_index = count - 1
+        }
         true
     } else if token == TOK_PLAYLIST_POS {
         s.playlist_index = count_value(value)
@@ -315,6 +365,7 @@ pub fn apply_unset(mut s: controller.State, token: u64) -> bool {
         true
     } else if token == TOK_PLAYLIST_COUNT {
         s.playlist_count = 0
+        s.playlist_index = 0
         true
     } else if token == TOK_PLAYLIST_POS {
         s.playlist_index = 0
@@ -432,56 +483,17 @@ priv fn three(a: str, b: str, c: str) -> Vec<str> {
 }
 
 // ---------------------------------------------------------------------------
-// mpv.conf safety guard
+// mpv.conf parser and safety guard
 // ---------------------------------------------------------------------------
 
-/// mpv.conf keys that may not be loaded: they could disable the safe defaults
-/// or enable scripts/commands/IPC/config loading.
-pub const UNSAFE_MPV_KEYS: [str; 18] = [
-    "run",
-    "script",
-    "scripts",
-    "script-opts",
-    "input-ipc-server",
-    "input-ipc-client",
-    "log-file",
-    "config",
-    "config-dir",
-    "load-scripts",
-    "load-commands",
-    "load-osd-console",
-    "load-auto-profiles",
-    "include",
-    "input-conf",
-    "ytdl",
-    "dump-stats",
-    "tls-verify",
-]
+const UTF8_BOM: str = "\u{FEFF}"
 
-priv fn unsafe_key(key: str) -> bool {
-    let base = key.clone()
-    if base.starts_with("no-") {
-        base = base[3..].clone()
-    }
-    if base == "ytdl" || base.starts_with("ytdl-") {
-        return true
-    }
-    for denied in UNSAFE_MPV_KEYS {
-        if base == denied {
-            return true
-        }
-    }
-    if base.ends_with("-append") {
-        let original = base[..base.len() - 7].clone()
-        for denied in UNSAFE_MPV_KEYS {
-            if original == denied {
-                return true
-            }
-        }
-    }
-    false
+priv fn is_ascii_ws_byte(b: u8) -> bool {
+    b == 32 || b == 9 || b == 13 || b == 11 || b == 12 || b == 10
 }
 
+/// Extract the option key token the way mpv's config parser does: optional
+/// whitespace, optional leading `--`, ending at any ASCII whitespace, `=` or `#`.
 priv fn line_option_key(line: str) -> str {
     let t = std.text.trim(line)
     let start: u64 = if t.starts_with("--") { 2 } else { 0 }
@@ -490,38 +502,155 @@ priv fn line_option_key(line: str) -> str {
     let i: u64 = 0
     while i < body.len() {
         let b = body.byte(i)
-        if b == '=' || b == ' ' || b == '\t' || b == '#' {
+        if b == '=' || b == '#' || is_ascii_ws_byte(b) {
             break
         }
         end = i + 1
         i += 1
     }
-    let key = body[..end].clone()
-    if key.starts_with("no-") {
-        key[3..].clone()
-    } else {
-        key
+    body[..end].clone()
+}
+
+priv fn unsafe_key(key: str) -> bool {
+    blood_mp.option_key_denied(key)
+}
+
+/// Remove an unquoted `#` comment; quotes only start at a value boundary so
+/// apostrophes inside words stay literal. Returns `None` for an unbalanced
+/// quote (malformed line, skipped safely).
+priv fn strip_mpv_comment(line: str) -> Option<str> {
+    let quote: u8 = 0
+    let i: u64 = 0
+    let cut: u64 = line.len()
+    while i < line.len() {
+        let b = line.byte(i)
+        if quote == 0 {
+            if b == '#' {
+                cut = i
+                break
+            }
+            if b == 34 || b == 39 {
+                let prev: u8 = if i == 0 { 32 } else { line.byte(i - 1) }
+                if prev == 32 || prev == 9 || prev == '=' || prev == ',' || prev == ':' {
+                    quote = b
+                }
+            }
+        } else if b == quote {
+            quote = 0
+        }
+        i += 1
     }
+    if quote != 0 { return .None }
+    .Some(line[..cut].clone())
+}
+
+priv fn unquote_mpv_value(raw: str) -> str {
+    let v = std.text.trim(raw).clone()
+    if v.len() >= 2 {
+        let first = v.byte(0)
+        let last = v.byte(v.len() - 1)
+        if (first == 34 || first == 39) && first == last {
+            return v[1..v.len() - 1].clone()
+        }
+    }
+    v
+}
+
+priv fn valid_mpv_key_text(key: str) -> bool {
+    if key == "" { return false }
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if b <= 32 || b >= 127 || b == '=' || b == '#' || b == '[' || b == ']' {
+            return false
+        }
+    }
+    true
+}
+
+/// Parse one top-level `mpv.conf` line: `key=value`, `key value` or bare
+/// `key` (= yes, or `no` for `no-key`). Malformed lines yield `None`.
+priv fn parse_mpv_conf_entry(line: str) -> Option<(str, str)> {
+    let .Some(without_comment) = strip_mpv_comment(line) else { return .None }
+    let body = std.text.trim(without_comment)
+    if body == "" { return .None }
+    let s = if body.starts_with("--") { body[2..].clone() } else { body.clone() }
+    let end: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '=' || b == '#' || is_ascii_ws_byte(b) {
+            break
+        }
+        end = i + 1
+        i += 1
+    }
+    if end == 0 { return .None }
+    let raw_key = s[..end].clone()
+    if !valid_mpv_key_text(raw_key) { return .None }
+    let negated = raw_key.starts_with("no-")
+    let base_raw = if negated { raw_key[3..].clone() } else { raw_key.clone() }
+    if base_raw == "" { return .None }
+    let name = std.text.lower(base_raw)
+    let rest = std.text.trim(s[end..])
+    let value = if rest.starts_with("=") {
+        unquote_mpv_value(rest[1..])
+    } else if rest == "" {
+        if negated { "no" } else { "yes" }
+    } else {
+        unquote_mpv_value(rest)
+    }
+    .Some((name, value))
+}
+
+/// Parse an `mpv.conf` into libmpv-safe top-level `(option, value)` pairs.
+///
+/// Handles a leading UTF-8 BOM, `#` comments outside quotes, `key=value`,
+/// `key value`, bare flags, simple single/double quote stripping, and skips
+/// `[profile]` blocks until `[default]` or EOF. Any unsafe option anywhere in
+/// the file (including inside a profile block) rejects the whole file with the
+/// canonical offending key. Malformed lines are skipped safely.
+pub fn parse_mpv_conf(text: str) -> Result<Vec<(str, str)>, str> {
+    let body = if text.starts_with(UTF8_BOM) { text[3..].clone() } else { text.clone() }
+    let out: Vec<(str, str)> = []
+    let applying = true
+    for line in std.text.lines(body) {
+        let trimmed = std.text.trim(line)
+        if trimmed == "" || trimmed.starts_with("#") || trimmed.starts_with(";") {
+            continue
+        }
+        if trimmed.starts_with("[") {
+            if trimmed.contains("]") {
+                let end = trimmed.find("]") ?? 0
+                let name = if end > 1 { std.text.trim(trimmed[1..end]) } else { "" }
+                applying = name == "default"
+            } else {
+                applying = false
+            }
+            continue
+        }
+        let raw_key = line_option_key(trimmed)
+        if raw_key != "" && unsafe_key(raw_key) {
+            return .Err(blood_mp.canonical_option_key(raw_key))
+        }
+        if !applying { continue }
+        match parse_mpv_conf_entry(trimmed) {
+            .Some(pair) => out.push(pair),
+            .None => {}
+        }
+    }
+    .Ok(out)
 }
 
 /// Returns the offending option name if `text` (an `mpv.conf`) contains an
-/// unsafe directive, or `None` when it is safe to hand to libmpv.
+/// unsafe directive, or `None` when it is safe.
 pub fn mpv_config_problem(text: str) -> Option<str> {
-    for line in std.text.lines(text) {
-        let t = std.text.trim(line)
-        if t == "" || t.starts_with("#") || t.starts_with(";") {
-            continue
-        }
-        let raw_key = line_option_key(t)
-        let key = std.text.lower(raw_key)
-        if key != "" && unsafe_key(key) {
-            return .Some(key)
-        }
+    match parse_mpv_conf(text) {
+        .Ok(_) => .None,
+        .Err(key) => .Some(key),
     }
-    .None
 }
 
-/// True when `mpv.conf` content may be loaded with `config=yes`.
+/// True when `mpv.conf` content has no unsafe directive.
 pub fn mpv_config_safe(text: str) -> bool {
     mpv_config_problem(text) is .None
 }
@@ -559,6 +688,9 @@ pub struct Session {
     pub overlay: overlay.Overlay = overlay.Overlay {}
     /// Monotonic nanoseconds of the last pointer/key/seek/load activity.
     pub last_activity_ns: u64 = 0
+    /// True after Esc/right-click explicitly hid the controls; suppresses
+    /// auto-show (even while paused) until fresh activity arrives.
+    pub hidden_by_user: bool = false
     /// Tracked for the upcoming tracks/subtitle menu (not drawn yet).
     pub sub_visible: bool = true
     /// True once at least one file finished loading.
@@ -587,14 +719,49 @@ pub fn Session.new(theme: look.Theme, now_ns: u64) -> Session {
     s
 }
 
+/// Record fresh user/playback activity and clear an explicit user hide.
 pub fn Session.touch(mut s: Session, now_ns: u64) {
     s.last_activity_ns = now_ns
+    s.hidden_by_user = false
 }
 
-pub fn Session.handle_text(mut s: Session, token: u64, value: str) {
+/// Whether the controller should be visible at `now_ns`. An explicit user hide
+/// wins even over paused/menu/hover state until fresh activity clears it.
+pub fn Session.want_visible(s: Session, now_ns: u64) -> bool {
+    if s.hidden_by_user {
+        return false
+    }
+    let hide_delay = if s.state.theme.hide_delay.is_finite() {
+        std.f64.clamp(s.state.theme.hide_delay, 0.0, 3600.0)
+    } else {
+        2.5
+    }
+    let delay_ns = (hide_delay * 1_000_000_000.0).to_u64()
+    let since = if now_ns >= s.last_activity_ns { now_ns - s.last_activity_ns } else { 0 }
+    let active = s.state.menu_open
+        || s.state.pressed != controller.Target.None
+        || s.state.hover_target() != controller.Target.None
+        || s.state.paused
+        || s.state.buffering
+    active || since < delay_ns
+}
+
+pub fn Session.handle_text(mut s: Session, token: u64, value: str, now_ns: u64) {
     if token == TOK_SUB_VISIBILITY {
         s.sub_visible = parse_flag(value)
         return
+    }
+    if token == TOK_MOUSE_POS {
+        match input.parse_mouse_pos(value) {
+            .Some(m) => {
+                // Moving/entering the pointer over the window is activity and
+                // wakes hidden controls (including after an explicit hide).
+                if m.hovered && m.x >= 0.0 && m.y >= 0.0 {
+                    s.touch(now_ns)
+                }
+            }
+            .None => {}
+        }
     }
     let _ = apply_text(mut s.state, token, value)
 }
@@ -696,9 +863,11 @@ pub fn Session.execute(mut s: Session, p: mpv.Player, action: controller.Action)
             let code = mpv.Player.command(p, args)
             if code < 0 {
                 s.last_error = "mpv command failed: ${mpv.error_text(code)}"
+            } else {
+                s.last_error = ""
             }
         }
-        .None => {}
+        .None => { s.last_error = "" }
     }
     action is .Quit
 }
@@ -734,6 +903,22 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
     if ev.phase is .Unknown {
         return false
     }
+    // Close/hide is special: hiding is not fresh activity, and the matching
+    // release must not wake the controls again. Only closing an open menu
+    // counts as activity.
+    if ev.name == input.CLOSE_BINDING {
+        if ev.pressed() {
+            let action = controller.key_action(s.state, "ESC")
+            if action is .CloseMenu {
+                s.touch(now_ns)
+                return apply_and_check(mut s, p, action)
+            }
+            s.state.hide()
+            s.hidden_by_user = true
+            s.last_activity_ns = now_ns
+        }
+        return false
+    }
     if ev.mouse {
         refresh_pointer(p, mut s)
     }
@@ -752,6 +937,11 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
                 controller.cancel_press(mut s.state)
                 return false
             }
+            // First click while hidden: show immediately so hit-testing uses the
+            // current layout/pointer instead of swallowing the click.
+            if !s.state.shown() {
+                s.state.show()
+            }
             let action = controller.press(mut s.state, s.state.x, s.state.y)
             return apply_and_check(mut s, p, action)
         }
@@ -765,6 +955,10 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
         if ev.pressed() || ev.repeated() {
             let step = if ev.scale.is_finite() && ev.scale > 0.0 { ev.scale } else { 1.0 }
             let delta = if ev.name == input.UP_BINDING { step } else { -step }
+            // First wheel while hidden must reach the control under the pointer.
+            if !s.state.shown() {
+                s.state.show()
+            }
             let action = controller.wheel(s.state, s.state.x, s.state.y, delta)
             return apply_and_check(mut s, p, action)
         }
@@ -773,16 +967,10 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
         if ev.pressed() || ev.repeated() {
             let step = if ev.scale.is_finite() && ev.scale > 0.0 { ev.scale } else { 1.0 }
             let delta = if ev.name == input.ZOOM_IN_BINDING { 0.1 * step } else { -0.1 * step }
-            return apply_and_check(mut s, p, controller.Action.ZoomBy(delta))
-        }
-        false
-    } else if ev.name == input.CLOSE_BINDING {
-        if ev.pressed() {
-            let action = controller.key_action(s.state, "ESC")
-            if action is .CloseMenu {
-                return apply_and_check(mut s, p, action)
+            if !s.state.shown() {
+                s.state.show()
             }
-            s.state.hide()
+            return apply_and_check(mut s, p, controller.Action.ZoomBy(delta))
         }
         false
     } else if ev.name == input.MENU_BINDING {
@@ -816,15 +1004,17 @@ priv fn prop_number(p: mpv.Player, name: str) -> Option<f64> needs { mpv.Lib, st
     }
 }
 
-priv fn has_next_playlist_entry(p: mpv.Player) -> bool needs { mpv.Lib, std.Unsafe } {
+/// True when, after an `END_FILE` failure, mpv's (already advanced) playlist
+/// position still points at an entry to play. On failure mpv moves
+/// `playlist-pos` to the next entry before emitting the event; when the failed
+/// entry was last (or the only one), `playlist-pos` becomes -1/past the end.
+priv fn has_playlist_entry(p: mpv.Player) -> bool needs { mpv.Lib, std.Unsafe } {
     let count = prop_number(p, "playlist-count") ?? 0.0
     let pos = prop_number(p, "playlist-pos") ?? -1.0
-    if !count.is_finite() || !pos.is_finite() || count <= 1.0 || pos < 0.0 {
+    if !count.is_finite() || !pos.is_finite() || count <= 0.0 || pos < 0.0 {
         return false
     }
-    let current = pos.round().to_i64()
-    let total = count.round().to_i64()
-    current + 1 < total
+    pos < count
 }
 
 priv enum Flow {
@@ -844,7 +1034,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             }
         }
         .Text(token, value) => {
-            s.handle_text(token, value)
+            s.handle_text(token, value, now_ns)
             flush_pinch(mut s, p)
             Flow.Continue
         }
@@ -871,7 +1061,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         .Ended(reason) => match reason {
             .Failed(msg) => {
                 s.last_error = msg.clone()
-                if has_next_playlist_entry(p) {
+                if has_playlist_entry(p) {
                     Flow.Continue
                 } else {
                     Flow.Failed(msg.clone())
@@ -901,19 +1091,7 @@ pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe
         }
         last_tick = now
 
-        let hide_delay = if s.state.theme.hide_delay.is_finite() {
-            std.f64.clamp(s.state.theme.hide_delay, 0.0, 3600.0)
-        } else {
-            2.5
-        }
-        let delay_ns = (hide_delay * 1_000_000_000.0).to_u64()
-        let since = if now >= s.last_activity_ns { now - s.last_activity_ns } else { 0 }
-        let active = s.state.menu_open
-            || s.state.pressed != controller.Target.None
-            || s.state.hover_target() != controller.Target.None
-            || s.state.paused
-            || s.state.buffering
-        let want_visible = active || since < delay_ns
+        let want_visible = s.want_visible(now)
         s.state.advance(dt, want_visible)
         let _ = s.overlay.sync(p, s.state)
 

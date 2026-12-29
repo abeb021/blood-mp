@@ -142,13 +142,16 @@ pub enum KeyPhase {
     Unknown
 }
 
-/// Owned decoded `["key-binding", name, state, key, text, scale, arg?]` message.
+/// Owned decoded `key-binding` client message. mpv 0.37-0.39 send 5 args
+/// `["key-binding", name, state, key, text]` (2- or 3-char state, no scale);
+/// synthetic messages may have 6 args (scale at index 5) and mpv 0.40+ sends
+/// 7 args (scale at index 5, optional arg at index 6).
 @derive(Show)
 pub struct KeyEvent {
     /// Binding name from `script-binding <client>/<name>`.
     pub name: str
     pub phase: KeyPhase
-    /// Raw 3-character mpv key state (`dm-`, `um-`, `rk-`, `pm-`, ...).
+    /// Raw mpv key state (`dm`/`dm-`/`umc`/`rk-`/`pm-`, ...).
     pub state: str
     /// Key name (`MBTN_LEFT`, `SPACE`, `WHEEL_UP`, ...).
     pub key: str
@@ -156,7 +159,7 @@ pub struct KeyEvent {
     pub text: str
     /// Wheel/scale factor; 1 for non-scalable keys or unparsable input.
     pub scale: f64
-    /// True when characters 2 of the state is `m` (mouse-originated).
+    /// True when character 2 of the state is `m` (mouse-originated).
     pub mouse: bool
     /// True when character 3 of the state is `c` (logical cancellation).
     pub canceled: bool
@@ -175,19 +178,25 @@ pub fn KeyEvent.repeated(e: KeyEvent) -> bool {
 }
 
 /// Decode an mpv client message. Returns `None` for non-`key-binding`
-/// messages, short argument lists or malformed arguments.
+/// messages, short argument lists or malformed arguments. Accepts the
+/// 5-argument mpv 0.37-0.39 shape (scale defaults to 1), the 6-argument
+/// synthetic shape, and the 7-argument mpv 0.40+ shape (extra args ignored).
 pub fn decode_message(args: [str]) -> Option<KeyEvent> {
-    if args.len() < 6 || args[0] != "key-binding" {
+    if args.len() < 5 || args[0] != "key-binding" {
         return .None
     }
     let name = args[1].clone()
     let state = args[2].clone()
     let key = args[3].clone()
     let text = args[4].clone()
-    let scale = try {
-        std.num.parse_f64(std.text.trim(args[5]))?
-    } catch {
-        std.Malformed { .. } => 1.0,
+    let scale = if args.len() >= 6 {
+        try {
+            std.num.parse_f64(std.text.trim(args[5]))?
+        } catch {
+            std.Malformed { .. } => 1.0,
+        }
+    } else {
+        1.0
     }
     let phase = if state.len() == 0 {
         KeyPhase.Unknown
@@ -209,6 +218,11 @@ pub fn decode_message(args: [str]) -> Option<KeyEvent> {
 // JSON property parsing
 // ---------------------------------------------------------------------------
 
+/// Maximum playlist entries kept in controller state.
+pub const MAX_PLAYLIST_ENTRIES: u64 = 2000
+/// Maximum bytes kept for one playlist row label (UTF-8 boundary safe).
+pub const MAX_PLAYLIST_LABEL_BYTES: u64 = 1024
+
 /// `mouse-pos` observed as a JSON string (`hover` is mpv's field name).
 @derive(Copy, Show)
 pub struct MousePos {
@@ -224,9 +238,21 @@ pub struct OsdSize {
     pub h: f64
 }
 
+/// Truncate `text` to at most `max_bytes` UTF-8 bytes without splitting a code
+/// point. Strings already within the limit are copied unchanged.
+pub fn cap_text(text: str, max_bytes: u64) -> str {
+    if text.len() <= max_bytes {
+        return text.clone()
+    }
+    let cut = text.floor_char_boundary(max_bytes)
+    text[..cut].clone()
+}
+
 priv fn mouse_pos_inner(text: str) -> Option<MousePos> fails { std.json.Bad } {
     let bytes = std.bytes.of_str(text)
-    let c = std.json.Cursor.new(bytes)
+    let scan = std.json.Cursor.new(bytes)
+    let .Some(c) = scan.next_doc()? else { return .None }
+    if !scan.at_end() { return .None }
     let hover = c.opt_bool("hover")?
     let hovered = match hover {
         .Some(v) => v,
@@ -238,7 +264,8 @@ priv fn mouse_pos_inner(text: str) -> Option<MousePos> fails { std.json.Bad } {
 }
 
 /// Parse mpv's `mouse-pos` JSON (`{"x":..,"y":..,"hover":bool}`). Malformed
-/// JSON or wrong field types yield `None`; missing fields default safely.
+/// JSON, trailing garbage or wrong field types yield `None`; missing fields
+/// default safely.
 pub fn parse_mouse_pos(text: str) -> Option<MousePos> {
     match try mouse_pos_inner(text) {
         .Ok(v) => v,
@@ -248,13 +275,16 @@ pub fn parse_mouse_pos(text: str) -> Option<MousePos> {
 
 priv fn osd_size_inner(text: str) -> Option<OsdSize> fails { std.json.Bad } {
     let bytes = std.bytes.of_str(text)
-    let c = std.json.Cursor.new(bytes)
+    let scan = std.json.Cursor.new(bytes)
+    let .Some(c) = scan.next_doc()? else { return .None }
+    if !scan.at_end() { return .None }
     let w = c.opt_f64("w")? ?? 0.0
     let h = c.opt_f64("h")? ?? 0.0
     .Some(OsdSize { w, h })
 }
 
-/// Parse mpv's `osd-dimensions` JSON (`{"w":..,"h":..,...}`).
+/// Parse mpv's `osd-dimensions` JSON (`{"w":..,"h":..,...}`). Trailing
+/// garbage or malformed JSON yields `None`.
 pub fn parse_osd_dimensions(text: str) -> Option<OsdSize> {
     match try osd_size_inner(text) {
         .Ok(v) => v,
@@ -262,13 +292,17 @@ pub fn parse_osd_dimensions(text: str) -> Option<OsdSize> {
     }
 }
 
-priv fn playlist_inner(text: str) -> Vec<str> fails { std.json.Bad } {
+priv fn playlist_inner(text: str) -> Option<Vec<str>> fails { std.json.Bad } {
     let bytes = std.bytes.of_str(text)
-    let c = std.json.Cursor.new(bytes)
+    let scan = std.json.Cursor.new(bytes)
+    let .Some(c) = scan.next_doc()? else { return .None }
+    if !scan.at_end() { return .None }
     let out: Vec<str> = []
     loop {
         let item = c.next_elem()?
         let .Some(entry) = item else { break }
+        // Keep scanning (and validating) the whole array, but cap retained rows.
+        if out.len() >= MAX_PLAYLIST_ENTRIES { continue }
         let title = entry.opt_str("title")?
         let filename = entry.opt_str("filename")?
         let label = match title {
@@ -278,16 +312,18 @@ priv fn playlist_inner(text: str) -> Vec<str> fails { std.json.Bad } {
                 .None => "",
             },
         }
-        out.push(label)
+        out.push(cap_text(label, MAX_PLAYLIST_LABEL_BYTES))
     }
-    out
+    .Some(out)
 }
 
 /// Parse mpv's `playlist` JSON array into row titles (metadata `title` when
-/// present, else `filename`). Malformed JSON or non-array input yields `None`.
+/// present, else `filename`). Malformed JSON, trailing garbage or non-array
+/// input yields `None`. At most `MAX_PLAYLIST_ENTRIES` rows are returned and
+/// each label is capped to `MAX_PLAYLIST_LABEL_BYTES`.
 pub fn parse_playlist(text: str) -> Option<Vec<str>> {
     match try playlist_inner(text) {
-        .Ok(items) => .Some(items),
+        .Ok(items) => items,
         .Err(_) => .None,
     }
 }

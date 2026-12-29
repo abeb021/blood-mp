@@ -354,3 +354,19 @@ test "config: load, save and optional files with in-memory fs" {
         assert line == 2
     }
 }
+
+test "config: parses many unique keys and updates duplicates in linear time" {
+    let text = ""
+    for i in 0..3000 {
+        text.push("k${i}=v${i}\n")
+    }
+    text.push("k0=updated\n")
+    text.push("k2999=last\n")
+    let cfg = config_parse(text)?
+    assert cfg.entries.len() == 3000
+    assert config_get(cfg, "k0") == .Some("updated")
+    assert config_get(cfg, "k1500") == .Some("v1500")
+    assert config_get(cfg, "k2999") == .Some("last")
+    // First-appearance order is preserved when a duplicate is updated.
+    assert cfg.entries[0].0 == "k0" && cfg.entries[2999].0 == "k2999"
+}

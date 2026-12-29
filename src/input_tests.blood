@@ -107,7 +107,33 @@ test "input: decodes key-binding client messages" {
     assert unknown.phase == .Unknown
     assert !unknown.pressed() && !unknown.released() && !unknown.repeated()
 
-    assert decode_message(["key-binding", "press", "dm-", "MBTN_LEFT", ""]) is .None
+    // mpv 0.37/0.38 5-arg shape: 2-char state, no scale/arg.
+    let .Some(old_down) = decode_message(["key-binding", "press", "dm", "MBTN_LEFT", ""]) else {
+        assert false
+        return
+    }
+    assert old_down.name == "press" && old_down.phase == .Down
+    assert old_down.key == "MBTN_LEFT" && old_down.text == ""
+    assert old_down.scale == 1.0 && old_down.mouse && !old_down.canceled
+    assert old_down.pressed() && !old_down.released() && !old_down.repeated()
+
+    // mpv 0.39 5-arg shape: 3-char state including cancellation.
+    let .Some(old_canceled) = decode_message(["key-binding", "close", "umc", "MBTN_RIGHT", ""]) else {
+        assert false
+        return
+    }
+    assert old_canceled.phase == .Up && old_canceled.released()
+    assert old_canceled.canceled && old_canceled.mouse && old_canceled.scale == 1.0
+
+    let .Some(old_press) = decode_message(["key-binding", "key", "pk-", "SPACE", " "]) else {
+        assert false
+        return
+    }
+    assert old_press.phase == .Press && old_press.pressed() && old_press.scale == 1.0
+    assert old_press.text == " "
+
+    assert decode_message(["key-binding", "press", "dm-"]) is .None
+    assert decode_message(["key-binding", "press", "dm-", "MBTN_LEFT"]) is .None
     assert decode_message(["hello", "world", "dm-", "x", "", "1"]) is .None
     assert decode_message([]) is .None
 }
@@ -142,6 +168,8 @@ test "input: parses mouse-pos and osd-dimensions JSON" {
     assert parse_mouse_pos("{\"x\":1") is .None
     assert parse_mouse_pos("{\"x\":\"bad\",\"y\":0,\"hover\":false}") is .None
     assert parse_mouse_pos("[1,2]") is .None
+    assert parse_mouse_pos("{\"x\":1,\"y\":2,\"hover\":true} trailing") is .None
+    assert parse_mouse_pos("{\"x\":1,\"y\":2}{}") is .None
 
     let osd = "{\"w\":1920,\"h\":1080,\"par\":1.0,\"aspect\":1.777,\"mt\":0,\"mb\":0,\"ml\":0,\"mr\":0}"
     let .Some(d) = parse_osd_dimensions(osd) else {
@@ -157,6 +185,7 @@ test "input: parses mouse-pos and osd-dimensions JSON" {
     assert zero.w == 0.0 && zero.h == 0.0
     assert parse_osd_dimensions("not json") is .None
     assert parse_osd_dimensions("{\"w\":true}") is .None
+    assert parse_osd_dimensions("{\"w\":10,\"h\":20} trailing") is .None
 }
 
 test "input: parses playlist JSON titles" {
@@ -187,4 +216,29 @@ test "input: parses playlist JSON titles" {
     assert parse_playlist("{}") is .None
     assert parse_playlist("[{\"filename\":") is .None
     assert parse_playlist("[{\"filename\":5}]") is .None
+    assert parse_playlist("[{\"filename\":\"a\"}] trailing") is .None
+    assert parse_playlist("[{\"filename\":\"a\"}][]") is .None
+}
+
+test "input: playlist parsing caps entries and labels" {
+    let text = "["
+    for i in 0..2005 {
+        if i > 0 { text.push(",") }
+        text.push("{\"filename\":\"f${i}.mkv\"}")
+    }
+    text.push("]")
+    let .Some(items) = parse_playlist(text) else {
+        assert false
+        return
+    }
+    assert items.len() == MAX_PLAYLIST_ENTRIES
+    assert items[0] == "f0.mkv"
+    assert items[1999] == "f1999.mkv"
+
+    let label = std.text.repeat("x", 2000)
+    let .Some(one) = parse_playlist("[{\"filename\":\"$label\"}]") else {
+        assert false
+        return
+    }
+    assert one.len() == 1 && one[0].len() == MAX_PLAYLIST_LABEL_BYTES
 }
