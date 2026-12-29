@@ -14,6 +14,8 @@ namespace input
 pub const MOUSE_SECTION: str = "blood-mp-mouse"
 /// Section holding keyboard bindings.
 pub const KEYS_SECTION: str = "blood-mp-keys"
+/// Section holding text-input bindings for overlay prompts/search.
+pub const TEXT_SECTION: str = "blood-mp-text"
 
 pub const PRESS_BINDING: str = "press"
 pub const ZOOM_BINDING: str = "zoom"
@@ -24,6 +26,8 @@ pub const KEY_BINDING: str = "key"
 pub const MENU_BINDING: str = "menu"
 pub const ZOOM_IN_BINDING: str = "zoom_in"
 pub const ZOOM_OUT_BINDING: str = "zoom_out"
+/// Binding name dispatching printable/editing keys while a text prompt is open.
+pub const TEXT_BINDING: str = "text"
 
 priv fn binding_line(key: str, client: str, binding: str) -> str {
     "$key script-binding $client/$binding\n"
@@ -62,13 +66,18 @@ pub fn close_body(client: str) -> str {
 }
 
 /// Keyboard shortcuts forwarded to `controller.key_action`.
+///
+/// Uses mpv's canonical key names: Page Down is `PGDWN` and Backspace is `BS`
+/// (mpv's key name table rejects `PGDN`/`BACKSPACE` in `define-section`).
 pub fn key_body(client: str) -> str {
     let out = ""
     for key in [
         "SPACE", "k", "K", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
         "m", "M", "f", "F", "F11", "q", "Q", "n", "N", "p", "P", "<", ">",
         "l", "L", "[", "]", "v", "V", "j", "J", "a", "A",
-        "+", "=", "KP_ADD", "-", "_", "KP_SUBTRACT", "z", "Z"
+        "+", "=", "KP_ADD", "-", "_", "KP_SUBTRACT", "z", "Z",
+        "F2", "F3", "F4", "o", "O", "ENTER", "PGUP", "PGDWN", "BS",
+        "Alt+LEFT", "Alt+RIGHT", "r", "R"
     ] {
         out.push(binding_line(key, client, KEY_BINDING))
     }
@@ -78,6 +87,31 @@ pub fn key_body(client: str) -> str {
 /// Tab toggles the playlist menu.
 pub fn menu_body(client: str) -> str {
     binding_line("TAB", client, MENU_BINDING)
+}
+
+/// Printable keys and editing keys forwarded to `controller.text_action`.
+///
+/// Binds letters (lower/upper), digits, punctuation needed for paths/URLs/
+/// searches, SPACE, ENTER and Backspace (`BS` in mpv's key name table). `#`
+/// uses mpv's `SHARP` key name. ESC is deliberately absent: close/ESC stays in
+/// the mouse section so it can close prompts instead of editing text.
+pub fn text_body(client: str) -> str {
+    let out = ""
+    for key in [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+        "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "SPACE",
+        ".", ",", "-", "_", "/", ":", "?", "=", "&", "%", "+", "@",
+        "SHARP", "~", "'", "\"", "(", ")", "[", "]", "{", "}", ";", "!",
+        "*", "\\",
+        "ENTER", "BS"
+    ] {
+        out.push(binding_line(key, client, TEXT_BINDING))
+    }
+    out
 }
 
 /// Complete body of [`MOUSE_SECTION`].
@@ -105,6 +139,11 @@ pub fn define_section_command(name: str, body: str) -> Vec<str> {
     out.push(body.clone())
     out.push("force")
     out
+}
+
+/// `define-section` command installing [`TEXT_SECTION`] with [`text_body`].
+pub fn text_section_command(client: str) -> Vec<str> {
+    define_section_command(TEXT_SECTION, text_body(client))
 }
 
 /// `enable-section <name>`.
