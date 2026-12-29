@@ -18,14 +18,20 @@ test "input: section bodies dispatch to script-binding" {
 
     let k = keys_body("main")
     for key in [
-        "SPACE", "k", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
-        "m", "f", "F11", "q", "n", "p", "<", ">", "l", "[", "]", "v", "j", "a",
-        "+", "=", "KP_ADD", "-", "_", "KP_SUBTRACT", "z", "Z"
+        "SPACE", "k", "K", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
+        "m", "M", "f", "F", "F11", "q", "Q", "n", "N", "p", "P", "<", ">",
+        "l", "L", "[", "]", "v", "V", "j", "J", "a", "A",
+        "+", "=", "KP_ADD", "-", "_", "KP_SUBTRACT", "z", "Z",
+        "F2", "F3", "F4", "o", "O", "ENTER", "PGUP", "PGDWN", "BS",
+        "Alt+LEFT", "Alt+RIGHT", "r", "R"
     ] {
         let line = "$key script-binding main/key\n"
         assert k.contains(line)
     }
     assert k.contains("TAB script-binding main/menu\n")
+    // mpv rejects "PGDN"/"BACKSPACE"; the canonical names are used instead.
+    assert !k.contains("PGDN script-binding")
+    assert !k.contains("BACKSPACE script-binding")
 
     // Client name is interpolated into every binding.
     let other = mouse_body("client_1")
@@ -34,6 +40,39 @@ test "input: section bodies dispatch to script-binding" {
 
     assert MOUSE_SECTION != KEYS_SECTION
     assert MOUSE_SECTION.len() > 0 && KEYS_SECTION.len() > 0
+    assert TEXT_SECTION == "blood-mp-text"
+    assert TEXT_BINDING == "text"
+    assert TEXT_SECTION != MOUSE_SECTION && TEXT_SECTION != KEYS_SECTION
+}
+
+test "input: text_body binds printable and editing keys without ESC" {
+    let t = text_body("main")
+    for key in [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+        "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "SPACE",
+        ".", ",", "-", "_", "/", ":", "?", "=", "&", "%", "+", "@",
+        "SHARP", "~", "'", "\"", "(", ")", "[", "]", "{", "}", ";", "!",
+        "*", "\\",
+        "ENTER", "BS"
+    ] {
+        let line = "$key script-binding main/text\n"
+        assert t.contains(line)
+    }
+    // '#' is bound via mpv's SHARP key name; ESC stays out of the text section.
+    assert t.contains("SHARP script-binding main/text\n")
+    assert !t.contains("# script-binding")
+    assert !t.contains("ESC")
+    assert !t.contains("BACKSPACE")
+    assert !t.contains("main/key")
+    assert !t.contains("main/menu")
+
+    let other = text_body("client_1")
+    assert other.contains("o script-binding client_1/text\n")
+    assert !other.contains("main/")
 }
 
 test "input: section command helpers" {
@@ -43,6 +82,19 @@ test "input: section command helpers" {
     assert def[1] == MOUSE_SECTION
     assert def[2] == "MBTN_LEFT script-binding main/press\n"
     assert def[3] == "force"
+
+    let td = text_section_command("main")
+    assert td.len() == 4
+    assert td[0] == "define-section"
+    assert td[1] == TEXT_SECTION
+    assert td[2] == text_body("main")
+    assert td[3] == "force"
+
+    let td2 = define_section_command(TEXT_SECTION, text_body("main"))
+    assert td2.len() == td.len()
+    for i in 0..td.len() {
+        assert td2[i] == td[i]
+    }
 
     let en = enable_section_command(KEYS_SECTION)
     assert en.len() == 2 && en[0] == "enable-section" && en[1] == KEYS_SECTION
@@ -131,6 +183,39 @@ test "input: decodes key-binding client messages" {
     }
     assert old_press.phase == .Press && old_press.pressed() && old_press.scale == 1.0
     assert old_press.text == " "
+
+    // Text-input events: printable characters arrive in `text` (including the
+    // unicode chars behind SPACE/SHARP); ENTER/BS carry an empty `text`.
+    let .Some(letter) = decode_message(["key-binding", "text", "d", "o", "o", "1.000000", ""]) else {
+        assert false
+        return
+    }
+    assert letter.name == "text" && letter.phase == .Down
+    assert letter.key == "o" && letter.text == "o" && letter.pressed()
+
+    let .Some(shared) = decode_message(["key-binding", "text", "d", "SHARP", "#", "1.000000", ""]) else {
+        assert false
+        return
+    }
+    assert shared.key == "SHARP" && shared.text == "#" && shared.pressed()
+
+    let .Some(space) = decode_message(["key-binding", "text", "d", "SPACE", " ", "1.000000", ""]) else {
+        assert false
+        return
+    }
+    assert space.key == "SPACE" && space.text == " " && space.pressed()
+
+    let .Some(enter) = decode_message(["key-binding", "text", "d", "ENTER", "", "1.000000", ""]) else {
+        assert false
+        return
+    }
+    assert enter.key == "ENTER" && enter.text == "" && enter.pressed()
+
+    let .Some(bs) = decode_message(["key-binding", "text", "d", "BS", "", "1.000000", ""]) else {
+        assert false
+        return
+    }
+    assert bs.key == "BS" && bs.text == "" && bs.pressed()
 
     assert decode_message(["key-binding", "press", "dm-"]) is .None
     assert decode_message(["key-binding", "press", "dm-", "MBTN_LEFT"]) is .None
