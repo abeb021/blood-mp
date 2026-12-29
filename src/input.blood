@@ -107,7 +107,10 @@ pub fn text_body(client: str) -> str {
         ".", ",", "-", "_", "/", ":", "?", "=", "&", "%", "+", "@",
         "SHARP", "~", "'", "\"", "(", ")", "[", "]", "{", "}", ";", "!",
         "*", "\\",
-        "ENTER", "BS"
+        "ENTER", "BS",
+        // Panel/navigation keys remain reachable while the keys section is off
+        // (study panel search mode); prompts ignore them via key_action.
+        "UP", "DOWN", "PGUP", "PGDWN", "F2", "F3", "F4"
     ] {
         out.push(binding_line(key, client, TEXT_BINDING))
     }

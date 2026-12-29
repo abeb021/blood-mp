@@ -49,3 +49,102 @@ test "main: theme_from_config accepts zero fade and clamps large values" {
     let nan = theme_from_config(Config.parse("ui-fade=nan\n")?)
     assert nan.fade_seconds == 0.18
 }
+
+test "main: theme_from_config honors ui-style presets and overrides" {
+    let clean = theme_from_config(Config.parse("ui-style=clean\n")?)
+    assert clean.accent.rgb == "1D4ED8"
+    assert clean.bar.rgb == "F3F5F8"
+    let minimal = theme_from_config(Config.parse("ui-style=Minimal\n")?)
+    assert minimal.accent.rgb == "93A4B3"
+    let unknown = theme_from_config(Config.parse("ui-style=nope\n")?)
+    assert unknown.accent.rgb == "E5383B"
+    // Overrides apply on top of the selected preset.
+    let over = theme_from_config(Config.parse("""
+        ui-style=contrast
+        ui-scale=1.4
+        ui-accent=00ff88
+        ui-hide-delay=3
+        ui-fade=0
+        ui-font=Inter
+        """)?)
+    assert over.accent.rgb == "00FF88"
+    assert over.bar.rgb == "000000"
+    assert over.scale == 1.4
+    assert over.hide_delay == 3.0
+    assert over.fade_seconds == 0.0
+    assert over.font == "Inter"
+    assert style_from_config(Config.parse("ui-style=CRIMSON\n")?) == "crimson"
+    assert style_from_config(Config.parse("")?) == "blood"
+}
+
+test "main: apply_config_state populates all runtime settings idempotently" {
+    let cfg = Config.parse("""
+        ui-style=crimson
+        ui-scale=1.25
+        ui-fade=0.4
+        ui-visibility=always
+        ui-hide-previous=yes
+        ui-hide-next=true
+        ui-hide-volume=1
+        sub-font-size=64
+        sub-background=yes
+        sub-secondary=on
+        sub-delay=-0.5
+        """)?
+    let s = controller.State {}
+    apply_config_state(mut s, cfg)
+    assert s.look_name == "crimson"
+    assert s.theme.accent.rgb == "F25C3D"
+    assert s.theme.scale == 1.25
+    assert s.theme.fade_seconds == 0.4
+    assert s.visibility == "always"
+    assert s.hide_previous && s.hide_next && s.hide_volume
+    assert s.sub_font_size == 64.0
+    assert s.sub_background && s.sub_secondary
+    assert s.sub_delay == -0.5
+    // Applying the same config again is stable.
+    apply_config_state(mut s, cfg)
+    assert s.look_name == "crimson" && s.theme.scale == 1.25 && s.sub_delay == -0.5
+
+    // Invalid or missing values fall back to defaults.
+    let reset = controller.State { visibility: "never", hide_next: true, sub_font_size: 20.0, sub_delay: 2.0 }
+    apply_config_state(mut reset, Config.parse("""
+        ui-style=bogus
+        ui-visibility=sometimes
+        sub-font-size=999
+        sub-delay=-99
+        sub-background=maybe
+        ui-hide-next=maybe
+        """)?)
+    assert reset.look_name == "blood"
+    assert reset.visibility == "auto"
+    assert !reset.hide_next
+    assert reset.sub_font_size == 200.0
+    assert reset.sub_delay == -10.0
+    assert !reset.sub_background
+}
+
+test "main: config_with replaces or appends entries in order" {
+    let cfg = Config.parse("a=1\nb=2\n")?
+    let updated = config_with(cfg, "a", "9")
+    assert updated.entries.len() == 2
+    assert updated.entries[0].0 == "a" && updated.entries[0].1 == "9"
+    assert updated.entries[1].0 == "b" && updated.entries[1].1 == "2"
+    let added = config_with(cfg, "c", "3")
+    assert added.entries.len() == 3 && added.entries[2].0 == "c"
+}
+
+test "main: resume_path_from follows XDG_STATE_HOME then HOME" {
+    assert resume_path_from(.Some("/state"), .Some("/home/u")) == .Some("/state/blood-mp/resume.tsv")
+    assert resume_path_from(.None, .Some("/home/u")) == .Some("/home/u/.local/state/blood-mp/resume.tsv")
+    assert resume_path_from(.Some("relative"), .Some("/home/u")) == .Some("/home/u/.local/state/blood-mp/resume.tsv")
+    assert resume_path_from(.Some(""), .None) is .None
+    assert resume_path_from(.None, .Some("")) is .None
+    assert resume_path_from(.None, .None) is .None
+}
+
+test "main: rgb_hex keeps lower 24 bits uppercase" {
+    assert rgb_hex(0x00E5383B) == "E5383B"
+    assert rgb_hex(0xE5383B) == "E5383B"
+    assert rgb_hex(0xFF0000FF) == "0000FF"
+}
