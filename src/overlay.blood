@@ -1,0 +1,92 @@
+/// Drawing the controller through mpv's `osd-overlay` command.
+///
+/// `Overlay` remembers what was last sent so unchanged ASS is not re-sent,
+/// clears the overlay once when the controller hides, and keeps the previous
+/// state when mpv rejects an update (so the next tick can retry).
+namespace overlay
+
+/// What a synchronization step did.
+@derive(Copy, Eq, Show)
+pub enum OverlayStatus {
+    /// Nothing to send (unchanged ASS or already clear).
+    Unchanged
+    /// Successfully sent a new overlay.
+    Updated
+    /// Successfully cleared the overlay.
+    Cleared
+    /// mpv rejected the command with this negative error code.
+    Failed(i32)
+}
+
+/// Pure decision for the next synchronization.
+@derive(Copy, Eq, Show)
+pub enum OverlayPlan {
+    Skip
+    Send
+    Clear
+}
+
+/// Tracks the last successfully applied overlay (mpv overlay id 1).
+pub struct Overlay {
+    /// True when a non-empty overlay is currently believed to be shown.
+    pub shown: bool = false
+    /// Last successfully sent ASS payload.
+    pub last_ass: str = ""
+    /// Last successfully sent PlayResY.
+    pub last_res_y: u64 = 0
+}
+
+/// True when sending `ass` at `res_y` would change what mpv displays.
+pub fn Overlay.plan(o: Overlay, ass: str, res_y: u64) -> OverlayPlan {
+    if ass == "" {
+        if o.shown { OverlayPlan.Clear } else { OverlayPlan.Skip }
+    } else if o.shown && o.last_ass == ass && o.last_res_y == res_y {
+        OverlayPlan.Skip
+    } else {
+        OverlayPlan.Send
+    }
+}
+
+/// Apply ASS event lines (`controller.State.draw()`) unless unchanged.
+pub fn Overlay.apply(mut o: Overlay, p: mpv.Player, ass: str, res_y: u64) -> OverlayStatus needs { mpv.Lib, std.Unsafe } {
+    match o.plan(ass, res_y) {
+        .Skip => OverlayStatus.Unchanged,
+        .Send => {
+            let code = mpv.Player.overlay(p, ass, res_y)
+            if code >= 0 {
+                o.shown = true
+                o.last_ass = ass.clone()
+                o.last_res_y = res_y
+                OverlayStatus.Updated
+            } else {
+                OverlayStatus.Failed(code)
+            }
+        }
+        .Clear => {
+            let code = mpv.Player.overlay(p, "", res_y)
+            if code >= 0 {
+                o.shown = false
+                o.last_ass = ""
+                o.last_res_y = res_y
+                OverlayStatus.Cleared
+            } else {
+                OverlayStatus.Failed(code)
+            }
+        }
+    }
+}
+
+/// ASS PlayResY for a controller state (`0` when the size is unusable).
+pub fn res_y_for(s: controller.State) -> u64 {
+    if !s.h.is_finite() || s.h <= 0.0 {
+        return 0
+    }
+    std.f64.min(s.h, 100000.0).round().to_u64()
+}
+
+/// Draw `s` and synchronize the overlay, skipping unchanged frames.
+pub fn Overlay.sync(mut o: Overlay, p: mpv.Player, s: controller.State) -> OverlayStatus needs { mpv.Lib, std.Unsafe } {
+    let ass = s.draw()
+    let res_y = res_y_for(s)
+    o.apply(p, ass, res_y)
+}

@@ -1,0 +1,56 @@
+namespace overlay
+
+test "overlay: plan avoids redundant sends and clears once" {
+    let fresh = Overlay {}
+    assert fresh.plan("", 720) == .Skip
+    assert fresh.plan("{\\an7}hi", 720) == .Send
+
+    let shown = Overlay { shown: true, last_ass: "ass", last_res_y: 720 }
+    assert shown.plan("ass", 720) == .Skip
+    assert shown.plan("ass", 1080) == .Send
+    assert shown.plan("other", 720) == .Send
+    assert shown.plan("", 720) == .Clear
+}
+
+test "overlay: res_y_for follows the viewport height" {
+    assert res_y_for(controller.State { h: 720.0 }) == 720
+    assert res_y_for(controller.State { h: 360.4 }) == 360
+    assert res_y_for(controller.State { h: 360.6 }) == 361
+    assert res_y_for(controller.State { h: 0.0 }) == 0
+    assert res_y_for(controller.State { h: -10.0 }) == 0
+}
+
+test "overlay: sync sends, skips, clears and reports errors" {
+    provide { mpv.Lib, std.Unsafe } {
+        let p = mpv.Player.open([("vo", "null"), ("ao", "null"), ("idle", "yes")])?
+        defer mpv.Player.close(move p)
+
+        let o = Overlay {}
+        let s = controller.State {
+            w: 640.0,
+            h: 360.0,
+            title: "Test",
+            time_pos: 10.0,
+            duration: 60.0,
+        }
+        assert o.sync(p, s) == .Updated
+        assert o.shown
+        assert o.last_res_y == 360
+        assert o.sync(p, s) == .Unchanged
+
+        s.hide()
+        assert o.sync(p, s) == .Cleared
+        assert !o.shown
+        assert o.sync(p, s) == .Unchanged
+
+        s.show()
+        assert o.sync(p, s) == .Updated
+        assert o.shown
+
+        // A rejected command leaves the overlay state untouched for retry.
+        let bad = Overlay {}
+        assert bad.apply(p, "bad\0ass", 360) == .Failed(mpv.ERROR_INVALID_PARAMETER)
+        assert !bad.shown
+        assert bad.plan("ok", 360) == .Send
+    }
+}

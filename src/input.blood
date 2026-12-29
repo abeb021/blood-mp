@@ -1,0 +1,281 @@
+/// Input definitions and decoding for the v1 runtime.
+///
+/// This module is pure: it builds mpv input-section bodies that dispatch key
+/// events to `script-binding <client>/<binding>`, decodes the resulting
+/// `key-binding` client messages and parses the JSON properties (`mouse-pos`,
+/// `osd-dimensions`, `playlist`) exposed by mpv. Nothing here talks to libmpv.
+namespace input
+
+// ---------------------------------------------------------------------------
+// Input sections
+// ---------------------------------------------------------------------------
+
+/// Section holding mouse button and wheel bindings.
+pub const MOUSE_SECTION: str = "blood-mp-mouse"
+/// Section holding keyboard bindings.
+pub const KEYS_SECTION: str = "blood-mp-keys"
+
+pub const PRESS_BINDING: str = "press"
+pub const ZOOM_BINDING: str = "zoom"
+pub const UP_BINDING: str = "up"
+pub const DOWN_BINDING: str = "down"
+pub const CLOSE_BINDING: str = "close"
+pub const KEY_BINDING: str = "key"
+pub const MENU_BINDING: str = "menu"
+
+priv fn binding_line(key: str, client: str, binding: str) -> str {
+    "$key script-binding $client/$binding\n"
+}
+
+/// Left mouse button: press and release arrive through the same `press`
+/// binding (mpv reports the state as `d`/`u`/`p` on each `key-binding` event).
+pub fn press_body(client: str) -> str {
+    binding_line("MBTN_LEFT", client, PRESS_BINDING)
+}
+
+/// Double click toggles fullscreen (`zoom`).
+pub fn zoom_body(client: str) -> str {
+    binding_line("MBTN_LEFT_DBL", client, ZOOM_BINDING)
+}
+
+/// Mouse wheel up/down over the controller adjusts the volume.
+pub fn wheel_body(client: str) -> str {
+    let out = binding_line("WHEEL_UP", client, UP_BINDING)
+    out.push(binding_line("WHEEL_DOWN", client, DOWN_BINDING))
+    out
+}
+
+/// Escape or right mouse button closes the open menu (or hides the controller).
+pub fn close_body(client: str) -> str {
+    let out = binding_line("ESC", client, CLOSE_BINDING)
+    out.push(binding_line("MBTN_RIGHT", client, CLOSE_BINDING))
+    out
+}
+
+/// Keyboard shortcuts forwarded to `controller.key_action`.
+pub fn key_body(client: str) -> str {
+    let out = ""
+    for key in [
+        "SPACE", "LEFT", "RIGHT", "UP", "DOWN",
+        "m", "M", "f", "F", "q", "Q", "n", "N", "p", "P", "<", ">"
+    ] {
+        out.push(binding_line(key, client, KEY_BINDING))
+    }
+    out
+}
+
+/// Tab toggles the playlist menu.
+pub fn menu_body(client: str) -> str {
+    binding_line("TAB", client, MENU_BINDING)
+}
+
+/// Complete body of [`MOUSE_SECTION`].
+pub fn mouse_body(client: str) -> str {
+    let out = press_body(client)
+    out.push(zoom_body(client))
+    out.push(wheel_body(client))
+    out.push(close_body(client))
+    out
+}
+
+/// Complete body of [`KEYS_SECTION`].
+pub fn keys_body(client: str) -> str {
+    let out = key_body(client)
+    out.push(menu_body(client))
+    out
+}
+
+/// `define-section <name> "<body>" force`: replaces and forces our bindings.
+pub fn define_section_command(name: str, body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("define-section")
+    out.push(name.clone())
+    out.push(body.clone())
+    out.push("force")
+    out
+}
+
+/// `enable-section <name>`.
+pub fn enable_section_command(name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("enable-section")
+    out.push(name.clone())
+    out
+}
+
+/// `disable-section <name>`.
+pub fn disable_section_command(name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("disable-section")
+    out.push(name.clone())
+    out
+}
+
+// ---------------------------------------------------------------------------
+// key-binding client messages
+// ---------------------------------------------------------------------------
+
+/// First character of mpv's key state string.
+@derive(Copy, Eq, Show)
+pub enum KeyPhase {
+    /// `d`: key was pressed down.
+    Down
+    /// `u`: key was released.
+    Up
+    /// `r`: key is still down and repeated.
+    Repeat
+    /// `p`: key was pressed (up/down cannot be tracked, e.g. synthetic keys).
+    Press
+    /// Unrecognised state character.
+    Unknown
+}
+
+/// Owned decoded `["key-binding", name, state, key, text, scale, arg?]` message.
+@derive(Show)
+pub struct KeyEvent {
+    /// Binding name from `script-binding <client>/<name>`.
+    pub name: str
+    pub phase: KeyPhase
+    /// Raw 3-character mpv key state (`dm-`, `um-`, `rk-`, `pm-`, ...).
+    pub state: str
+    /// Key name (`MBTN_LEFT`, `SPACE`, `WHEEL_UP`, ...).
+    pub key: str
+    /// Text produced by the key, or "" when not applicable.
+    pub text: str
+    /// Wheel/scale factor; 1 for non-scalable keys or unparsable input.
+    pub scale: f64
+    /// True when characters 2 of the state is `m` (mouse-originated).
+    pub mouse: bool
+    /// True when character 3 of the state is `c` (logical cancellation).
+    pub canceled: bool
+}
+
+pub fn KeyEvent.pressed(e: KeyEvent) -> bool {
+    e.phase is .Down | .Press
+}
+
+pub fn KeyEvent.released(e: KeyEvent) -> bool {
+    e.phase is .Up
+}
+
+pub fn KeyEvent.repeated(e: KeyEvent) -> bool {
+    e.phase is .Repeat
+}
+
+/// Decode an mpv client message. Returns `None` for non-`key-binding`
+/// messages, short argument lists or malformed arguments.
+pub fn decode_message(args: [str]) -> Option<KeyEvent> {
+    if args.len() < 6 || args[0] != "key-binding" {
+        return .None
+    }
+    let name = args[1].clone()
+    let state = args[2].clone()
+    let key = args[3].clone()
+    let text = args[4].clone()
+    let scale = try {
+        std.num.parse_f64(std.text.trim(args[5]))?
+    } catch {
+        std.Malformed { .. } => 1.0,
+    }
+    let phase = if state.len() == 0 {
+        KeyPhase.Unknown
+    } else {
+        match state.byte(0) {
+            'd' => KeyPhase.Down,
+            'u' => KeyPhase.Up,
+            'r' => KeyPhase.Repeat,
+            'p' => KeyPhase.Press,
+            _ => KeyPhase.Unknown,
+        }
+    }
+    let mouse = state.len() > 1 && state.byte(1) == 'm'
+    let canceled = state.len() > 2 && state.byte(2) == 'c'
+    .Some(KeyEvent { name, phase, state, key, text, scale, mouse, canceled })
+}
+
+// ---------------------------------------------------------------------------
+// JSON property parsing
+// ---------------------------------------------------------------------------
+
+/// `mouse-pos` observed as a JSON string (`hover` is mpv's field name).
+@derive(Copy, Show)
+pub struct MousePos {
+    pub hovered: bool
+    pub x: f64
+    pub y: f64
+}
+
+/// Viewport size from `osd-dimensions`.
+@derive(Copy, Show)
+pub struct OsdSize {
+    pub w: f64
+    pub h: f64
+}
+
+priv fn mouse_pos_inner(text: str) -> Option<MousePos> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes)
+    let hover = c.opt_bool("hover")?
+    let hovered = match hover {
+        .Some(v) => v,
+        .None => c.opt_bool("hovered")? ?? false,
+    }
+    let x = c.opt_f64("x")? ?? -1.0
+    let y = c.opt_f64("y")? ?? -1.0
+    .Some(MousePos { hovered, x, y })
+}
+
+/// Parse mpv's `mouse-pos` JSON (`{"x":..,"y":..,"hover":bool}`). Malformed
+/// JSON or wrong field types yield `None`; missing fields default safely.
+pub fn parse_mouse_pos(text: str) -> Option<MousePos> {
+    match try mouse_pos_inner(text) {
+        .Ok(v) => v,
+        .Err(_) => .None,
+    }
+}
+
+priv fn osd_size_inner(text: str) -> Option<OsdSize> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes)
+    let w = c.opt_f64("w")? ?? 0.0
+    let h = c.opt_f64("h")? ?? 0.0
+    .Some(OsdSize { w, h })
+}
+
+/// Parse mpv's `osd-dimensions` JSON (`{"w":..,"h":..,...}`).
+pub fn parse_osd_dimensions(text: str) -> Option<OsdSize> {
+    match try osd_size_inner(text) {
+        .Ok(v) => v,
+        .Err(_) => .None,
+    }
+}
+
+priv fn playlist_inner(text: str) -> Vec<str> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(bytes)
+    let out: Vec<str> = []
+    loop {
+        let item = c.next_elem()?
+        let .Some(entry) = item else { break }
+        let title = entry.opt_str("title")?
+        let filename = entry.opt_str("filename")?
+        let label = match title {
+            .Some(t) if t != "" => t,
+            .Some(_) | .None => match filename {
+                .Some(f) => f,
+                .None => "",
+            },
+        }
+        out.push(label)
+    }
+    out
+}
+
+/// Parse mpv's `playlist` JSON array into row titles (metadata `title` when
+/// present, else `filename`). Malformed JSON or non-array input yields `None`.
+pub fn parse_playlist(text: str) -> Option<Vec<str>> {
+    match try playlist_inner(text) {
+        .Ok(items) => .Some(items),
+        .Err(_) => .None,
+    }
+}

@@ -1,0 +1,40 @@
+namespace blood_mp
+
+test "main: theme_from_config applies ui-* settings" {
+    let cfg = Config.parse("""
+        ui-scale=1.5
+        ui-accent=DC1F3A
+        ui-hide-delay=4
+        ui-fade=0.3
+        ui-font=Inter
+        unrelated=ignored
+        """)?
+    let theme = theme_from_config(cfg)
+    assert theme.scale == 1.5
+    assert theme.accent.rgb == "DC1F3A"
+    assert theme.hide_delay == 4.0
+    assert theme.fade_seconds == 0.3
+    assert theme.font == "Inter"
+    assert theme.mono == "Noto Sans Mono"
+}
+
+test "main: theme_from_config ignores invalid values and accepts 8-digit colors" {
+    let cfg = Config.parse("""
+        ui-scale=-1
+        ui-accent=#80a1b2c3
+        ui-hide-delay=nope
+        ui-fade=bad
+        ui-font=
+        """)?
+    let theme = theme_from_config(cfg)
+    assert theme.scale == 1.0
+    assert theme.accent.rgb == "A1B2C3"
+    assert theme.hide_delay == 2.5
+    assert theme.fade_seconds == 0.18
+    assert theme.font == "Noto Sans"
+
+    let empty = Config.parse("")?
+    let defaults = theme_from_config(empty)
+    assert defaults.scale == 1.0
+    assert defaults.accent.rgb == "E5383B"
+}

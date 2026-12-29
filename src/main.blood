@@ -1,21 +1,135 @@
-/// `blood-mp`: command entry.
+/// `blood-mp`: command entry, CLI handling, configuration wiring and exit codes.
 namespace blood_mp
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
-    provide { mpv.Lib, std.Unsafe } {
-        let (major, minor) = mpv.api_version()
-        try { std.sys.Stdio.write_out("blood-mp: libmpv client API $major.$minor\n")? } catch { std.sys.IoError { .. } => { return 1 } }
+/// Build the controller theme from the `config.conf` keys that map directly
+/// onto `look.Theme`: `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade`,
+/// `ui-font`. Unknown keys and invalid values are ignored (documented in
+/// `docs/RUNTIME.md`).
+pub fn theme_from_config(cfg: Config) -> look.Theme {
+    let theme = look.Theme {}
+    let scale = Config.get_f64(cfg, "ui-scale")
+    if scale is .Some(v) && v.is_finite() && v > 0.0 {
+        theme.scale = std.f64.clamp(v, 0.5, 3.0)
+    }
+    let accent = Config.get_color(cfg, "ui-accent")
+    if accent is .Some(c) {
+        theme.accent = look.Ink { rgb: rgb_hex(c), opacity: 1.0 }
+    }
+    let hide_delay = Config.get_f64(cfg, "ui-hide-delay")
+    if hide_delay is .Some(v) && v.is_finite() && v >= 0.0 {
+        theme.hide_delay = std.f64.clamp(v, 0.0, 3600.0)
+    }
+    let fade = Config.get_f64(cfg, "ui-fade")
+    if fade is .Some(v) && v.is_finite() && v > 0.0 {
+        theme.fade_seconds = std.f64.clamp(v, 0.0, 10.0)
+    }
+    let font = Config.get(cfg, "ui-font")
+    if font is .Some(name) {
+        let trimmed = std.text.trim(name)
+        if trimmed != "" {
+            theme.font = trimmed
+        }
+    }
+    theme
+}
 
-        // Minimal scaffold: prove libmpv opens with the safe defaults and
-        // closes cleanly. CLI/UI wiring lives in other modules.
-        let p = match mpv.Player.open([]) {
-            .Ok(p) => p
+/// Lower 24 bits of an `AARRGGBB`/`RRGGBB` color as uppercase `RRGGBB`.
+priv fn rgb_hex(n: u32) -> str {
+    let hex = "0123456789ABCDEF"
+    let v = n % 16777216
+    let divs: [u32; 6] = [1048576, 65536, 4096, 256, 16, 1]
+    let out = ""
+    for d in divs {
+        let nib = (v / d) % 16
+        let idx = nib.to_u64()
+        out.push(hex[idx..idx + 1].clone())
+    }
+    out
+}
+
+/// Parse CLI, load configuration, open libmpv and run the event loop.
+/// Exit codes: 0 ok/help/version, 1 playback or libmpv failure, 2 CLI/config.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let args = std.os.args()
+    let cli = match try Cli.parse(args) {
+        .Ok(c) => c,
+        .Err(err) => {
+            std.sys.Stdio.eprintln(std.text.trim(err.report()))
+            return err.exit_code()
+        }
+    }
+    match cli.action() {
+        .Help => {
+            try { std.sys.Stdio.write_out(Cli.help_text())? } catch { std.sys.IoError { .. } => { return 1 } }
+            return 0
+        }
+        .Version => {
+            try { std.sys.Stdio.write_out(Cli.version_text())? } catch { std.sys.IoError { .. } => { return 1 } }
+            return 0
+        }
+        .Play => {}
+    }
+
+    let cfg = Config {}
+    let mpv_conf_dir: Option<str> = .None
+    if !cli.no_config {
+        let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME")
+        let home = std.sys.Env.var_non_empty("HOME")
+        match Config.dir_from(cli.config_dir, xdg, home) {
+            .Some(dir) => {
+                let paths = ConfigPaths.at(dir)
+                if Config.file_exists(paths.config) {
+                    let maybe_text: Option<str> = try std.sys.Fs.read_text(paths.config)
+                    let .Some(text) = maybe_text else {
+                        std.sys.Stdio.eprintln("blood-mp: cannot read ${paths.config}")
+                        return 2
+                    }
+                    match try Config.parse(text) {
+                        .Ok(loaded) => { cfg = loaded }
+                        .Err(e) => {
+                            std.sys.Stdio.eprintln("blood-mp: ${paths.config}: ${e.message()}")
+                            return 2
+                        }
+                    }
+                }
+                let (mpv_path, _input_path) = ConfigPaths.optional(paths)
+                if mpv_path is .Some(path) {
+                    let maybe_mpv: Option<str> = try std.sys.Fs.read_text(path)
+                    if maybe_mpv is .Some(text) {
+                        match player.mpv_config_problem(text) {
+                            .Some(key) => {
+                                std.sys.Stdio.eprintln("blood-mp: ignoring ${path}: unsafe option '$key'")
+                            }
+                            .None => { mpv_conf_dir = .Some(paths.dir.clone()) }
+                        }
+                    } else {
+                        std.sys.Stdio.eprintln("blood-mp: ignoring unreadable ${path}")
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+
+    let theme = theme_from_config(cfg)
+    let has_inputs = cli.inputs.len() > 0
+    let passthrough = cli.option_pairs()
+    let options = player.build_options(has_inputs, passthrough, mpv_conf_dir)
+    provide { mpv.Lib, std.Unsafe } {
+        let p = match player.open(options, cli.inputs) {
+            .Ok(p) => p,
             .Err(err) => {
-                std.sys.Stdio.eprintln("blood-mp: libmpv init failed (${err.code}): ${err.text}")
+                std.sys.Stdio.eprintln("blood-mp: libmpv error (${err.code}): ${err.text}")
                 return 1
             }
         }
-        mpv.Player.close(move p)
-        0
+        defer mpv.Player.close(move p)
+        let session = player.Session.new(theme, std.sys.Clock.now())
+        let outcome = player.run(p, mut session)
+        let msg = player.Outcome.message(outcome)
+        if msg != "" {
+            std.sys.Stdio.eprintln("blood-mp: $msg")
+        }
+        player.Outcome.exit_code(outcome)
     }
 }
