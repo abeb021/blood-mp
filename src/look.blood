@@ -10,24 +10,26 @@ pub struct Ink {
 }
 
 /// Complete look for v1. Fields are public: copy `Theme {}` and tweak what you need.
+/// Built-in presets live in `themes.blood` (`theme_by_name`, `next_theme`, ...).
 pub struct Theme {
     pub font: str = "Noto Sans"
     pub mono: str = "Noto Sans Mono"
 
     /// Bottom bar surface.
-    pub bar: Ink = Ink { rgb: "0E1116", opacity: 0.88 }
+    pub bar: Ink = Ink { rgb: "0E1116", opacity: 0.92 }
     /// Menu panel and buffering pill.
     pub panel: Ink = Ink { rgb: "141920", opacity: 0.96 }
     /// Seek time tooltip and badges.
     pub tooltip: Ink = Ink { rgb: "0B0E12", opacity: 0.96 }
-    /// Hovered or active button plate.
-    pub surface: Ink = Ink { rgb: "232B35", opacity: 0.96 }
+    /// Hovered or active button plate, and playlist row hover.
+    pub surface: Ink = Ink { rgb: "5E6F84", opacity: 0.97 }
     /// Seek progress, knob, active playlist row and title marker.
     pub accent: Ink = Ink { rgb: "E5383B", opacity: 1.0 }
     pub text: Ink = Ink { rgb: "F4F6F9", opacity: 1.0 }
-    pub dim: Ink = Ink { rgb: "9AA5B1", opacity: 1.0 }
-    pub track: Ink = Ink { rgb: "FFFFFF", opacity: 0.20 }
-    pub hairline: Ink = Ink { rgb: "FFFFFF", opacity: 0.10 }
+    pub dim: Ink = Ink { rgb: "C3CDDA", opacity: 1.0 }
+    /// Unfilled seek/volume track.
+    pub track: Ink = Ink { rgb: "FFFFFF", opacity: 0.40 }
+    pub hairline: Ink = Ink { rgb: "FFFFFF", opacity: 0.22 }
     pub shadow: Ink = Ink { rgb: "000000", opacity: 0.45 }
 
     /// Multiplier applied on top of the responsive viewport scale.

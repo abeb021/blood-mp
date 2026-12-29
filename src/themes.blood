@@ -1,0 +1,120 @@
+/// Built-in theme presets layered on top of `look.Theme`: the stock dark red
+/// "blood" look plus four alternate palettes ("clean", "minimal", "contrast",
+/// "crimson"). Presets change colors and opacities only; layout scale, geometry,
+/// type sizes and fonts stay at the default `Theme` values so switching a theme
+/// never shifts the controller layout.
+namespace look
+
+/// Canonical built-in theme names, in cycle order. Index 0 is the default.
+pub const THEME_NAMES: [str; 5] = ["blood", "clean", "minimal", "contrast", "crimson"]
+
+/// Light, high-readability preset: near-white translucent panels over video,
+/// dark slate text and a strong blue accent.
+pub fn clean() -> Theme {
+    Theme {
+        bar: Ink { rgb: "F3F5F8", opacity: 0.95 },
+        panel: Ink { rgb: "FBFCFE", opacity: 0.97 },
+        tooltip: Ink { rgb: "FFFFFF", opacity: 0.98 },
+        surface: Ink { rgb: "74808F", opacity: 0.96 },
+        accent: Ink { rgb: "1D4ED8", opacity: 1.0 },
+        text: Ink { rgb: "101828", opacity: 1.0 },
+        dim: Ink { rgb: "1F2937", opacity: 1.0 },
+        track: Ink { rgb: "0F172A", opacity: 0.52 },
+        hairline: Ink { rgb: "0F172A", opacity: 0.22 },
+        shadow: Ink { rgb: "000000", opacity: 0.28 },
+    }
+}
+
+/// Dark neutral graphite preset with a restrained cool-steel accent and
+/// minimal chrome contrast.
+pub fn minimal() -> Theme {
+    Theme {
+        bar: Ink { rgb: "17181A", opacity: 0.93 },
+        panel: Ink { rgb: "1E2024", opacity: 0.97 },
+        tooltip: Ink { rgb: "111214", opacity: 0.97 },
+        surface: Ink { rgb: "666C75", opacity: 0.97 },
+        accent: Ink { rgb: "93A4B3", opacity: 1.0 },
+        text: Ink { rgb: "ECEEF1", opacity: 1.0 },
+        dim: Ink { rgb: "B9C0C8", opacity: 1.0 },
+        track: Ink { rgb: "FFFFFF", opacity: 0.38 },
+        hairline: Ink { rgb: "FFFFFF", opacity: 0.20 },
+        shadow: Ink { rgb: "000000", opacity: 0.45 },
+    }
+}
+
+/// Maximum-separation preset: near-black surfaces, pure white text and a
+/// bright yellow accent for strong tracks, plates and focus cues.
+pub fn contrast() -> Theme {
+    Theme {
+        bar: Ink { rgb: "000000", opacity: 0.96 },
+        panel: Ink { rgb: "050505", opacity: 0.98 },
+        tooltip: Ink { rgb: "000000", opacity: 0.98 },
+        surface: Ink { rgb: "6B6B6B", opacity: 0.97 },
+        accent: Ink { rgb: "FFD400", opacity: 1.0 },
+        text: Ink { rgb: "FFFFFF", opacity: 1.0 },
+        dim: Ink { rgb: "D6D6D6", opacity: 1.0 },
+        track: Ink { rgb: "FFFFFF", opacity: 0.45 },
+        hairline: Ink { rgb: "FFFFFF", opacity: 0.34 },
+        shadow: Ink { rgb: "000000", opacity: 0.65 },
+    }
+}
+
+/// Dark slate/ink preset with a warm crimson-orange accent, tuned for
+/// readable text and >= 3:1 non-text contrast.
+pub fn crimson() -> Theme {
+    Theme {
+        bar: Ink { rgb: "0F1720", opacity: 0.93 },
+        panel: Ink { rgb: "151E29", opacity: 0.97 },
+        tooltip: Ink { rgb: "0A1017", opacity: 0.97 },
+        surface: Ink { rgb: "5F7085", opacity: 0.97 },
+        accent: Ink { rgb: "F25C3D", opacity: 1.0 },
+        text: Ink { rgb: "F2F5F8", opacity: 1.0 },
+        dim: Ink { rgb: "B7C4D3", opacity: 1.0 },
+        track: Ink { rgb: "FFFFFF", opacity: 0.40 },
+        hairline: Ink { rgb: "FFFFFF", opacity: 0.22 },
+        shadow: Ink { rgb: "000000", opacity: 0.45 },
+    }
+}
+
+/// Owned copy of the built-in theme names, in cycle order.
+pub fn theme_names() -> Vec<str> {
+    let out: Vec<str> = []
+    for name in THEME_NAMES {
+        out.push(name.clone())
+    }
+    out
+}
+
+/// Resolve a theme name case-insensitively after trimming. Unknown or empty
+/// names fall back to the default "blood" theme (index 0).
+pub fn theme_by_name(name: str) -> Theme {
+    let key = std.text.lower(std.text.trim(name))
+    match key {
+        "clean" => clean()
+        "minimal" => minimal()
+        "contrast" => contrast()
+        "crimson" => crimson()
+        _ => blood()
+    }
+}
+
+/// Index of a theme name in `THEME_NAMES` (case-insensitive, trimmed).
+/// Unknown names map to the default theme index 0.
+pub fn theme_index(name: str) -> u64 {
+    let key = std.text.lower(std.text.trim(name))
+    for i in 0..THEME_NAMES.len() {
+        if THEME_NAMES[i] == key { return i }
+    }
+    0
+}
+
+/// Name of the theme `dir` steps away from `current` in the cycling order
+/// (negative steps move backwards, values wrap around). Unknown names start
+/// from the default theme.
+pub fn next_theme(current: str, dir: i64) -> str {
+    let start = theme_index(current).to_i64()
+    let d = dir % 5
+    let j = start + d
+    if j < 0 { j += 5 } else if j >= 5 { j -= 5 }
+    THEME_NAMES[j.to_u64()].clone()
+}

@@ -1,0 +1,385 @@
+namespace look
+
+priv fn themes_near(a: f64, b: f64) -> bool {
+    let d = a - b
+    d < 0.0001 && d > -0.0001
+}
+
+priv fn themes_same_ink(a: Ink, b: Ink) -> bool {
+    a.rgb == b.rgb && themes_near(a.opacity, b.opacity)
+}
+
+priv fn themes_same_metrics(a: Theme, b: Theme) -> bool {
+    if a.font != b.font || a.mono != b.mono { return false }
+    if !themes_near(a.scale, b.scale) { return false }
+    if !themes_near(a.bar_height, b.bar_height) { return false }
+    if !themes_near(a.bar_margin, b.bar_margin) { return false }
+    if !themes_near(a.bar_padding, b.bar_padding) { return false }
+    if !themes_near(a.bar_padding_y, b.bar_padding_y) { return false }
+    if !themes_near(a.bar_radius, b.bar_radius) { return false }
+    if !themes_near(a.bar_gap, b.bar_gap) { return false }
+    if !themes_near(a.button, b.button) { return false }
+    if !themes_near(a.seek_top, b.seek_top) { return false }
+    if !themes_near(a.seek_height, b.seek_height) { return false }
+    if !themes_near(a.seek_track, b.seek_track) { return false }
+    if !themes_near(a.seek_knob, b.seek_knob) { return false }
+    if !themes_near(a.volume_gap, b.volume_gap) { return false }
+    if !themes_near(a.volume_width, b.volume_width) { return false }
+    if !themes_near(a.volume_knob, b.volume_knob) { return false }
+    if !themes_near(a.volume_track, b.volume_track) { return false }
+    if !themes_near(a.text_size, b.text_size) { return false }
+    if !themes_near(a.small_size, b.small_size) { return false }
+    if !themes_near(a.title_size, b.title_size) { return false }
+    if !themes_near(a.title_height, b.title_height) { return false }
+    if !themes_near(a.title_gap, b.title_gap) { return false }
+    if !themes_near(a.title_pad_left, b.title_pad_left) { return false }
+    if !themes_near(a.title_pad_right, b.title_pad_right) { return false }
+    if !themes_near(a.title_dot, b.title_dot) { return false }
+    if !themes_near(a.title_dot_gap, b.title_dot_gap) { return false }
+    if !themes_near(a.panel_width, b.panel_width) { return false }
+    if !themes_near(a.panel_padding, b.panel_padding) { return false }
+    if !themes_near(a.panel_header, b.panel_header) { return false }
+    if !themes_near(a.panel_row, b.panel_row) { return false }
+    if a.panel_rows_max != b.panel_rows_max { return false }
+    if !themes_near(a.panel_gap, b.panel_gap) { return false }
+    if !themes_near(a.panel_radius, b.panel_radius) { return false }
+    if !themes_near(a.tooltip_height, b.tooltip_height) { return false }
+    if !themes_near(a.tooltip_gap, b.tooltip_gap) { return false }
+    if !themes_near(a.tooltip_padding, b.tooltip_padding) { return false }
+    if !themes_near(a.buffering_height, b.buffering_height) { return false }
+    if !themes_near(a.buffering_padding, b.buffering_padding) { return false }
+    if !themes_near(a.badge_height, b.badge_height) { return false }
+    if !themes_near(a.badge_padding, b.badge_padding) { return false }
+    if !themes_near(a.fade_seconds, b.fade_seconds) { return false }
+    if !themes_near(a.hide_delay, b.hide_delay) { return false }
+    true
+}
+
+priv fn themes_same_theme(a: Theme, b: Theme) -> bool {
+    if !themes_same_metrics(a, b) { return false }
+    if !themes_same_ink(a.bar, b.bar) { return false }
+    if !themes_same_ink(a.panel, b.panel) { return false }
+    if !themes_same_ink(a.tooltip, b.tooltip) { return false }
+    if !themes_same_ink(a.surface, b.surface) { return false }
+    if !themes_same_ink(a.accent, b.accent) { return false }
+    if !themes_same_ink(a.text, b.text) { return false }
+    if !themes_same_ink(a.dim, b.dim) { return false }
+    if !themes_same_ink(a.track, b.track) { return false }
+    if !themes_same_ink(a.hairline, b.hairline) { return false }
+    if !themes_same_ink(a.shadow, b.shadow) { return false }
+    true
+}
+
+priv fn themes_valid_ink(ink: Ink) -> bool {
+    let ok_rgb = match parse_rgb(ink.rgb) {
+        .Some(_) => true
+        .None => false
+    }
+    ok_rgb && ink.opacity.is_finite() && ink.opacity >= 0.0 && ink.opacity <= 1.0
+}
+
+priv fn themes_hex_digit(b: u8) -> f64 {
+    if b >= 48 && b <= 57 {
+        (b - 48).to_u64().to_f64()
+    } else if b >= 65 && b <= 70 {
+        (b - 55).to_u64().to_f64()
+    } else if b >= 97 && b <= 102 {
+        (b - 87).to_u64().to_f64()
+    } else {
+        0.0
+    }
+}
+
+priv fn themes_rgb(hex: str) -> (f64, f64, f64) {
+    let h = match parse_rgb(hex) {
+        .Some(v) => v
+        .None => "000000"
+    }
+    let r = (themes_hex_digit(h.byte(0)) * 16.0 + themes_hex_digit(h.byte(1))) / 255.0
+    let g = (themes_hex_digit(h.byte(2)) * 16.0 + themes_hex_digit(h.byte(3))) / 255.0
+    let b = (themes_hex_digit(h.byte(4)) * 16.0 + themes_hex_digit(h.byte(5))) / 255.0
+    (r, g, b)
+}
+
+priv fn themes_linear(c: f64) -> f64 {
+    if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+priv fn themes_luminance(c: (f64, f64, f64)) -> f64 {
+    0.2126 * themes_linear(c.0) + 0.7152 * themes_linear(c.1) + 0.0722 * themes_linear(c.2)
+}
+
+priv fn themes_ratio(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+    let la = themes_luminance(a)
+    let lb = themes_luminance(b)
+    let hi = std.f64.max(la, lb)
+    let lo = std.f64.min(la, lb)
+    (hi + 0.05) / (lo + 0.05)
+}
+
+priv fn themes_blend(fg: (f64, f64, f64), alpha: f64, bg: (f64, f64, f64)) -> (f64, f64, f64) {
+    let a = clamp01(alpha)
+    (
+        fg.0 * a + bg.0 * (1.0 - a),
+        fg.1 * a + bg.1 * (1.0 - a),
+        fg.2 * a + bg.2 * (1.0 - a),
+    )
+}
+
+priv fn themes_over_ink(ink: Ink, bg: (f64, f64, f64)) -> (f64, f64, f64) {
+    themes_blend(themes_rgb(ink.rgb), ink.opacity, bg)
+}
+
+priv fn themes_worst_text_panel(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let panel = themes_over_ink(t.panel, bg)
+        let fg = themes_over_ink(t.text, panel)
+        let c = themes_ratio(fg, panel)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_text_bar(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let bar = themes_over_ink(t.bar, bg)
+        let fg = themes_over_ink(t.text, bar)
+        let c = themes_ratio(fg, bar)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_text_tooltip(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let tip = themes_over_ink(t.tooltip, bg)
+        let fg = themes_over_ink(t.text, tip)
+        let c = themes_ratio(fg, tip)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_dim_panel(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let panel = themes_over_ink(t.panel, bg)
+        let fg = themes_over_ink(t.dim, panel)
+        let c = themes_ratio(fg, panel)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_accent_panel(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let panel = themes_over_ink(t.panel, bg)
+        let fg = themes_over_ink(t.accent, panel)
+        let c = themes_ratio(fg, panel)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_accent_bar(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let bar = themes_over_ink(t.bar, bg)
+        let fg = themes_over_ink(t.accent, bar)
+        let c = themes_ratio(fg, bar)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_track_panel(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let panel = themes_over_ink(t.panel, bg)
+        let fg = themes_over_ink(t.track, panel)
+        let c = themes_ratio(fg, panel)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+priv fn themes_worst_track_bar(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let bar = themes_over_ink(t.bar, bg)
+        let fg = themes_over_ink(t.track, bar)
+        let c = themes_ratio(fg, bar)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+/// Controller draws the muted volume fill with `dim` at 0.55 opacity.
+priv fn themes_worst_muted_bar(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let bar = themes_over_ink(t.bar, bg)
+        let fg = themes_blend(themes_rgb(t.dim.rgb), t.dim.opacity * 0.55, bar)
+        let c = themes_ratio(fg, bar)
+        if c < worst { worst = c }
+    }
+    worst
+}
+
+/// Controller draws hover button plates with `surface` at 0.95 and playlist
+/// row hover at 0.92 over the panel.
+priv fn themes_worst_surface(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let bar = themes_over_ink(t.bar, bg)
+        let panel = themes_over_ink(t.panel, bg)
+        let plate = themes_blend(themes_rgb(t.surface.rgb), t.surface.opacity * 0.95, bar)
+        let row = themes_blend(themes_rgb(t.surface.rgb), t.surface.opacity * 0.92, panel)
+        let c1 = themes_ratio(plate, bar)
+        let c2 = themes_ratio(row, panel)
+        if c1 < worst { worst = c1 }
+        if c2 < worst { worst = c2 }
+    }
+    worst
+}
+
+/// Readability of labels/icons drawn over a hover plate or hovered row.
+priv fn themes_worst_text_surface(t: Theme) -> f64 {
+    let worst = 99.0
+    for bg in [(0.0f64, 0.0f64, 0.0f64), (1.0, 1.0, 1.0)] {
+        let bar = themes_over_ink(t.bar, bg)
+        let panel = themes_over_ink(t.panel, bg)
+        let plate = themes_blend(themes_rgb(t.surface.rgb), t.surface.opacity * 0.95, bar)
+        let row = themes_blend(themes_rgb(t.surface.rgb), t.surface.opacity * 0.92, panel)
+        let c1 = themes_ratio(themes_over_ink(t.text, plate), plate)
+        let c2 = themes_ratio(themes_over_ink(t.text, row), row)
+        if c1 < worst { worst = c1 }
+        if c2 < worst { worst = c2 }
+    }
+    worst
+}
+
+test "themes: built-in names and lookup resolve all presets" {
+    assert THEME_NAMES.len() == 5
+    assert THEME_NAMES[0] == "blood"
+    assert THEME_NAMES[1] == "clean"
+    assert THEME_NAMES[2] == "minimal"
+    assert THEME_NAMES[3] == "contrast"
+    assert THEME_NAMES[4] == "crimson"
+
+    let names = theme_names()
+    assert names.len() == 5
+    for i in 0..THEME_NAMES.len() {
+        assert names[i] == THEME_NAMES[i]
+        assert theme_index(names[i]) == i
+        // Every preset resolves and has a valid-looking palette.
+        let t = theme_by_name(names[i])
+        assert themes_valid_ink(t.bar) && themes_valid_ink(t.panel)
+        assert themes_valid_ink(t.accent) && themes_valid_ink(t.text)
+    }
+
+    // Default "blood" equals an untouched Theme{} and blood().
+    assert themes_same_theme(theme_by_name("blood"), Theme {})
+    assert themes_same_theme(theme_by_name("blood"), blood())
+    assert themes_same_theme(theme_by_name("  BLOOD  "), Theme {})
+
+    // Case-insensitive, trimmed lookup for the other presets.
+    assert themes_same_theme(theme_by_name(" Clean "), clean())
+    assert themes_same_theme(theme_by_name("MINIMAL"), minimal())
+    assert themes_same_theme(theme_by_name("Contrast"), contrast())
+    assert themes_same_theme(theme_by_name("crimson"), crimson())
+    assert parse_rgb(clean().accent.rgb) == .Some("1D4ED8")
+    assert parse_rgb(contrast().accent.rgb) == .Some("FFD400")
+    assert parse_rgb(crimson().accent.rgb) == .Some("F25C3D")
+
+    // Unknown/empty names fall back to the default theme and index.
+    assert themes_same_theme(theme_by_name("unknown"), Theme {})
+    assert themes_same_theme(theme_by_name(""), Theme {})
+    assert themes_same_theme(theme_by_name("   "), Theme {})
+    assert theme_index("unknown") == 0
+    assert theme_index("") == 0
+}
+
+test "themes: cycle wraps in both directions" {
+    for i in 0..THEME_NAMES.len() {
+        let name = THEME_NAMES[i]
+        let next_i = if i + 1 >= THEME_NAMES.len() { 0 } else { i + 1 }
+        let prev_i = if i == 0 { THEME_NAMES.len() - 1 } else { i - 1 }
+        assert next_theme(name, 1) == THEME_NAMES[next_i]
+        assert next_theme(name, -1) == THEME_NAMES[prev_i]
+        assert next_theme(name, 0) == name
+        assert next_theme(name, 5) == name
+        assert next_theme(name, -5) == name
+    }
+    assert next_theme("crimson", 1) == "blood"
+    assert next_theme("blood", -1) == "crimson"
+    assert next_theme("blood", 6) == "clean"
+    assert next_theme("blood", -6) == "crimson"
+    assert next_theme("crimson", -7) == "minimal"
+    assert next_theme("blood", 123456) == "clean"
+    assert next_theme("crimson", -123456) == "contrast"
+    // Trimmed/case-insensitive current name and unknown fallback.
+    assert next_theme("  CRIMSON ", 1) == "blood"
+    assert next_theme("missing", 1) == "clean"
+    assert next_theme("missing", -1) == "crimson"
+}
+
+test "themes: every preset keeps default geometry and valid tokens" {
+    let base = Theme {}
+    for name in THEME_NAMES {
+        let t = theme_by_name(name)
+        assert themes_near(t.scale, 1.0)
+        assert themes_same_metrics(t, base)
+        assert t.panel_rows_max >= 4
+        assert themes_valid_ink(t.bar)
+        assert themes_valid_ink(t.panel)
+        assert themes_valid_ink(t.tooltip)
+        assert themes_valid_ink(t.surface)
+        assert themes_valid_ink(t.accent)
+        assert themes_valid_ink(t.text)
+        assert themes_valid_ink(t.dim)
+        assert themes_valid_ink(t.track)
+        assert themes_valid_ink(t.hairline)
+        assert themes_valid_ink(t.shadow)
+        let sizes: [f64; 11] = [
+            t.bar_height, t.button, t.seek_height, t.volume_width,
+            t.text_size, t.small_size, t.title_size, t.panel_width,
+            t.panel_row, t.badge_height, t.fade_seconds,
+        ]
+        for v in sizes {
+            assert v.is_finite() && v > 0.0
+        }
+        assert t.hide_delay.is_finite() && t.hide_delay >= 0.0
+    }
+}
+
+test "themes: contrast helper and presets meet WCAG-ish thresholds" {
+    // Sanity check the relative-luminance helper: black vs white is 21:1.
+    let black = (0.0f64, 0.0f64, 0.0f64)
+    let white = (1.0f64, 1.0f64, 1.0f64)
+    assert themes_near(themes_ratio(black, white), 21.0)
+    assert themes_near(themes_ratio(white, white), 1.0)
+
+    for name in THEME_NAMES {
+        let t = theme_by_name(name)
+        // Text: WCAG AA normal text (>= 4.5:1) on every surface.
+        assert themes_worst_text_bar(t) >= 4.5
+        assert themes_worst_text_panel(t) >= 4.5
+        assert themes_worst_text_tooltip(t) >= 4.5
+        assert themes_worst_dim_panel(t) >= 4.5
+        // Non-text UI graphics and tracks: >= 3:1.
+        assert themes_worst_accent_panel(t) >= 3.0
+        assert themes_worst_accent_bar(t) >= 3.0
+        assert themes_worst_track_panel(t) >= 3.0
+        assert themes_worst_track_bar(t) >= 3.0
+        // Muted slider fill and hover plates stay visible over the bar.
+        assert themes_worst_muted_bar(t) >= 3.0
+        assert themes_worst_surface(t) >= 2.5
+        // Labels/icons remain readable on hover plates and hovered rows.
+        assert themes_worst_text_surface(t) >= 4.5
+    }
+}
