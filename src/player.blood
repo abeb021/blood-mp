@@ -188,11 +188,16 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
     } else if token == TOK_MOUSE_POS {
         match input.parse_mouse_pos(value) {
             .Some(m) => {
-                if m.hovered && m.x >= 0.0 && m.y >= 0.0 {
-                    s.pointer(m.x, m.y)
+                let valid = m.x >= 0.0 && m.y >= 0.0
+                if valid { s.pointer(m.x, m.y) }
+                if m.hovered && valid {
                     s.set_hovered(true)
-                } else {
+                } else if s.pressed == controller.Target.None {
                     s.leave()
+                } else {
+                    // A drag keeps ownership of the pointer even if mpv reports the
+                    // pointer outside the window; do not cancel the held control.
+                    s.set_hovered(false)
                 }
                 true
             }
@@ -569,6 +574,21 @@ priv fn apply_and_check(mut s: Session, p: mpv.Player, action: controller.Action
     s.execute(p, action)
 }
 
+/// Read `mouse-pos` directly before a mouse action. Observed property events can
+/// arrive after the key binding message, leaving `state.x/y` at the previous spot.
+priv fn refresh_pointer(p: mpv.Player, mut s: Session) needs { mpv.Lib, std.Unsafe } {
+    let .Some(raw) = mpv.Player.get_property(p, "mouse-pos") else { return }
+    let .Some(m) = input.parse_mouse_pos(raw) else { return }
+    if m.x >= 0.0 && m.y >= 0.0 { s.state.pointer(m.x, m.y) }
+    if m.hovered {
+        s.state.set_hovered(true)
+    } else if s.state.pressed == controller.Target.None {
+        s.state.leave()
+    } else {
+        s.state.set_hovered(false)
+    }
+}
+
 /// Translate one input-section `key-binding` message into controller actions.
 /// Returns true when the session should quit.
 pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns: u64) -> bool needs { mpv.Lib, std.Unsafe } {
@@ -578,9 +598,16 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
     if ev.phase is .Unknown {
         return false
     }
+    if ev.mouse {
+        refresh_pointer(p, mut s)
+    }
     s.touch(now_ns)
     if ev.name == input.PRESS_BINDING {
         if ev.released() {
+            if ev.canceled {
+                controller.cancel_press(mut s.state)
+                return false
+            }
             let action = controller.release(mut s.state, s.state.x, s.state.y)
             return apply_and_check(mut s, p, action)
         }

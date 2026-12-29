@@ -244,6 +244,12 @@ pub fn State.apply(mut s: State, action: Action) {
         .TogglePause => s.paused = !s.paused
         .ToggleMute => s.muted = !s.muted
         .ToggleFullscreen => s.fullscreen = !s.fullscreen
+        .SeekTo(t) => {
+            if t.is_finite() {
+                let upper = if s.duration.is_finite() && s.duration > 0.0 { s.duration } else { t }
+                s.time_pos = std.f64.clamp(t, 0.0, upper)
+            }
+        }
         .OpenMenu(_) => s.open_menu()
         .CloseMenu => s.close_menu()
         .PlaylistPlay(i) => {
@@ -415,7 +421,12 @@ pub fn State.layout(s: State) -> Layout {
     }
     spots.push(Spot { target: Target.Fullscreen, rect: fullscreen })
     spots.push(Spot { target: Target.Menu, rect: menu })
-    spots.push(Spot { target: Target.Seek, rect: seek })
+    // The seek knob sticks out past both ends of the track; let it be grabbed there too.
+    let seek_reach = th.seek_knob * u
+    spots.push(Spot {
+        target: Target.Seek,
+        rect: Rect { x: seek.x - seek_reach, y: seek.y, w: seek.w + 2.0 * seek_reach, h: seek.h },
+    })
     spots.push(Spot { target: Target.Bar, rect: bar })
 
     Layout {
@@ -871,8 +882,11 @@ pub fn State.draw(s: State) -> str {
     let track_h = th.seek_track * u
     emit_shape(mut out, fade, th.track, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, seek.w, track_h, track_h / 2.0))
     let seek_active = (over == Target.Seek || s.pressed == Target.Seek) && has_duration && seek.w > 0.0
+    let seek_dragging = s.pressed == Target.Seek && has_duration && seek.w > 0.0
     let hover_frac = if seek_active { look.clamp01((s.x - seek.x) / seek.w) } else { frac }
-    if seek_active {
+    // While dragging, the knob and fill follow the pointer; playback seeks on release.
+    let knob_frac = if seek_dragging { hover_frac } else { frac }
+    if seek_active && !seek_dragging {
         let lo = std.f64.min(frac, hover_frac)
         let hi = std.f64.max(frac, hover_frac)
         let dw = (hi - lo) * seek.w
@@ -880,13 +894,13 @@ pub fn State.draw(s: State) -> str {
             emit_shape(mut out, fade, th.accent, 0.35, "", ass.rounded_rect_path(seek.x + lo * seek.w, cy - track_h / 2.0, dw, track_h, track_h / 2.0))
         }
     }
-    if has_duration && frac > 0.0 {
-        let pw = std.f64.max(seek.w * frac, track_h)
+    if has_duration && knob_frac > 0.0 {
+        let pw = std.f64.max(seek.w * knob_frac, track_h)
         emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, pw, track_h, track_h / 2.0))
     }
     if has_duration && seek.w > 0.0 {
         let kr = th.seek_knob * u * (if seek_active { 1.15 } else { 1.0 })
-        emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(seek.x + frac * seek.w, cy, kr))
+        emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(seek.x + knob_frac * seek.w, cy, kr))
     }
 
     // Volume slider.
@@ -900,8 +914,10 @@ pub fn State.draw(s: State) -> str {
         let vh = th.volume_track * u
         emit_shape(mut out, fade, th.track, 1.0, "", ass.rounded_rect_path(vx0, vcy - vh / 2.0, vw, vh, vh / 2.0))
         let v_active = over == Target.Volume || s.pressed == Target.Volume
-        if vf > 0.0 {
-            let fw = std.f64.max(vw * vf, vh)
+        let v_dragging = s.pressed == Target.Volume && vw > 0.0
+        let v_shown = if v_dragging { look.clamp01((s.x - vx0) / vw) } else { vf }
+        if v_shown > 0.0 {
+            let fw = std.f64.max(vw * v_shown, vh)
             if s.muted {
                 emit_shape(mut out, fade, th.dim, 0.55, "", ass.rounded_rect_path(vx0, vcy - vh / 2.0, fw, vh, vh / 2.0))
             } else {
@@ -909,7 +925,7 @@ pub fn State.draw(s: State) -> str {
             }
         }
         let krad = knob_r * (if v_active { 1.25 } else { 1.0 })
-        emit_shape(mut out, fade, th.text, if s.muted { 0.55 } else { 1.0 }, "", ass.circle_path(vx0 + vw * vf, vcy, krad))
+        emit_shape(mut out, fade, th.text, if s.muted { 0.55 } else { 1.0 }, "", ass.circle_path(vx0 + vw * v_shown, vcy, krad))
     }
 
     // Button hover / pressed plates.

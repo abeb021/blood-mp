@@ -275,3 +275,27 @@ test "player: idle player accepts sections and quits from the keyboard binding" 
         assert outcome == .Ok
     }
 }
+
+test "mouse-pos outside hover keeps an active seek drag alive" {
+    let s = controller.State { w: 1280.0, h: 720.0, duration: 600.0, time_pos: 60.0 }
+    let l = s.layout()
+    let cy = l.seek.y + l.seek.h / 2.0
+    let x = l.seek.x + l.seek.w * 0.25
+    assert controller.press(mut s, x, cy) is .None
+    assert s.pressed == controller.Target.Seek
+
+    // mpv may report hover=false while the button is still held; keep the drag.
+    assert apply_text(mut s, TOK_MOUSE_POS, "{\"x\":700,\"y\":640,\"hover\":false}")
+    assert s.pressed == controller.Target.Seek
+    assert s.x == 700.0 && s.y == 640.0
+
+    let action = controller.release(mut s, s.x, s.y)
+    if action is .SeekTo(t) {
+        let expected = l.seek.fraction(700.0) * 600.0
+        assert t > expected - 0.01 && t < expected + 0.01
+    } else {
+        assert false
+    }
+    s.apply(action)
+    assert s.time_pos > 0.0
+}
