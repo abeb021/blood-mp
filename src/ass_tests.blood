@@ -1,0 +1,126 @@
+namespace ass
+
+priv fn nan() -> f64 { std.f64.from_bits(0x7ff8000000000000u64) }
+
+priv fn inf() -> f64 { std.f64.from_bits(std.f64.INF) }
+
+test "colors convert RGB to ASS BGR with a safe fallback" {
+    assert color("E5383B") == "&H3B38E5&"
+    assert color("#ff8000") == "&H0080FF&"
+    assert color(" 0a1b2c ") == "&H2C1B0A&"
+    assert color("80FF0000") == "&H0000FF&"
+    assert color("xyz") == "&H000000&"
+    assert color("12345") == "&H000000&"
+    assert color("") == "&H000000&"
+}
+
+test "alpha is transparency: 0 is clear, 1 is solid" {
+    assert alpha(1.0) == "&H00&"
+    assert alpha(0.0) == "&HFF&"
+    assert alpha(0.5) == "&H80&"
+    assert alpha(-3.0) == "&HFF&"
+    assert alpha(4.0) == "&H00&"
+    assert alpha(nan()) == "&HFF&"
+}
+
+test "escape neutralizes ASS control syntax" {
+    assert escape("a{\\b1}b") == "a\\{\\\u{2060}b1}b"
+    assert escape("one\ntwo\tthree") == "one two three"
+    assert escape("Zażółć 日本") == "Zażółć 日本"
+    assert escape("plain title") == "plain title"
+    assert escape("}") == "}"
+}
+
+test "numbers are finite, fixed and avoid negative zero" {
+    assert num(0.0) == "0.0"
+    assert num(-0.0) == "0.0"
+    assert num(-0.04) == "0.0"
+    assert num(12.5) == "12.5"
+    assert num(-3.25) == "-3.2" || num(-3.25) == "-3.3"
+    assert num(inf()) == "0.0"
+    assert num(nan()) == "0.0"
+}
+
+test "override tags format and clamp inputs" {
+    assert reset() == "\\rDefault"
+    assert align(5) == "\\an5"
+    assert align(0) == "\\an7"
+    assert align(99) == "\\an7"
+    assert pos(10.0, 20.5) == "\\pos(10.0,20.5)"
+    assert font("Noto Sans") == "\\fnNoto Sans"
+    assert font("Bad\nFont") == "\\fnBad Font"
+    assert font("Evil{name}\\") == "\\fnEvil name"
+    assert font("   ") == ""
+    assert font_size(18.0) == "\\fs18.0"
+    assert font_size(0.0) == "\\fs1.0"
+    assert font_size(99999.0) == "\\fs2000.0"
+    assert font_size(nan()) == "\\fs1.0"
+    assert bold(true) == "\\b1" && bold(false) == "\\b0"
+    assert italic(true) == "\\i1" && italic(false) == "\\i0"
+    assert border(2.0) == "\\bord2.0"
+    assert border(-1.0) == "\\bord0.0"
+    assert shadow(3.0) == "\\shad3.0"
+    assert shadow(-1.0) == "\\shad0.0"
+    assert blur(4.0) == "\\blur4.0"
+    assert blur(-1.0) == "\\blur0.0"
+    assert fade(200, 100) == "\\fad(200,100)"
+    assert primary("E5383B") == "\\1c&H3B38E5&"
+    assert outline("000000") == "\\3c&H000000&"
+    assert shadow_color("FFFFFF") == "\\4c&HFFFFFF&"
+    assert primary_alpha(1.0) == "\\1a&H00&"
+    assert primary_alpha(0.0) == "\\1a&HFF&"
+    assert alpha_tag(0.5) == "\\alpha&H80&"
+}
+
+test "events keep escaping and raw bodies separate" {
+    assert block("\\an5") == "{\\an5}"
+    assert block("") == ""
+    assert text("\\an5", "a{b}") == "{\\an5}a\\{b}"
+    assert text("\\an5", "") == ""
+    let path = rect_path(0.0, 0.0, 10.0, 4.0)
+    assert drawing("\\bord0", path) == "{\\bord0\\p1}$path{\\p0}"
+    assert drawing("", "") == ""
+    assert event("\\an7", "hello") == "{\\an7}hello"
+    assert event("", "") == ""
+    assert timestamp(0) == "0:00:00.00"
+    assert timestamp(150) == "0:00:01.50"
+    assert timestamp(360061) == "1:00:00.61"
+    assert dialogue(0, 0, 100, "Default", "hi") ==
+        "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,hi"
+}
+
+test "rectangle, rounded rectangle and circle paths are valid drawings" {
+    assert rect_path(0.0, 0.0, 10.0, 5.0) == "m 0.0 0.0 l 10.0 0.0 l 10.0 5.0 l 0.0 5.0 l 0.0 0.0"
+    assert rect_path(0.0, 0.0, 0.0, 5.0) == ""
+    // Radius 0 (or NaN) is a plain rectangle.
+    assert rounded_rect_path(2.0, 3.0, 8.0, 4.0, 0.0) == rect_path(2.0, 3.0, 8.0, 4.0)
+    assert rounded_rect_path(2.0, 3.0, 8.0, 4.0, nan()) == rect_path(2.0, 3.0, 8.0, 4.0)
+    let rr = rounded_rect_path(0.0, 0.0, 100.0, 40.0, 10.0)
+    assert rr.starts_with("m 10.0 0.0 l 90.0 0.0 b ")
+    assert rr.contains(" b ") && rr.contains(" l ")
+    // Four Bezier corners.
+    assert std.text.split(rr, " b ").len() == 5
+    // Oversized radius clamps to a pill, never producing negative coordinates.
+    let pill = rounded_rect_path(0.0, 0.0, 40.0, 10.0, 99.0)
+    assert pill.starts_with("m 5.0 0.0")
+    assert !pill.contains("-")
+
+    let c = circle_path(50.0, 50.0, 10.0)
+    assert c.starts_with("m 60.0 50.0 b ")
+    assert circle_path(0.0, 0.0, 0.0) == ""
+    assert circle_path(0.0, 0.0, -2.0) == ""
+}
+
+test "polygon, triangle and line paths fill or reject cleanly" {
+    let tri = triangle_path(0.0, 0.0, 10.0, 0.0, 5.0, 8.0)
+    assert tri == "m 0.0 0.0 l 10.0 0.0 l 5.0 8.0 l 0.0 0.0"
+    assert polygon_path([(0.0, 0.0), (1.0, 1.0)]) == ""
+    let line = line_path(0.0, 0.0, 10.0, 0.0, 2.0)
+    assert line == "m 0.0 1.0 l 10.0 1.0 l 10.0 -1.0 l 0.0 -1.0 l 0.0 1.0"
+    assert line_path(5.0, 5.0, 5.0, 5.0, 2.0) == ""
+    assert line_path(0.0, 0.0, 10.0, 0.0, 0.0) == ""
+
+    let joined = paths(["", rect_path(0.0, 0.0, 2.0, 2.0), "", rect_path(5.0, 5.0, 2.0, 2.0)])
+    assert joined == "${rect_path(0.0, 0.0, 2.0, 2.0)} ${rect_path(5.0, 5.0, 2.0, 2.0)}"
+    assert paths([]) == ""
+}
