@@ -1,0 +1,1089 @@
+/// Playlist, library, path and resume helpers for blood-mp.
+///
+/// Most functions here are pure and capability-free so they can be tested and
+/// reused freely. Only the explicitly annotated file helpers need
+/// `std.sys.Fs` (and read/write complete files through it, never creating
+/// parent directories).
+namespace library
+
+/// Maximum number of entries accepted from or written to an M3U playlist.
+pub const MAX_M3U_ENTRIES: u64 = 5000
+/// Maximum bytes kept for one `#EXTINF` title.
+pub const MAX_M3U_TITLE_BYTES: u64 = 1024
+/// Maximum number of resume entries kept in one store.
+pub const MAX_RESUME_ENTRIES: u64 = 200
+/// Maximum bytes accepted for a resume key (canonical path or URL).
+pub const MAX_RESUME_KEY_BYTES: u64 = 4096
+/// Default cap for recent-file lists.
+pub const MAX_RECENT_FILES: u64 = 100
+
+const MAX_PLAYLIST_FILE_BYTES: u64 = 4 * 1024 * 1024
+const MAX_RESUME_FILE_BYTES: u64 = 2 * 1024 * 1024
+
+/// One M3U playlist entry. `duration` is seconds; negative or non-finite means
+/// unknown (`#EXTINF:-1`).
+@derive(Show)
+pub struct PlaylistEntry {
+    pub path: str = ""
+    pub title: str = ""
+    pub duration: f64 = -1.0
+}
+
+/// One resume/history record. `key` is a canonical media path or URL,
+/// `position` and `duration` are in seconds and `updated` is a Unix timestamp
+/// (or any monotonically increasing value chosen by the caller).
+@derive(Show)
+pub struct ResumeEntry {
+    pub key: str = ""
+    pub position: f64 = 0.0
+    pub duration: f64 = 0.0
+    pub updated: u64 = 0
+}
+
+// ---------------------------------------------------------------------------
+// Paths and URLs
+// ---------------------------------------------------------------------------
+
+priv fn lib_ascii_alpha(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+priv fn lib_ascii_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn lib_ascii_alnum(b: u8) -> bool {
+    lib_ascii_alpha(b) || lib_ascii_digit(b)
+}
+
+priv fn lib_ascii_lower_byte(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+
+priv fn lib_starts_with_ci(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if lib_ascii_lower_byte(s.byte(i)) != lib_ascii_lower_byte(prefix.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn lib_url_scheme_known(scheme: str) -> bool {
+    scheme == "http"
+        || scheme == "https"
+        || scheme == "rtsp"
+        || scheme == "rtmp"
+        || scheme == "rtmps"
+        || scheme == "ftp"
+        || scheme == "sftp"
+        || scheme == "smb"
+        || scheme == "file"
+        || scheme == "mms"
+        || scheme == "mmsh"
+}
+
+/// True when `s` is a network/stream URL we recognize (`http://`, `https://`,
+/// `rtsp://`, `rtmp(s)://`, `ftp://`, `sftp://`, `smb://`, `file://`,
+/// `mms(h)://`, or `magnet:?`). Schemes are matched case-insensitively. Local
+/// paths, including Windows drive letters like `C:\video.mkv`, are not URLs.
+pub fn is_url(s: str) -> bool {
+    let n = s.len()
+    if n == 0 || !lib_ascii_alpha(s.byte(0)) {
+        return false
+    }
+    let i = 1
+    while i < n {
+        let b = s.byte(i)
+        if b == ':' { break }
+        if !(lib_ascii_alpha(b) || lib_ascii_digit(b) || b == '+' || b == '-' || b == '.') {
+            return false
+        }
+        i += 1
+    }
+    if i >= n || s.byte(i) != ':' {
+        return false
+    }
+    let scheme = std.text.ascii_lower_str(s[..i].clone())
+    if scheme == "magnet" {
+        return i + 2 < n && s.byte(i + 1) == '?' && s.byte(i + 2) != ' '
+    }
+    if !lib_url_scheme_known(scheme) {
+        return false
+    }
+    if n < i + 4 || s.byte(i + 1) != '/' || s.byte(i + 2) != '/' {
+        return false
+    }
+    // Require something after the slashes other than more slashes/space.
+    let j = i + 3
+    while j < n {
+        let b = s.byte(j)
+        if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+            return false
+        }
+        if b != '/' {
+            return true
+        }
+        j += 1
+    }
+    false
+}
+
+priv fn lib_hex_value(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' {
+        .Some(b - 48)
+    } else if b >= 'a' && b <= 'f' {
+        .Some(b - 87)
+    } else if b >= 'A' && b <= 'F' {
+        .Some(b - 55)
+    } else {
+        .None
+    }
+}
+
+priv fn lib_percent_decode(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i = 0
+    while i < n {
+        let b = s.byte(i)
+        if b == '%' && i + 2 < n {
+            let hi = lib_hex_value(s.byte(i + 1))
+            let lo = lib_hex_value(s.byte(i + 2))
+            if hi is .Some(h) && lo is .Some(l) {
+                let value: u16 = h.to_u16() * 16 + l.to_u16()
+                out.push_byte(value.to_u8())
+                i += 3
+                continue
+            }
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Converts a `file://` URL to a local path with percent-decoding.
+///
+/// Handles `file:///abs/path`, `file://localhost/abs/path`, case-insensitive
+/// schemes, `%XX` escapes (invalid escapes stay literal) and non-local hosts
+/// as `//host/path`. Returns `None` when `s` is not a `file://` URL. Local
+/// URLs (`file:///` or `file://localhost/`) yield ordinary POSIX paths.
+pub fn file_url_to_path(s: str) -> Option<str> {
+    if !lib_starts_with_ci(s, "file://") {
+        return .None
+    }
+    let rest = s[7..].clone()
+    if rest == "" {
+        return .None
+    }
+    let slash = rest.find("/") ?? std.u64.MAX
+    if slash == std.u64.MAX {
+        if std.text.ascii_lower_str(rest) == "localhost" {
+            return .Some("/")
+        }
+        return .Some(lib_percent_decode("//$rest"))
+    }
+    if slash == 0 {
+        return .Some(lib_percent_decode(rest))
+    }
+    let authority = rest[..slash].clone()
+    let path = rest[slash..].clone()
+    if std.text.ascii_lower_str(authority) == "localhost" {
+        .Some(lib_percent_decode(path))
+    } else {
+        .Some(lib_percent_decode("//${authority}${path}"))
+    }
+}
+
+/// Joins a directory and a child name with `/`. An empty directory returns the
+/// child, an empty child returns the directory, and an absolute child (leading
+/// `/`) is returned unchanged. Existing slashes on the directory are not
+/// duplicated.
+pub fn path_join(dir: str, name: str) -> str {
+    if dir == "" { return name.clone() }
+    if name == "" { return dir.clone() }
+    if name.starts_with("/") { return name.clone() }
+    if dir.ends_with("/") {
+        "$dir$name"
+    } else {
+        "$dir/$name"
+    }
+}
+
+/// Expands a leading `~` or `~/` using `home`. `~user` is left untouched, and
+/// when `home` is empty the input is returned unchanged.
+pub fn expand_path(s: str, home: str) -> str {
+    if home == "" { return s.clone() }
+    if s == "~" { return home.clone() }
+    if s.starts_with("~/") {
+        return path_join(home, s[2..].clone())
+    }
+    s.clone()
+}
+
+/// POSIX-style directory part of `path`, without a trailing slash (except
+/// root). A bare file name has an empty dirname; `/` stays `/`.
+pub fn dirname(path: str) -> str {
+    if path == "" { return "" }
+    let n = path.len()
+    let end = n
+    while end > 1 && path.byte(end - 1) == '/' {
+        end -= 1
+    }
+    if end == 1 && path.byte(0) == '/' { return "/" }
+    let i = end
+    while i > 0 {
+        i -= 1
+        if path.byte(i) == '/' {
+            let d = i
+            while d > 0 && path.byte(d - 1) == '/' {
+                d -= 1
+            }
+            if d == 0 { return "/" }
+            return path[..d].clone()
+        }
+    }
+    ""
+}
+
+/// Final component of `path`, ignoring trailing slashes. Root is `/` and the
+/// empty path is empty.
+pub fn basename(path: str) -> str {
+    if path == "" { return "" }
+    let n = path.len()
+    let end = n
+    while end > 1 && path.byte(end - 1) == '/' {
+        end -= 1
+    }
+    if end == 1 && path.byte(0) == '/' { return "/" }
+    let start = end
+    while start > 0 && path.byte(start - 1) != '/' {
+        start -= 1
+    }
+    path[start..end].clone()
+}
+
+/// Base name without its final extension. Dotfiles such as `.bashrc` keep
+/// their name; `archive.tar.gz` becomes `archive.tar`.
+pub fn stem(path: str) -> str {
+    let base = basename(path)
+    if base == "" || base == "/" { return base }
+    let end = base.len()
+    let i = end
+    while i > 1 {
+        i -= 1
+        if base.byte(i) == '.' {
+            return base[..i].clone()
+        }
+    }
+    base
+}
+
+/// Lowercase extension without the leading dot (empty when there is none).
+/// A leading dot on a dotfile does not start an extension.
+pub fn extension_lower(path: str) -> str {
+    let base = basename(path)
+    let end = base.len()
+    if end <= 1 { return "" }
+    let i = end
+    while i > 1 {
+        i -= 1
+        if base.byte(i) == '.' {
+            if i + 1 >= end { return "" }
+            return std.text.ascii_lower_str(base[i + 1..end].clone())
+        }
+    }
+    ""
+}
+
+// broad set covering the desktop MIME associations plus common extras
+const MEDIA_EXTENSIONS: [str; 49] = [
+    "mp4", "mkv", "webm", "ogg", "ogv", "mov", "avi", "flv", "mpeg", "mpg",
+    "mpe", "m2v", "ts", "m2ts", "mts", "m4v", "wmv", "asf", "3gp", "3g2",
+    "vob", "divx", "f4v", "rm", "rmvb", "mxf",
+    "mp3", "flac", "opus", "wav", "m4a", "aac", "oga", "mka", "wma", "aiff",
+    "aif", "ape", "mpc", "wv", "ac3", "dts", "m4b", "weba", "alac", "amr",
+    "caf", "mid", "midi",
+]
+
+/// True for recognized audio/video file extensions (case-insensitive). The
+/// list includes every extension backed by `packaging/blood-mp.desktop` plus
+/// common extras; subtitle and playlist files are not media.
+pub fn is_media_path(path: str) -> bool {
+    let ext = extension_lower(path)
+    if ext == "" { return false }
+    for known in MEDIA_EXTENSIONS {
+        if ext == known { return true }
+    }
+    false
+}
+
+/// True for M3U/M3U8/PLS playlist paths (case-insensitive extension).
+pub fn is_playlist_path(path: str) -> bool {
+    let ext = extension_lower(path)
+    ext == "m3u" || ext == "m3u8" || ext == "pls"
+}
+
+// ---------------------------------------------------------------------------
+// Natural ordering and directory helpers
+// ---------------------------------------------------------------------------
+
+priv fn lib_sign_at(s: str, pos: u64) -> bool {
+    if pos + 1 >= s.len() || s.byte(pos) != '-' || !lib_ascii_digit(s.byte(pos + 1)) {
+        return false
+    }
+    if pos == 0 { return true }
+    let prev = s.byte(pos - 1)
+    prev == ' ' || prev == '\t' || prev == '(' || prev == '[' || prev == '{'
+        || prev == '=' || prev == ',' || prev == ';' || prev == ':'
+}
+
+/// Compares a signed or unsigned natural numeric token at `start` (digits
+/// begin at `start`; a leading `-` is at `start - 1` when `negative`). Returns
+/// the comparison (-1/0/1), the first byte after the digits and the digit run
+/// length. Leading zeros are compared only when magnitudes are equal.
+priv fn lib_compare_number(a: str, start_a: u64, negative_a: bool, b: str, start_b: u64, negative_b: bool) -> (i64, u64, u64) {
+    let n = a.len()
+    let m = b.len()
+    let ie = start_a
+    while ie < n && lib_ascii_digit(a.byte(ie)) { ie += 1 }
+    let je = start_b
+    while je < m && lib_ascii_digit(b.byte(je)) { je += 1 }
+    let ia = start_a
+    while ia < ie && a.byte(ia) == '0' { ia += 1 }
+    let jb = start_b
+    while jb < je && b.byte(jb) == '0' { jb += 1 }
+    let sa = ie - ia
+    let sb = je - jb
+    // All-zero values are never negative.
+    let neg_a = negative_a && sa > 0
+    let neg_b = negative_b && sb > 0
+    if neg_a != neg_b {
+        return (if neg_a { -1 } else { 1 }, ie, je)
+    }
+    let magnitude_cmp: i64 = 0
+    if sa != sb {
+        magnitude_cmp = if sa < sb { -1 } else { 1 }
+    } else {
+        let k = 0
+        while k < sa {
+            let xa = a.byte(ia + k)
+            let xb = b.byte(jb + k)
+            if xa != xb {
+                magnitude_cmp = if xa < xb { -1 } else { 1 }
+                break
+            }
+            k += 1
+        }
+    }
+    if magnitude_cmp != 0 {
+        let result = if neg_a { -magnitude_cmp } else { magnitude_cmp }
+        return (result, ie, je)
+    }
+    // Equal numeric value: fewer leading zeros first.
+    let len_a = ie - start_a
+    let len_b = je - start_b
+    if len_a != len_b {
+        return (if len_a < len_b { -1 } else { 1 }, ie, je)
+    }
+    (0, ie, je)
+}
+
+/// Compares two strings with case-insensitive natural ordering. Runs of ASCII
+/// digits compare numerically (`ep2` < `ep10`); equal numeric runs prefer
+/// fewer leading zeros (`1` < `01`). A minus sign before a number at the start
+/// or after whitespace/an opening separator is treated as a sign, so `-10` <
+/// `-2` < `2`; a hyphen attached to a word (`ep-2`) stays an ordinary
+/// character. Letters compare case-insensitively first and case-sensitively as
+/// a tie-break (uppercase before lowercase, matching ASCII byte order).
+/// Returns a negative value, zero or a positive value.
+pub fn natural_compare(a: str, b: str) -> i64 {
+    let n = a.len()
+    let m = b.len()
+    let i = 0
+    let j = 0
+    let case_diff: i64 = 0
+    while i < n && j < m {
+        let ca = a.byte(i)
+        let cb = b.byte(j)
+        let sign_a = lib_sign_at(a, i)
+        let sign_b = lib_sign_at(b, j)
+        let digit_a = lib_ascii_digit(ca)
+        let digit_b = lib_ascii_digit(cb)
+        let numeric_a = digit_a || sign_a
+        let numeric_b = digit_b || sign_b
+        if numeric_a && numeric_b && (sign_a || sign_b) {
+            let start_a = if sign_a { i + 1 } else { i }
+            let start_b = if sign_b { j + 1 } else { j }
+            let (cmp, end_a, end_b) = lib_compare_number(a, start_a, sign_a, b, start_b, sign_b)
+            if cmp != 0 { return cmp }
+            i = end_a
+            j = end_b
+            continue
+        }
+        if digit_a && digit_b {
+            let (cmp, end_a, end_b) = lib_compare_number(a, i, false, b, j, false)
+            if cmp != 0 { return cmp }
+            i = end_a
+            j = end_b
+            continue
+        }
+        let low_a = lib_ascii_lower_byte(ca)
+        let low_b = lib_ascii_lower_byte(cb)
+        if low_a != low_b { return if low_a < low_b { -1 } else { 1 } }
+        if case_diff == 0 && ca != cb {
+            case_diff = if ca < cb { -1 } else { 1 }
+        }
+        i += 1
+        j += 1
+    }
+    if i < n { return 1 }
+    if j < m { return -1 }
+    case_diff
+}
+
+priv fn lib_natural_order(a: str, b: str) -> std.Ordering {
+    let c = natural_compare(a, b)
+    if c < 0 {
+        std.Ordering.Less
+    } else if c > 0 {
+        std.Ordering.Greater
+    } else {
+        std.Ordering.Equal
+    }
+}
+
+priv fn lib_is_hidden_name(name: str) -> bool {
+    name.starts_with(".") && name != "." && name != ".."
+}
+
+/// Sorts `names` naturally, dropping hidden dotfiles (`.` and `..` are kept
+/// only when `media_only` is false). With `media_only` true only media file
+/// names survive, which also excludes subtitle files by extension.
+pub fn sort_names(names: [str], media_only: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in names {
+        if name == "" || lib_is_hidden_name(name) { continue }
+        if media_only && !is_media_path(name) { continue }
+        out.push(name.clone())
+    }
+    out.sort_by { a, b => lib_natural_order(a, b) }
+    out
+}
+
+/// Natural-sorted media file names from `names` (hidden files, subtitles and
+/// other non-media names are skipped).
+pub fn sort_media_names(names: [str]) -> Vec<str> {
+    sort_names(names, true)
+}
+
+/// Natural-sorts paths, keeping only non-hidden media files.
+pub fn sort_paths(paths: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in paths {
+        if p == "" { continue }
+        if lib_is_hidden_name(basename(p)) { continue }
+        if !is_media_path(p) { continue }
+        out.push(p.clone())
+    }
+    out.sort_by { a, b => lib_natural_order(a, b) }
+    out
+}
+
+/// Natural-sorts paths while keeping non-media files (hidden files still
+/// skipped).
+pub fn sort_paths_all(paths: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in paths {
+        if p == "" { continue }
+        if lib_is_hidden_name(basename(p)) { continue }
+        out.push(p.clone())
+    }
+    out.sort_by { a, b => lib_natural_order(a, b) }
+    out
+}
+
+priv fn lib_parse_small_uint(s: str, start: u64, max_digits: u64) -> Option<(u64, u64)> {
+    let n = s.len()
+    if start >= n || !lib_ascii_digit(s.byte(start)) { return .None }
+    let end = start
+    while end < n && lib_ascii_digit(s.byte(end)) { end += 1 }
+    let len = end - start
+    if len == 0 || len > max_digits { return .None }
+    let value: u64 = 0
+    for i in start..end {
+        let d: u64 = (s.byte(i) - 48).to_u64()
+        value = value * 10 + d
+    }
+    .Some((value, end))
+}
+
+priv fn lib_token_at(s: str, at: u64, token: str) -> bool {
+    if at + token.len() > s.len() { return false }
+    for i in 0..token.len() {
+        if s.byte(at + i) != token.byte(i) { return false }
+    }
+    true
+}
+
+/// Best-effort episode number heuristic from a file name or path stem.
+///
+/// Recognizes `S01E02` (case-insensitive), `1x02`, `Episode 2` / `Ep 2` /
+/// `Ep.02`, ` - 02 -` separators and a leading `02 - Title` number. Returns
+/// `None` when no pattern matches or the number overflows.
+pub fn episode_number(name: str) -> Option<u64> {
+    let base = stem(name)
+    let lower = std.text.ascii_lower_str(base)
+    let n = lower.len()
+
+    // S01E02
+    for i in 0..n {
+        if lower.byte(i) == 's' && (i == 0 || !lib_ascii_alnum(lower.byte(i - 1))) {
+            let season = lib_parse_small_uint(lower, i + 1, 3)
+            if season is .Some((_, after_s)) && after_s < n && lower.byte(after_s) == 'e' {
+                let ep = lib_parse_small_uint(lower, after_s + 1, 4)
+                if ep is .Some((value, _)) { return .Some(value) }
+            }
+        }
+    }
+
+    // 1x02 (short season number, so 1920x1080 does not match)
+    for i in 0..n {
+        if lib_ascii_digit(lower.byte(i)) && (i == 0 || !lib_ascii_digit(lower.byte(i - 1))) {
+            let season = lib_parse_small_uint(lower, i, 2)
+            if season is .Some((_, after_s)) && after_s < n && lower.byte(after_s) == 'x' {
+                let ep = lib_parse_small_uint(lower, after_s + 1, 4)
+                if ep is .Some((value, _)) { return .Some(value) }
+            }
+        }
+    }
+
+    // Episode 2 / Ep 2 / Ep.02
+    for i in 0..n {
+        if lower.byte(i) == 'e' && (i == 0 || !lib_ascii_alnum(lower.byte(i - 1))) {
+            let token_len: u64 = if lib_token_at(lower, i, "episode") {
+                7
+            } else if lib_token_at(lower, i, "ep") {
+                2
+            } else {
+                0
+            }
+            if token_len > 0 {
+                let at = i + token_len
+                if at < n {
+                    let b = lower.byte(at)
+                    if !lib_ascii_digit(b) && b != ' ' && b != '.' && b != '-' && b != '_' && b != ':' {
+                        continue
+                    }
+                    let p = at
+                    while p < n {
+                        let c = lower.byte(p)
+                        if c == ' ' || c == '.' || c == '-' || c == '_' || c == ':' {
+                            p += 1
+                        } else {
+                            break
+                        }
+                    }
+                    let ep = lib_parse_small_uint(lower, p, 4)
+                    if ep is .Some((value, _)) { return .Some(value) }
+                }
+            }
+        }
+    }
+
+    // " - 02 " / " - 02" separator pattern
+    for i in 0..n {
+        if lower.byte(i) == '-' && i > 0 && lower.byte(i - 1) == ' '
+            && i + 1 < n && lower.byte(i + 1) == ' '
+        {
+            let p = i + 2
+            while p < n && (lower.byte(p) == ' ' || lower.byte(p) == '\t') { p += 1 }
+            let ep = lib_parse_small_uint(lower, p, 4)
+            if ep is .Some((value, _)) { return .Some(value) }
+        }
+    }
+
+    // Leading number followed by a separator or end: "02 - Title", "02.Title"
+    let lead = lib_parse_small_uint(lower, 0, 4)
+    if lead is .Some((value, after)) {
+        if after == n {
+            return .Some(value)
+        }
+        let b = lower.byte(after)
+        if b == ' ' || b == '.' || b == '-' || b == '_' || b == ')' || b == ']' {
+            return .Some(value)
+        }
+    }
+    .None
+}
+
+/// Full paths of regular, non-hidden files directly inside `path`, in natural
+/// order. Symbolic links, directories and hidden names are skipped. Unreadable
+/// or missing directories yield an empty vector.
+pub fn list_directory(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let maybe_entries: Option<Vec<std.sys.DirEntry>> = try {
+        .Some(std.sys.Fs.list(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let out: Vec<str> = []
+    let .Some(entries) = maybe_entries else { return out }
+    for entry in entries {
+        if entry.hidden || entry.name == "" || entry.name.starts_with(".") { continue }
+        if entry.kind is .File {
+            out.push(path_join(path, entry.name))
+        }
+    }
+    out.sort_by { a, b => lib_natural_order(a, b) }
+    out
+}
+
+/// Natural-sorted full paths of media files directly inside `path` (regular
+/// non-hidden files with a recognized media extension). Subtitle files,
+/// playlists, directories and hidden files are skipped. Unreadable or missing
+/// directories yield an empty vector.
+pub fn scan_media_dir(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for file in list_directory(path) {
+        if is_media_path(file) {
+            out.push(file.clone())
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// M3U playlists
+// ---------------------------------------------------------------------------
+
+priv fn lib_cap_text(text: str, max_bytes: u64) -> str {
+    if text.len() <= max_bytes {
+        return text.clone()
+    }
+    let cut = text.floor_char_boundary(max_bytes)
+    text[..cut].clone()
+}
+
+priv fn lib_sanitize_label(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == '\n' || b == '\r' || b == '\t' {
+            out.push_byte(' ')
+        } else {
+            out.push_byte(b)
+        }
+    }
+    lib_cap_text(std.text.trim(std.text.from_utf8_lossy(out)), MAX_M3U_TITLE_BYTES)
+}
+
+priv fn lib_format_seconds(v: f64) -> str {
+    let fixed = std.text.fmt_f64_fixed(v, 3)
+    let end = fixed.len()
+    let trim = end
+    while trim > 0 && fixed.byte(trim - 1) == '0' { trim -= 1 }
+    if trim > 0 && fixed.byte(trim - 1) == '.' { trim -= 1 }
+    if trim == 0 { return "0" }
+    let out = fixed[..trim].clone()
+    if out == "-0" { "0" } else { out }
+}
+
+priv fn lib_parse_f64_opt(text: str) -> Option<f64> {
+    let parsed: Option<f64> = try {
+        let v = std.num.parse_f64(std.text.trim(text))?
+        .Some(v)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+    parsed
+}
+
+priv fn lib_parse_u64_opt(text: str) -> Option<u64> {
+    let parsed: Option<u64> = try {
+        .Some(std.num.parse_u64(std.text.trim(text))?)
+    } catch {
+        std.Malformed { .. } | std.Overflow {} => .None,
+    }
+    parsed
+}
+
+priv fn lib_resolve_playlist_path(entry: str, base_dir: str) -> str {
+    let p = std.text.trim(entry)
+    match file_url_to_path(p) {
+        .Some(local) => local,
+        .None => {
+            if is_url(p) || p.starts_with("/") {
+                p.clone()
+            } else if base_dir == "" {
+                p.clone()
+            } else {
+                path_join(base_dir, p)
+            }
+        }
+    }
+}
+
+/// Parses M3U text into playlist entries, keeping `#EXTINF` titles/durations.
+///
+/// Lines are trimmed; blank lines and `#` comment lines (including `#EXTM3U`
+/// and other `#` directives) are skipped. URLs and absolute paths are kept,
+/// `file://` URLs become local paths, and relative paths resolve against
+/// `base_dir`. At most `MAX_M3U_ENTRIES` entries are returned.
+pub fn parse_m3u_entries(text: str, base_dir: str) -> Vec<PlaylistEntry> {
+    let out: Vec<PlaylistEntry> = []
+    let lines = std.text.lines(text)
+    let pending_title = ""
+    let pending_duration: f64 = -1.0
+    for line in lines {
+        let t = std.text.trim(line)
+        if t == "" { continue }
+        if t.starts_with("#") {
+            if t.starts_with("#EXTINF:") {
+                let rest = t[8..].clone()
+                let comma = rest.find(",") ?? std.u64.MAX
+                if comma == std.u64.MAX {
+                    pending_title = ""
+                    pending_duration = -1.0
+                    if lib_parse_f64_opt(rest) is .Some(v) && v.is_finite() && v >= 0.0 {
+                        pending_duration = v
+                    }
+                } else {
+                    let dur_raw = rest[..comma].clone()
+                    let title_raw = rest[comma + 1..].clone()
+                    pending_title = lib_sanitize_label(title_raw)
+                    pending_duration = -1.0
+                    if lib_parse_f64_opt(dur_raw) is .Some(v) && v.is_finite() && v >= 0.0 {
+                        pending_duration = v
+                    }
+                }
+            }
+            continue
+        }
+        if out.len() >= MAX_M3U_ENTRIES { break }
+        let path = lib_resolve_playlist_path(t, base_dir)
+        if path == "" { continue }
+        out.push(PlaylistEntry {
+            path,
+            title: pending_title.clone(),
+            duration: pending_duration,
+        })
+        pending_title = ""
+        pending_duration = -1.0
+    }
+    out
+}
+
+/// Parses M3U text into an ordered list of playable paths. See
+/// `parse_m3u_entries` for line, URL, relative-path and cap behavior.
+pub fn parse_m3u(text: str, base_dir: str) -> Vec<str> {
+    let entries = parse_m3u_entries(text, base_dir)
+    let out: Vec<str> = []
+    for entry in entries {
+        out.push(entry.path.clone())
+    }
+    out
+}
+
+/// Serializes playlist entries as M3U text (`#EXTM3U`, then `#EXTINF` plus
+/// path per entry). Empty paths and paths containing CR/LF are skipped.
+/// Titles are trimmed, newlines/tabs become spaces and capped at
+/// `MAX_M3U_TITLE_BYTES`. Negative/non-finite durations are written as `-1`.
+pub fn serialize_m3u_entries(entries: [PlaylistEntry]) -> str {
+    let out = "#EXTM3U\n"
+    for i in 0..entries.len() {
+        let entry = entries[i]
+        let path = std.text.trim(entry.path)
+        if path == "" || path.contains("\n") || path.contains("\r") { continue }
+        let title = lib_sanitize_label(entry.title)
+        out.push("#EXTINF:")
+        if entry.duration.is_finite() && entry.duration >= 0.0 {
+            out.push(lib_format_seconds(entry.duration))
+        } else {
+            out.push("-1")
+        }
+        out.push(",$title\n")
+        out.push(path)
+        out.push("\n")
+    }
+    out
+}
+
+/// Serializes paths and matching titles (missing titles become empty) as M3U
+/// text. See `serialize_m3u_entries`.
+pub fn serialize_m3u(items: [str], titles: [str]) -> str {
+    let entries: Vec<PlaylistEntry> = []
+    for i in 0..items.len() {
+        let title = if i < titles.len() { titles[i].clone() } else { "" }
+        entries.push(PlaylistEntry { path: items[i].clone(), title, duration: -1.0 })
+    }
+    serialize_m3u_entries(entries)
+}
+
+priv fn lib_read_text_bounded(path: str, max_bytes: u64) -> Option<str> needs { std.sys.Fs } {
+    let maybe_stat: Option<std.sys.Stat> = try {
+        .Some(std.sys.Fs.stat(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let .Some(info) = maybe_stat else { return .None }
+    if info.len > max_bytes { return .None }
+    let maybe_text: Option<str> = try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => .None,
+    }
+    maybe_text
+}
+
+priv fn lib_write_text(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.write_text(path, text)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// Reads an M3U playlist file and resolves relative entries against the
+/// playlist's directory. Returns `None` when the file is missing, unreadable,
+/// malformed text or larger than the internal size cap.
+pub fn load_playlist(path: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    match lib_read_text_bounded(path, MAX_PLAYLIST_FILE_BYTES) {
+        .Some(text) => .Some(parse_m3u(text, dirname(path))),
+        .None => .None,
+    }
+}
+
+/// Saves playlist entries as M3U text at `path` (parent directories are not
+/// created). Returns false on I/O failure.
+pub fn save_playlist(path: str, entries: [PlaylistEntry]) -> bool needs { std.sys.Fs } {
+    let text = serialize_m3u_entries(entries)
+    lib_write_text(path, text)
+}
+
+// ---------------------------------------------------------------------------
+// Resume/history store
+// ---------------------------------------------------------------------------
+
+/// Canonical key for a resume record: trims surrounding whitespace. Callers
+/// should pass an absolute path or URL for stable cross-launch keys.
+pub fn resume_key(path: str) -> str {
+    std.text.trim(path)
+}
+
+priv fn lib_escape_key(key: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        if b == '\\' {
+            out.push_str("\\\\")
+        } else if b == '\t' {
+            out.push_str("\\t")
+        } else if b == '\n' {
+            out.push_str("\\n")
+        } else if b == '\r' {
+            out.push_str("\\r")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn lib_unescape_key(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = text.len()
+    let i = 0
+    while i < n {
+        let b = text.byte(i)
+        if b == '\\' && i + 1 < n {
+            let c = text.byte(i + 1)
+            if c == '\\' {
+                out.push_byte('\\')
+            } else if c == 't' {
+                out.push_byte('\t')
+            } else if c == 'n' {
+                out.push_byte('\n')
+            } else if c == 'r' {
+                out.push_byte('\r')
+            } else {
+                out.push_byte(c)
+            }
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn lib_valid_resume_fields(key: str, position: f64, duration: f64) -> bool {
+    if key.len() == 0 || key.len() > MAX_RESUME_KEY_BYTES { return false }
+    if !position.is_finite() || position < 0.0 { return false }
+    if !duration.is_finite() || duration < 0.0 { return false }
+    true
+}
+
+/// Serializes resume entries as one tab-separated record per line:
+/// `escaped-key<TAB>position<TAB>duration<TAB>updated`. Keys escape backslash,
+/// tab, LF and CR. Invalid entries (empty/oversized key, negative or
+/// non-finite position/duration) are skipped; at most `MAX_RESUME_ENTRIES`
+/// entries are written.
+pub fn serialize_resume(entries: [ResumeEntry]) -> str {
+    let out = ""
+    let count: u64 = 0
+    for entry in entries {
+        if count >= MAX_RESUME_ENTRIES { break }
+        let key = std.text.trim(entry.key)
+        if !lib_valid_resume_fields(key, entry.position, entry.duration) { continue }
+        out.push(lib_escape_key(key))
+        out.push("\t")
+        out.push(lib_format_seconds(entry.position))
+        out.push("\t")
+        out.push(lib_format_seconds(entry.duration))
+        out.push("\t")
+        out.push_u64(entry.updated)
+        out.push("\n")
+        count += 1
+    }
+    out
+}
+
+/// Parses the TSV resume format written by `serialize_resume`. Blank and
+/// malformed lines are skipped, as are entries with NaN/infinite/negative
+/// positions or durations, non-numeric timestamps, empty keys or keys longer
+/// than `MAX_RESUME_KEY_BYTES`. At most `MAX_RESUME_ENTRIES` entries are kept.
+pub fn parse_resume(text: str) -> Vec<ResumeEntry> {
+    let out: Vec<ResumeEntry> = []
+    let lines = std.text.lines(text)
+    for line in lines {
+        if out.len() >= MAX_RESUME_ENTRIES { break }
+        if std.text.trim(line) == "" { continue }
+        let fields = std.text.split(line, "\t")
+        if fields.len() != 4 { continue }
+        let raw_key = lib_unescape_key(fields[0])
+        let key = std.text.trim(raw_key)
+        let .Some(position) = lib_parse_f64_opt(fields[1]) else { continue }
+        let .Some(duration) = lib_parse_f64_opt(fields[2]) else { continue }
+        let .Some(updated) = lib_parse_u64_opt(fields[3]) else { continue }
+        if !lib_valid_resume_fields(key, position, duration) { continue }
+        out.push(ResumeEntry {
+            key: key.clone(),
+            position,
+            duration,
+            updated,
+        })
+    }
+    out
+}
+
+/// Finds the first resume entry whose key matches `key` after trimming.
+pub fn find_resume(entries: [ResumeEntry], key: str) -> Option<ResumeEntry> {
+    let wanted = resume_key(key)
+    for entry in entries {
+        if resume_key(entry.key) == wanted {
+            return .Some(ResumeEntry {
+                key: entry.key.clone(),
+                position: entry.position,
+                duration: entry.duration,
+                updated: entry.updated,
+            })
+        }
+    }
+    .None
+}
+
+priv fn lib_resume_has_key(entries: [ResumeEntry], key: str) -> bool {
+    for entry in entries {
+        if std.text.trim(entry.key) == key { return true }
+    }
+    false
+}
+
+/// Inserts or updates `entry`, removes duplicate keys, keeps entries sorted by
+/// `updated` descending (most recent first) and truncates to `max_entries`.
+/// Invalid new entries are ignored while existing valid entries are still
+/// normalized and capped. `max_entries == 0` yields an empty vector.
+pub fn upsert_resume(entries: [ResumeEntry], entry: ResumeEntry, max_entries: u64) -> Vec<ResumeEntry> {
+    let out: Vec<ResumeEntry> = []
+    if max_entries == 0 { return out }
+    let key = std.text.trim(entry.key)
+    let new_valid = lib_valid_resume_fields(key, entry.position, entry.duration)
+    if new_valid {
+        out.push(ResumeEntry {
+            key: key.clone(),
+            position: entry.position,
+            duration: entry.duration,
+            updated: entry.updated,
+        })
+    }
+    for existing in entries {
+        let ek = std.text.trim(existing.key)
+        if !lib_valid_resume_fields(ek, existing.position, existing.duration) { continue }
+        if lib_resume_has_key(out, ek) { continue }
+        out.push(ResumeEntry {
+            key: ek.clone(),
+            position: existing.position,
+            duration: existing.duration,
+            updated: existing.updated,
+        })
+    }
+    out.sort_by { a, b =>
+        if a.updated > b.updated {
+            std.Ordering.Less
+        } else if a.updated < b.updated {
+            std.Ordering.Greater
+        } else {
+            std.Ordering.Equal
+        }
+    }
+    out.truncate(max_entries)
+    out
+}
+
+/// Loads resume entries from `path`; missing/unreadable/oversized files yield
+/// an empty vector.
+pub fn load_resume(path: str) -> Vec<ResumeEntry> needs { std.sys.Fs } {
+    match lib_read_text_bounded(path, MAX_RESUME_FILE_BYTES) {
+        .Some(text) => parse_resume(text),
+        .None => [],
+    }
+}
+
+/// Saves resume entries atomically at `path` (parent directories are not
+/// created). Returns false on I/O failure.
+pub fn save_resume(path: str, entries: [ResumeEntry]) -> bool needs { std.sys.Fs } {
+    let text = serialize_resume(entries)
+    lib_write_text(path, text)
+}
+
+priv fn lib_contains_str(items: [str], needle: str) -> bool {
+    for item in items {
+        if item == needle { return true }
+    }
+    false
+}
+
+/// Moves `key` to the front of a recent-files list, drops duplicates and caps
+/// the result at `max`. An empty/whitespace-only key just normalizes/caps the
+/// existing list.
+pub fn upsert_recent(paths: [str], key: str, max: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if max == 0 { return out }
+    let k = std.text.trim(key)
+    if k != "" {
+        out.push(k.clone())
+    }
+    for p in paths {
+        if out.len() >= max { break }
+        let entry = std.text.trim(p)
+        if entry == "" { continue }
+        if k != "" && entry == k { continue }
+        if lib_contains_str(out, entry) { continue }
+        out.push(entry.clone())
+    }
+    out
+}
