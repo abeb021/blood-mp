@@ -4,9 +4,11 @@ namespace blood_mp
 pub const CONFIG_DIR_NAME: str = "blood-mp"
 /// Our own settings file.
 pub const CONFIG_FILE_NAME: str = "config.conf"
-/// Optional mpv-native options file; its path is handed to libmpv, not parsed here.
+/// Optional mpv-native options file; parsed in Blood by `player.parse_mpv_conf`
+/// and applied explicitly, never auto-loaded via libmpv `config=yes`.
 pub const MPV_CONFIG_FILE_NAME: str = "mpv.conf"
-/// Optional mpv-native key bindings file; its path is handed to libmpv, not parsed here.
+/// Optional mpv-native key bindings file. Never loaded by libmpv (see player);
+/// its presence is only reported as ignored.
 pub const INPUT_CONFIG_FILE_NAME: str = "input.conf"
 
 const UTF8_BOM: str = "\u{FEFF}"
@@ -99,7 +101,7 @@ priv fn config_paths_at(dir: str) -> ConfigPaths {
 }
 
 /// Paths of optional mpv.conf and input.conf if those files exist; None for a
-/// missing file. Only paths are prepared: mpv parses them itself.
+/// missing file. mpv.conf is parsed safely in Blood; input.conf is never loaded.
 pub fn ConfigPaths.optional(p: ConfigPaths) -> (Option<str>, Option<str>) needs { std.sys.Fs } {
     config_paths_optional(p)
 }
@@ -125,6 +127,9 @@ priv fn config_parse(text: str) -> Config fails { ConfigError } {
     let body = strip_bom(text)
     let lines = std.text.lines(body)
     let out = Config {}
+    // Key -> index in `out.entries`, giving O(n) duplicate handling while
+    // preserving first-appearance order.
+    let seen: std.Map<str, u64> = std.Map.new()
     for i in 0..lines.len() {
         let n = i + 1
         let line = std.text.trim(lines[i])
@@ -143,17 +148,13 @@ priv fn config_parse(text: str) -> Config fails { ConfigError } {
             fail ConfigError.InvalidKey { line: n, key: key.clone() }
         }
         let value = std.text.trim(line[at + 1..])
-        let existing: Option<u64> = .None
-        for j in 0..out.entries.len() {
-            if out.entries[j].0 == key {
-                existing = .Some(j)
-                break
+        match seen.lookup_str(key) {
+            .Some(j) => out.entries[j].1 = value.clone(),
+            .None => {
+                let index = out.entries.len()
+                seen.insert(key.clone(), index)
+                out.entries.push((key.clone(), value.clone()))
             }
-        }
-        if existing is .Some(j) {
-            out.entries[j].1 = value.clone()
-        } else {
-            out.entries.push((key.clone(), value.clone()))
         }
     }
     out

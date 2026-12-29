@@ -185,6 +185,14 @@ test "cli: dangerous options are denied" {
         "--script-opts=foo=bar",
         "--script-opts-append=foo=bar",
         "--scripts-append=/tmp/a.lua",
+        "--scripts-add=/tmp/a.lua",
+        "--scripts-set=/tmp/a.lua",
+        "--scripts-pre=/tmp/a.lua",
+        "--scripts-toggle=/tmp/a.lua",
+        "--scripts-clr=x",
+        "--scripts-del=x",
+        "--scripts-remove=x",
+        "--script-opt=foo=bar",
         "--input-ipc-server=/tmp/mpv.sock",
         "--input-ipc-client=fd://3",
         "--log-file=/tmp/mpv.log",
@@ -192,12 +200,20 @@ test "cli: dangerous options are denied" {
         "--no-config-dir",
         "--load-scripts=yes",
         "--load-commands=yes",
+        "--load-console=yes",
         "--load-osd-console=yes",
+        "--load-unsafe-playlists=yes",
+        "--load-stats-overlay=yes",
+        "--load-context-menu=yes",
+        "--load-select=yes",
+        "--load-positioning=yes",
         "--load-auto-profiles=always",
         "--include=/etc/mpv.conf",
         "--input-conf=/tmp/input.conf",
         "--ytdl=yes",
         "--ytdl-format=best",
+        "--no-tls-verify",
+        "--tls-verify=no",
         "--dump-stats=/tmp/stats",
     ] {
         let e = cli_error([arg.clone()])
@@ -216,15 +232,41 @@ test "cli: denylist helper covers variants and allows normal options" {
     assert cli_is_denied_option("run")
     assert cli_is_denied_option("no-run")
     assert cli_is_denied_option("script-opts-append")
+    assert cli_is_denied_option("script-opts-add")
+    assert cli_is_denied_option("script-opt")
     assert cli_is_denied_option("scripts-append")
+    assert cli_is_denied_option("scripts-add")
+    assert cli_is_denied_option("scripts-set")
+    assert cli_is_denied_option("scripts-pre")
+    assert cli_is_denied_option("scripts-toggle")
+    assert cli_is_denied_option("scripts-clr")
+    assert cli_is_denied_option("scripts-del")
+    assert cli_is_denied_option("scripts-remove")
+    assert cli_is_denied_option("--scripts-add")
+    assert cli_is_denied_option("--no-scripts-toggle")
     assert cli_is_denied_option("log-file-append")
     assert cli_is_denied_option("ytdl")
     assert cli_is_denied_option("ytdl-raw-options")
+    assert cli_is_denied_option("input-ipc-server")
+    assert cli_is_denied_option("input-ipc-extra")
+    assert cli_is_denied_option("input-conf-extra")
+    assert cli_is_denied_option("load-console")
+    assert cli_is_denied_option("load-unsafe-playlists")
+    assert cli_is_denied_option("load-stats-overlay")
+    assert cli_is_denied_option("load-context-menu")
+    assert cli_is_denied_option("load-select")
+    assert cli_is_denied_option("load-positioning")
+    assert cli_is_denied_option("no-tls-verify")
+    assert canonical_option_key("--no-scripts-toggle") == "scripts"
+    assert canonical_option_key("Script-Opts-Append") == "script-opts"
     assert !cli_is_denied_option("osc")
+    assert !cli_is_denied_option("volume")
+    assert !cli_is_denied_option("vo")
     assert !cli_is_denied_option("hwdec")
     assert !cli_is_denied_option("sub-file")
-    assert !cli_is_denied_option("input-default-bindings")
     assert !cli_is_denied_option("audio-file")
+    assert !cli_is_denied_option("glsl-shader")
+    assert !cli_is_denied_option("input-default-bindings")
 }
 
 test "cli: malformed flags are rejected" {
