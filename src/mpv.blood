@@ -1,0 +1,613 @@
+namespace mpv
+
+// Direct libmpv FFI bindings for blood-mp (client API 2.x, no external
+// dependencies, no C bridge, no copied headers).
+//
+// Every raw pointer, `extern` declaration and C struct layout lives in this
+// file.  Callers only see owned Blood values (`Player`, `Event`, strings,
+// vectors, options and status codes).
+//
+// The ABI layout, node-map construction for `osd-overlay`, and event/property
+// decoding follow a small MIT-licensed direct libmpv binding pattern,
+// rewritten for Blood 0.0.26 and the blood-mp API.
+
+// ---------------------------------------------------------------------------
+// Constants from mpv/client.h (mpv 0.42.0 / client API 2.6; stable ABI)
+// ---------------------------------------------------------------------------
+
+/// mpv_format values (`enum mpv_format`). Used with observe/get/set/node data.
+pub const FORMAT_NONE: i32 = 0
+/// `MPV_FORMAT_STRING`: char* / char** in node and event data.
+pub const FORMAT_STRING: i32 = 1
+/// `MPV_FORMAT_OSD_STRING`: read-only string for OSD display.
+pub const FORMAT_OSD_STRING: i32 = 2
+/// `MPV_FORMAT_FLAG`: C int treated as a boolean.
+pub const FORMAT_FLAG: i32 = 3
+/// `MPV_FORMAT_INT64`: C int64_t.
+pub const FORMAT_INT64: i32 = 4
+/// `MPV_FORMAT_DOUBLE`: C double (the numeric format for observe/commands).
+pub const FORMAT_DOUBLE: i32 = 5
+/// `MPV_FORMAT_NODE`: mpv_node.
+pub const FORMAT_NODE: i32 = 6
+/// `MPV_FORMAT_NODE_ARRAY`: mpv_node_list with values only.
+pub const FORMAT_NODE_ARRAY: i32 = 7
+/// `MPV_FORMAT_NODE_MAP`: mpv_node_list with values and string keys.
+pub const FORMAT_NODE_MAP: i32 = 8
+/// `MPV_FORMAT_BYTE_ARRAY`: mpv_byte_array.
+pub const FORMAT_BYTE_ARRAY: i32 = 9
+
+/// `MPV_EVENT_NONE = 0`: timeout or sporadic wakeup.
+pub const EVENT_NONE: i32 = 0
+/// `MPV_EVENT_SHUTDOWN = 1`: the player is shutting down.
+pub const EVENT_SHUTDOWN: i32 = 1
+/// `MPV_EVENT_START_FILE = 6`: a file is about to start loading.
+pub const EVENT_START_FILE: i32 = 6
+/// `MPV_EVENT_END_FILE = 7`: playback ended/unloaded (`mpv_event_end_file`).
+pub const EVENT_END_FILE: i32 = 7
+/// `MPV_EVENT_FILE_LOADED = 8`: file headers read, playback starts.
+pub const EVENT_FILE_LOADED: i32 = 8
+/// `MPV_EVENT_CLIENT_MESSAGE = 16`: `script-message`/key binding message.
+pub const EVENT_CLIENT_MESSAGE: i32 = 16
+/// `MPV_EVENT_SEEK = 20`: a seek was initiated.
+pub const EVENT_SEEK: i32 = 20
+/// `MPV_EVENT_PLAYBACK_RESTART = 21`: playback restarted after start/seek.
+pub const EVENT_PLAYBACK_RESTART: i32 = 21
+/// `MPV_EVENT_PROPERTY_CHANGE = 22`: observed property changed.
+pub const EVENT_PROPERTY_CHANGE: i32 = 22
+/// `MPV_EVENT_QUEUE_OVERFLOW = 24`: the event queue dropped events.
+pub const EVENT_QUEUE_OVERFLOW: i32 = 24
+/// `MPV_EVENT_HOOK = 25`: a hook added with `mpv_hook_add` was reached.
+pub const EVENT_HOOK: i32 = 25
+
+/// `MPV_END_FILE_REASON_EOF = 0`: end of file/stream reached.
+pub const END_EOF: i32 = 0
+/// `MPV_END_FILE_REASON_STOP = 2`: stopped by an external action.
+pub const END_STOP: i32 = 2
+/// `MPV_END_FILE_REASON_QUIT = 3`: player quit/shutdown.
+pub const END_QUIT: i32 = 3
+/// `MPV_END_FILE_REASON_ERROR = 4`: playback aborted; error is an mpv error code.
+pub const END_ERROR: i32 = 4
+/// `MPV_END_FILE_REASON_REDIRECT = 5`: playlist entry replaced by its contents.
+pub const END_REDIRECT: i32 = 5
+
+/// `MPV_ERROR_SUCCESS = 0` (0 and positive values mean success).
+pub const ERROR_SUCCESS: i32 = 0
+/// `MPV_ERROR_EVENT_QUEUE_FULL = -1`.
+pub const ERROR_EVENT_QUEUE_FULL: i32 = -1
+/// `MPV_ERROR_NOMEM = -2`.
+pub const ERROR_NOMEM: i32 = -2
+/// `MPV_ERROR_UNINITIALIZED = -3`.
+pub const ERROR_UNINITIALIZED: i32 = -3
+/// `MPV_ERROR_INVALID_PARAMETER = -4`.
+pub const ERROR_INVALID_PARAMETER: i32 = -4
+/// `MPV_ERROR_OPTION_NOT_FOUND = -5`.
+pub const ERROR_OPTION_NOT_FOUND: i32 = -5
+/// `MPV_ERROR_OPTION_FORMAT = -6`.
+pub const ERROR_OPTION_FORMAT: i32 = -6
+/// `MPV_ERROR_OPTION_ERROR = -7`.
+pub const ERROR_OPTION_ERROR: i32 = -7
+/// `MPV_ERROR_PROPERTY_NOT_FOUND = -8`.
+pub const ERROR_PROPERTY_NOT_FOUND: i32 = -8
+/// `MPV_ERROR_PROPERTY_FORMAT = -9`.
+pub const ERROR_PROPERTY_FORMAT: i32 = -9
+/// `MPV_ERROR_PROPERTY_UNAVAILABLE = -10`.
+pub const ERROR_PROPERTY_UNAVAILABLE: i32 = -10
+/// `MPV_ERROR_PROPERTY_ERROR = -11`.
+pub const ERROR_PROPERTY_ERROR: i32 = -11
+/// `MPV_ERROR_COMMAND = -12`.
+pub const ERROR_COMMAND: i32 = -12
+/// `MPV_ERROR_LOADING_FAILED = -13`.
+pub const ERROR_LOADING_FAILED: i32 = -13
+/// `MPV_ERROR_AO_INIT_FAILED = -14`.
+pub const ERROR_AO_INIT_FAILED: i32 = -14
+/// `MPV_ERROR_VO_INIT_FAILED = -15`.
+pub const ERROR_VO_INIT_FAILED: i32 = -15
+/// `MPV_ERROR_NOTHING_TO_PLAY = -16`.
+pub const ERROR_NOTHING_TO_PLAY: i32 = -16
+/// `MPV_ERROR_UNKNOWN_FORMAT = -17`.
+pub const ERROR_UNKNOWN_FORMAT: i32 = -17
+/// `MPV_ERROR_UNSUPPORTED = -18`.
+pub const ERROR_UNSUPPORTED: i32 = -18
+/// `MPV_ERROR_NOT_IMPLEMENTED = -19`.
+pub const ERROR_NOT_IMPLEMENTED: i32 = -19
+/// `MPV_ERROR_GENERIC = -20`.
+pub const ERROR_GENERIC: i32 = -20
+
+/// Safe options applied by `Player.open` before caller options, in this order.
+/// See README/AGENTS: no user config, no scripts, no ytdl, TLS verification on.
+pub const SAFE_DEFAULTS: [(str, str); 4] = [
+    ("config", "no")
+    ("load-scripts", "no")
+    ("ytdl", "no")
+    ("tls-verify", "yes")
+]
+
+// ---------------------------------------------------------------------------
+// Raw C ABI structs (opaque handle + mpv_event / mpv_node layouts)
+// ---------------------------------------------------------------------------
+
+/// Opaque `mpv_handle`; its contents are never inspected.
+@repr(C) @derive(Copy)
+struct Handle { raw: u64 }
+
+/// `mpv_node`: union (u64-sized member) followed by `mpv_format` (i32).
+@repr(C) @derive(Copy)
+struct Node { value: u64, format: i32 }
+
+/// `mpv_node_list`: int num, padding, mpv_node *values, char **keys.
+@repr(C) @derive(Copy)
+struct NodeList { num: i32, values: u64, keys: u64 }
+
+/// `mpv_event`: event_id (i32), error (i32), reply_userdata (u64), data (void*).
+@repr(C) @derive(Copy)
+struct RawEvent { id: i32, error: i32, userdata: u64, data: u64 }
+
+/// `mpv_event_property`: const char *name, mpv_format format, void *data.
+@repr(C) @derive(Copy)
+struct RawProperty { name: u64, format: i32, data: u64 }
+
+/// `mpv_event_client_message`: int num_args, padding, const char **args.
+@repr(C) @derive(Copy)
+struct RawMessage { num: i32, args: u64 }
+
+/// `mpv_event_hook`: const char *name, uint64_t id.
+@repr(C) @derive(Copy)
+struct RawHook { name: u64, id: u64 }
+
+/// Prefix of `mpv_event_end_file`: reason (i32), error (i32). Later fields are
+/// ABI additions not needed for decoding.
+@repr(C) @derive(Copy)
+struct RawEnd { reason: i32, error: i32 }
+
+// ---------------------------------------------------------------------------
+// The only extern declarations in the package
+// ---------------------------------------------------------------------------
+
+/// Minimal audited set of libmpv/client libc symbols; keep in sync with
+/// `package.blood`'s `ffi.symbols` allowlist.
+shareable extern service Lib {
+    fn api_version() -> u64 = "mpv_client_api_version"
+    fn error_string(code: i32) -> std.ffi.Ptr<u8> = "mpv_error_string"
+
+    fn create() -> Option<std.ffi.MutPtr<Handle>> = "mpv_create"
+    fn initialize(h: std.ffi.MutPtr<Handle>) -> i32 = "mpv_initialize"
+    fn terminate_destroy(h: std.ffi.MutPtr<Handle>) = "mpv_terminate_destroy"
+    fn client_name(h: std.ffi.MutPtr<Handle>) -> std.ffi.Ptr<u8> = "mpv_client_name"
+
+    fn set_option_string(h: std.ffi.MutPtr<Handle>, name: std.ffi.CStr, value: std.ffi.CStr) -> i32 = "mpv_set_option_string"
+    fn set_property_string(h: std.ffi.MutPtr<Handle>, name: std.ffi.CStr, value: std.ffi.CStr) -> i32 = "mpv_set_property_string"
+    fn get_property_string(h: std.ffi.MutPtr<Handle>, name: std.ffi.CStr) -> Option<std.ffi.Ptr<u8>> = "mpv_get_property_string"
+    fn free_string(p: std.ffi.Ptr<u8>) = "mpv_free"
+
+    fn command(h: std.ffi.MutPtr<Handle>, @ptr args: [u64]) -> i32 = "mpv_command"
+    fn command_node(h: std.ffi.MutPtr<Handle>, args: Node, mut result: Node) -> i32 = "mpv_command_node"
+    fn free_node_contents(mut n: Node) = "mpv_free_node_contents"
+
+    fn observe(h: std.ffi.MutPtr<Handle>, id: u64, name: std.ffi.CStr, format: i32) -> i32 = "mpv_observe_property"
+    fn unobserve(h: std.ffi.MutPtr<Handle>, id: u64) -> i32 = "mpv_unobserve_property"
+
+    fn hook_add(h: std.ffi.MutPtr<Handle>, id: u64, name: std.ffi.CStr, priority: i32) -> i32 = "mpv_hook_add"
+    fn hook_continue(h: std.ffi.MutPtr<Handle>, hook: u64) -> i32 = "mpv_hook_continue"
+
+    fn wait_event(h: std.ffi.MutPtr<Handle>, timeout: f64) -> std.ffi.Ptr<RawEvent> = "mpv_wait_event"
+
+    fn malloc(n: std.ffi.CSize) -> Option<std.ffi.MutPtr<u8>> = "malloc"
+    fn free(p: std.ffi.MutPtr<u8>) = "free"
+}
+
+// ---------------------------------------------------------------------------
+// Typed owned values
+// ---------------------------------------------------------------------------
+
+/// Why a loaded file ended (`mpv_end_file_reason`).
+pub enum EndReason {
+    /// End of file/stream reached (`MPV_END_FILE_REASON_EOF`).
+    Finished
+    /// Stopped by an external action (`MPV_END_FILE_REASON_STOP`).
+    Stopped
+    /// The player was quit or shut down (`MPV_END_FILE_REASON_QUIT`).
+    Quit
+    /// Playback failed (`MPV_END_FILE_REASON_ERROR`), with mpv error text.
+    Failed(str)
+    /// A playlist entry was replaced by its contents (`REDIRECT`).
+    Redirect
+    /// A reason this binding does not know yet; raw numeric value.
+    Unknown(i32)
+}
+
+/// A decoded libmpv event. All strings and vectors are owned copies taken
+/// before the next `wait`/`poll`, so callers can keep them freely.
+pub enum Event {
+    /// No event before the timeout.
+    None
+    /// mpv is shutting down.
+    Shutdown
+    /// A file finished loading and playback starts.
+    Loaded
+    /// A file ended, with the reason.
+    Ended(EndReason)
+    /// Client message arguments (`script-message`, key bindings, ...).
+    Message(Vec<str>)
+    /// Observed numeric property change (token, value).
+    Number(u64, f64)
+    /// Observed text property change (token, value).
+    Text(u64, str)
+    /// Observed property became unavailable or has no value (token).
+    Unset(u64)
+    /// A seek was initiated.
+    Seeked
+    /// Playback restarted (after load or seek).
+    PlaybackRestart
+    /// A hook was reached: (userdata token given to `hook`, hook id for `proceed`).
+    Hook(u64, u64)
+    /// The internal event queue overflowed; events were lost.
+    Overflow
+    /// Any other/currently unmodelled event.
+    Other
+}
+
+/// A failure from opening/initialising a player.
+pub struct PlayerError {
+    /// The libmpv error code (< 0).
+    pub code: i32
+    /// Owned copy of `mpv_error_string(code)`.
+    pub text: str
+}
+
+/// Rectangle reported by `osd-overlay` with `compute_bounds=1`, in the ASS
+/// coordinate space (PlayRes) of the overlay. `x1`/`y1` are exclusive.
+@repr(C) @derive(Copy, Show)
+pub struct Bounds {
+    pub x0: f64
+    pub y0: f64
+    pub x1: f64
+    pub y1: f64
+}
+
+pub fn Bounds.width(b: Bounds) -> f64 { b.x1 - b.x0 }
+pub fn Bounds.height(b: Bounds) -> f64 { b.y1 - b.y0 }
+
+/// Owning libmpv player wrapper. It is `linear`, so it must be closed exactly
+/// once with `Player.close(move p)` (for example via `defer`).
+pub linear struct Player {
+    priv h: std.ffi.MutPtr<Handle>
+}
+
+// ---------------------------------------------------------------------------
+// Pure-ish helpers (client API version and error text)
+// ---------------------------------------------------------------------------
+
+/// The libmpv client API version as `(major, minor)` (e.g. `(2, 6)` for
+/// mpv 0.42). Encoded upstream as `(major << 16) | minor`.
+pub fn api_version() -> (u32, u32) needs { Lib } {
+    let v = Lib.api_version()
+    (((v >> 16) & 0xffff).to_u32(), (v & 0xffff).to_u32())
+}
+
+/// Owned text for an mpv error code (including 0 and unknown codes).
+pub fn error_text(code: i32) -> str needs { Lib, std.Unsafe } {
+    text(Lib.error_string(code))
+}
+
+/// Copy a C string into an owned Blood `str` (lossy UTF-8 for non-UTF-8
+/// bytes). Never keeps the pointer.
+priv fn text(p: std.ffi.Ptr<u8>) -> str needs { std.Unsafe } {
+    if p.is_null() { return "" }
+    let out = std.bytes.Bytes.new()
+    loop (i: u64 = 0) {
+        let b = p.read_at(i)
+        if b == 0 { break }
+        out.push_byte(b)
+        continue(i + 1)
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+// ---------------------------------------------------------------------------
+// Player lifecycle
+// ---------------------------------------------------------------------------
+
+/// Open a new player: create handle, apply `SAFE_DEFAULTS`, then `options` in
+/// order, then initialise. On any failure the handle is terminated/destroyed
+/// and an error with the mpv status code and error text is returned.
+pub fn Player.open(options: [(str, str)]) -> Result<Player, PlayerError> needs { Lib, std.Unsafe } {
+    let .Some(h) = Lib.create() else {
+        return .Err(PlayerError { code: ERROR_NOMEM, text: error_text(ERROR_NOMEM) })
+    }
+    let p = Player { h }
+    for d in SAFE_DEFAULTS {
+        let code = set_option_raw(p, d.0, d.1)
+        if code < 0 {
+            Player.close(move p)
+            return .Err(PlayerError { code, text: error_text(code) })
+        }
+    }
+    for opt in options {
+        let code = set_option_raw(p, opt.0, opt.1)
+        if code < 0 {
+            Player.close(move p)
+            return .Err(PlayerError { code, text: error_text(code) })
+        }
+    }
+    let code = Lib.initialize(p.h)
+    if code < 0 {
+        Player.close(move p)
+        return .Err(PlayerError { code, text: error_text(code) })
+    }
+    .Ok(p)
+}
+
+/// Terminate and destroy the player handle, consuming the wrapper.
+pub fn Player.close(move p: Player) needs { Lib } {
+    let Player { h } = move p
+    Lib.terminate_destroy(h)
+}
+
+/// mpv client name, needed for `script-binding <client_name>/<binding>` and
+/// `script-message-to`. Owned copy.
+pub fn Player.client_name(p: Player) -> str needs { Lib, std.Unsafe } {
+    text(Lib.client_name(p.h))
+}
+
+priv fn set_option_raw(p: Player, name: str, value: str) -> i32 needs { Lib } {
+    provide { std.mem.Arena } {
+        let n = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        let v = try { std.ffi.CStr.from_str(value)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        Lib.set_option_string(p.h, n, v)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Properties
+// ---------------------------------------------------------------------------
+
+/// Set a property from text (`mpv_set_property_string`). 0 on success, a
+/// negative mpv error code otherwise (`error_text(code)` gives its text).
+pub fn Player.set_property(p: Player, name: str, value: str) -> i32 needs { Lib } {
+    provide { std.mem.Arena } {
+        let n = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        let v = try { std.ffi.CStr.from_str(value)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        Lib.set_property_string(p.h, n, v)
+    }
+}
+
+/// Get a property as owned text (`mpv_get_property_string`), or `.None` when
+/// the property is unavailable or does not exist.
+pub fn Player.get_property(p: Player, name: str) -> Option<str> needs { Lib, std.Unsafe } {
+    provide { std.mem.Arena } {
+        let n = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => { return .None } }
+        let .Some(raw) = Lib.get_property_string(p.h, n) else { return .None }
+        defer Lib.free_string(raw)
+        .Some(text(raw))
+    }
+}
+
+/// Observe a property under caller token `id`. Use `FORMAT_STRING` for text
+/// events, `FORMAT_DOUBLE` for numeric events, or `FORMAT_NONE` for
+/// unset/change notifications without a value. Returns an mpv status code.
+pub fn Player.observe(p: Player, id: u64, name: str, format: i32) -> i32 needs { Lib } {
+    provide { std.mem.Arena } {
+        let n = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        Lib.observe(p.h, id, n, format)
+    }
+}
+
+/// Remove all observations registered under token `id`.
+pub fn Player.unobserve(p: Player, id: u64) -> i32 needs { Lib } {
+    Lib.unobserve(p.h, id)
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+/// Run a command with positional string arguments (`mpv_command`). 0 or
+/// positive on success, negative mpv error code otherwise.
+pub fn Player.command(p: Player, args: [str]) -> i32 needs { Lib } {
+    provide { std.mem.Arena } {
+        let argv: Vec<u64> = []
+        for a in args {
+            let c = try { std.ffi.CStr.from_str(a)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+            argv.push(c.as_ptr())
+        }
+        argv.push(0)
+        Lib.command(p.h, argv)
+    }
+}
+
+/// Like `command`, but with one argument supplied as raw bytes, for Linux
+/// file names that are not valid UTF-8. `before` arguments come before the
+/// byte argument and `after` arguments follow it.
+pub fn Player.command_bytes(p: Player, before: [str], value: [u8], after: [str]) -> i32 needs { Lib } {
+    provide { std.mem.Arena } {
+        let argv: Vec<u64> = []
+        for a in before {
+            let c = try { std.ffi.CStr.from_str(a)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+            argv.push(c.as_ptr())
+        }
+        let raw = try { std.ffi.CStr.from_bytes(value)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        argv.push(raw.as_ptr())
+        for a in after {
+            let c = try { std.ffi.CStr.from_str(a)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+            argv.push(c.as_ptr())
+        }
+        argv.push(0)
+        Lib.command(p.h, argv)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+/// Add a hook with userdata token `id` and default priority. When the hook is
+/// reached, `wait`/`poll` returns `Event.Hook(id, hook)`; continue it with
+/// `Player.proceed(p, hook)`.
+pub fn Player.hook(p: Player, id: u64, name: str) -> i32 needs { Lib } {
+    provide { std.mem.Arena } {
+        let n = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
+        Lib.hook_add(p.h, id, n, 0)
+    }
+}
+
+/// Continue a hook previously reported by `Event.Hook`.
+pub fn Player.proceed(p: Player, hook: u64) -> i32 needs { Lib } {
+    Lib.hook_continue(p.h, hook)
+}
+
+// ---------------------------------------------------------------------------
+// osd-overlay via mpv_command_node
+// ---------------------------------------------------------------------------
+
+/// Replace the visible controller overlay (id 1) with ASS event lines. Empty
+/// `ass` removes it. `res_y` is the ASS PlayResY height (res_x=0 derives a
+/// square-pixel PlayResX). Returns the raw mpv status code.
+pub fn Player.overlay(p: Player, ass: str, res_y: u64) -> i32 needs { Lib, std.Unsafe } {
+    let result = p.osd(1, ass, res_y, false)
+    result.0
+}
+
+/// Measure the ASS text without showing it (id 2, hidden + compute_bounds),
+/// then clear that measuring overlay. Returns the bounds and the raw mpv
+/// status code; bounds are all zero when mpv reports no rectangle or fails.
+pub fn Player.measure(p: Player, ass: str, res_y: u64) -> (Bounds, i32) needs { Lib, std.Unsafe } {
+    let measured = p.osd(2, ass, res_y, true)
+    let _ = p.osd(2, "", res_y, true)
+    (measured.1, measured.0)
+}
+
+/// mpv's status code and measured bounds for a node-map `osd-overlay`.
+/// `osd-overlay` only supports named arguments, hence the node map. The
+/// command name uses the backwards-compatible `name` key (mpv also accepts
+/// `_name`). Node list, nodes, key pointers and data strings are built for the
+/// call: the list/keys/string buffer lives in one malloc block, and the
+/// result node contents are freed with `mpv_free_node_contents` after copying.
+priv fn Player.osd(p: Player, id: u64, ass: str, res_y: u64, hidden: bool) -> (i32, Bounds) needs { Lib, std.Unsafe } {
+    let edges: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    provide { std.mem.Arena } {
+        let data = try { std.ffi.CStr.from_str(ass)? } catch { std.Malformed { .. } => {
+            return (ERROR_INVALID_PARAMETER, Bounds { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 })
+        } }
+        let kind: std.ffi.CStr = if ass.len() == 0 { c"none" } else { c"ass-events" }
+        let keys: [std.ffi.CStr; 8] = [
+            c"name", c"id", c"format", c"data", c"res_x", c"res_y", c"hidden", c"compute_bounds"
+        ]
+        let flag = Node { value: if hidden { 1 } else { 0 }, format: FORMAT_FLAG }
+        let args: [Node; 8] = [
+            Node { value: c"osd-overlay".as_ptr(), format: FORMAT_STRING }
+            Node { value: id, format: FORMAT_INT64 }
+            Node { value: kind.as_ptr(), format: FORMAT_STRING }
+            Node { value: data.as_ptr(), format: FORMAT_STRING }
+            Node { value: 0, format: FORMAT_INT64 }
+            Node { value: res_y, format: FORMAT_INT64 }
+            flag
+            flag
+        ]
+        let nodes_at = std.mem.size_of<NodeList>()
+        let keys_at = nodes_at + 8 * std.mem.size_of<Node>()
+        let .Some(mem) = Lib.malloc(std.ffi.CSize.from_u64(keys_at + 8 * 8)) else {
+            return (ERROR_NOMEM, Bounds { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 })
+        }
+        defer Lib.free(mem)
+        let nodes = std.ffi.MutPtr.from_raw<Node>(mem.raw() + nodes_at)
+        let names = std.ffi.MutPtr.from_raw<u64>(mem.raw() + keys_at)
+        for i in 0..8 {
+            nodes.write_at(i, args[i])
+            names.write_at(i, keys[i].as_ptr())
+        }
+        std.ffi.MutPtr.from_raw<NodeList>(mem.raw()).write(NodeList { num: 8, values: nodes.raw(), keys: names.raw() })
+        let result = Node { value: 0, format: FORMAT_NONE }
+        let code = Lib.command_node(p.h, Node { value: mem.raw(), format: FORMAT_NODE_MAP }, mut result)
+        defer Lib.free_node_contents(mut result)
+        if code >= 0 && result.format == FORMAT_NODE_MAP && result.value != 0 {
+            let list = std.ffi.Ptr.from_raw<NodeList>(result.value).read()
+            if list.num > 0 {
+                for i in 0..list.num.to_u64() {
+                    let v = std.ffi.Ptr.from_raw<Node>(list.values).read_at(i)
+                    if v.format == FORMAT_DOUBLE {
+                        let key = text(std.ffi.Ptr.from_raw<std.ffi.Ptr<u8>>(list.keys).read_at(i))
+                        let val = std.f64.from_bits(v.value)
+                        if key == "x0" { edges[0] = val }
+                        else if key == "y0" { edges[1] = val }
+                        else if key == "x1" { edges[2] = val }
+                        else if key == "y1" { edges[3] = val }
+                    }
+                }
+            }
+        }
+        (code, Bounds { x0: edges[0], y0: edges[1], x1: edges[2], y1: edges[3] })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Event loop
+// ---------------------------------------------------------------------------
+
+/// Wait up to `timeout` seconds (negative waits forever, 0 polls) for an
+/// event and decode it. The returned event owns its strings/vectors; libmpv's
+/// event memory is only valid until the next call.
+pub fn Player.wait(p: Player, timeout: f64) -> Event needs { Lib, std.Unsafe } {
+    let e = Lib.wait_event(p.h, timeout).read()
+    match e.id {
+        0 => .None
+        1 => .Shutdown
+        7 => {
+            if e.data == 0 { return .Ended(.Unknown(-1)) }
+            let end = std.ffi.Ptr.from_raw<RawEnd>(e.data).read()
+            match end.reason {
+                0 => .Ended(.Finished)
+                2 => .Ended(.Stopped)
+                3 => .Ended(.Quit)
+                4 => .Ended(.Failed(error_text(end.error)))
+                5 => .Ended(.Redirect)
+                other => .Ended(.Unknown(other))
+            }
+        }
+        8 => .Loaded
+        16 => {
+            if e.data == 0 { return .Message([]) }
+            let m = std.ffi.Ptr.from_raw<RawMessage>(e.data).read()
+            let args: Vec<str> = []
+            if m.num > 0 && m.args != 0 {
+                for i in 0..m.num.to_u64() {
+                    let arg = std.ffi.Ptr.from_raw<std.ffi.Ptr<u8>>(m.args).read_at(i)
+                    args.push(text(arg))
+                }
+            }
+            .Message(args)
+        }
+        20 => .Seeked
+        21 => .PlaybackRestart
+        22 => {
+            if e.data == 0 { return .Unset(e.userdata) }
+            let v = std.ffi.Ptr.from_raw<RawProperty>(e.data).read()
+            if v.data == 0 {
+                .Unset(e.userdata)
+            } else if v.format == FORMAT_STRING {
+                let sp = std.ffi.Ptr.from_raw<std.ffi.Ptr<u8>>(v.data).read()
+                if sp.is_null() { .Unset(e.userdata) } else { .Text(e.userdata, text(sp)) }
+            } else if v.format == FORMAT_DOUBLE {
+                .Number(e.userdata, std.ffi.Ptr.from_raw<f64>(v.data).read())
+            } else if v.format == FORMAT_INT64 {
+                .Number(e.userdata, std.ffi.Ptr.from_raw<i64>(v.data).read().to_f64())
+            } else if v.format == FORMAT_FLAG {
+                let flag = std.ffi.Ptr.from_raw<i32>(v.data).read()
+                .Number(e.userdata, if flag != 0 { 1.0 } else { 0.0 })
+            } else {
+                .Unset(e.userdata)
+            }
+        }
+        24 => .Overflow
+        25 => {
+            if e.data == 0 { return .Hook(e.userdata, 0) }
+            let h = std.ffi.Ptr.from_raw<RawHook>(e.data).read()
+            .Hook(e.userdata, h.id)
+        }
+        _ => .Other
+    }
+}
+
+/// Non-blocking poll for an event (`wait(0.0)`).
+pub fn Player.poll(p: Player) -> Event needs { Lib, std.Unsafe } {
+    Player.wait(p, 0.0)
+}

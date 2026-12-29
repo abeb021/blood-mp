@@ -1,23 +1,21 @@
 /// `blood-mp`: command entry.
 namespace blood_mp
 
-shareable extern service Lib {
-    fn api_version() -> u64 = "mpv_client_api_version"
-    fn create() -> Option<std.ffi.MutPtr<u8>> = "mpv_create"
-    fn initialize(h: std.ffi.MutPtr<u8>) -> i32 = "mpv_initialize"
-    fn terminate(h: std.ffi.MutPtr<u8>) = "mpv_terminate_destroy"
-}
-
 pub fn main() -> u8 needs { std.sys.Stdio } {
-    provide { Lib } {
-        let v = Lib.api_version()
-        let hi = v >> 16
-        let lo = v & 0xffff
-        std.sys.Stdio.write_out("blood-mp: libmpv $hi.$lo\n") ?? ()
-        let .Some(h) = Lib.create() else { return 1 }
-        let code = Lib.initialize(h)
-        Lib.terminate(h)
-        if code < 0 { return 1 }
+    provide { mpv.Lib, std.Unsafe } {
+        let (major, minor) = mpv.api_version()
+        try { std.sys.Stdio.write_out("blood-mp: libmpv client API $major.$minor\n")? } catch { std.sys.IoError { .. } => { return 1 } }
+
+        // Minimal scaffold: prove libmpv opens with the safe defaults and
+        // closes cleanly. CLI/UI wiring lives in other modules.
+        let p = match mpv.Player.open([]) {
+            .Ok(p) => p
+            .Err(err) => {
+                std.sys.Stdio.eprintln("blood-mp: libmpv init failed (${err.code}): ${err.text}")
+                return 1
+            }
+        }
+        mpv.Player.close(move p)
         0
     }
 }
