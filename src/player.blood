@@ -243,11 +243,19 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
         let on = parse_flag(value)
         let changed = s.buffering != on
         s.buffering = on
-        if !on { s.buffering_percent = 0.0 }
+        if !on && s.buffering_percent != 0.0 {
+            s.buffering_percent = 0.0
+            changed = true
+        }
         changed
     } else if token == TOK_MOUSE_POS {
         match input.parse_mouse_pos(value) {
             .Some(m) => {
+                let old_x = s.x
+                let old_y = s.y
+                let old_hovered = s.hovered
+                let old_pressed = s.pressed
+                let old_press_video = s.press_video
                 let valid = m.x >= 0.0 && m.y >= 0.0
                 if valid { s.pointer(m.x, m.y) }
                 if m.hovered && valid {
@@ -259,7 +267,8 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
                     // pointer outside the window; do not cancel the held control.
                     s.set_hovered(false)
                 }
-                true
+                s.x != old_x || s.y != old_y || s.hovered != old_hovered
+                    || s.pressed != old_pressed || s.press_video != old_press_video
             }
             .None => false,
         }
@@ -276,8 +285,17 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
     } else if token == TOK_PLAYLIST {
         match input.parse_playlist(value) {
             .Some(items) => {
-                s.playlist = items
-                true
+                let changed = items.len() != s.playlist.len()
+                let same_len = items.len() == s.playlist.len()
+                if same_len {
+                    for i in 0..items.len() {
+                        if items[i] != s.playlist[i] {
+                            changed = true
+                        }
+                    }
+                }
+                if changed { s.playlist = items }
+                changed
             }
             .None => false,
         }
@@ -287,46 +305,62 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
 }
 
 /// Apply a `FORMAT_DOUBLE` property change to the controller state.
+/// Returns true only when a state field actually changed.
 pub fn apply_number(mut s: controller.State, token: u64, value: f64) -> bool {
     if token == TOK_TIME_POS {
-        s.time_pos = if value.is_finite() && value > 0.0 { value } else { 0.0 }
-        true
+        let next = if value.is_finite() && value > 0.0 { value } else { 0.0 }
+        let changed = s.time_pos != next
+        s.time_pos = next
+        changed
     } else if token == TOK_DURATION {
-        s.duration = if value.is_finite() && value > 0.0 { value } else { 0.0 }
-        true
+        let next = if value.is_finite() && value > 0.0 { value } else { 0.0 }
+        let changed = s.duration != next
+        s.duration = next
+        changed
     } else if token == TOK_VOLUME {
         if value.is_finite() {
+            let changed = s.volume != value
             s.volume = value
-            true
+            changed
         } else {
             false
         }
     } else if token == TOK_PLAYLIST_COUNT {
         let count = count_value(value)
+        let old_count = s.playlist_count
+        let old_index = s.playlist_index
         s.playlist_count = count
         if count == 0 {
             s.playlist_index = 0
         } else if s.playlist_index >= count {
             s.playlist_index = count - 1
         }
-        true
+        s.playlist_count != old_count || s.playlist_index != old_index
     } else if token == TOK_PLAYLIST_POS {
-        s.playlist_index = count_value(value)
-        true
+        let index = count_value(value)
+        let changed = s.playlist_index != index
+        s.playlist_index = index
+        changed
     } else if token == TOK_SPEED {
-        s.speed = if value.is_finite() && value > 0.0 { value } else { 1.0 }
-        true
+        let next = if value.is_finite() && value > 0.0 { value } else { 1.0 }
+        let changed = s.speed != next
+        s.speed = next
+        changed
     } else if token == TOK_CACHE_BUFFERING_STATE {
-        s.buffering_percent = if value.is_finite() {
+        let next = if value.is_finite() {
             std.f64.clamp(value, 0.0, 100.0)
         } else {
             0.0
         }
-        true
+        let changed = s.buffering_percent != next
+        s.buffering_percent = next
+        changed
     } else if token == TOK_VIDEO_ZOOM {
         if value.is_finite() {
-            s.zoom = std.f64.clamp(value, -10.0, 10.0)
-            true
+            let next = std.f64.clamp(value, -10.0, 10.0)
+            let changed = s.zoom != next
+            s.zoom = next
+            changed
         } else {
             false
         }
@@ -336,46 +370,60 @@ pub fn apply_number(mut s: controller.State, token: u64, value: f64) -> bool {
 }
 
 /// Apply an `Unset` property notification (property unavailable/cleared).
+/// Returns true only when a state field actually changed.
 pub fn apply_unset(mut s: controller.State, token: u64) -> bool {
     if token == TOK_TIME_POS {
+        let changed = s.time_pos != 0.0
         s.time_pos = 0.0
-        true
+        changed
     } else if token == TOK_DURATION {
+        let changed = s.duration != 0.0
         s.duration = 0.0
-        true
+        changed
     } else if token == TOK_MEDIA_TITLE {
+        let changed = s.title != ""
         s.title = ""
-        true
+        changed
     } else if token == TOK_FULLSCREEN {
+        let changed = s.fullscreen
         s.fullscreen = false
-        true
+        changed
     } else if token == TOK_PAUSED_FOR_CACHE {
+        let changed = s.buffering || s.buffering_percent != 0.0
         s.buffering = false
         s.buffering_percent = 0.0
-        true
+        changed
     } else if token == TOK_MOUSE_POS {
+        let changed = s.x != -1.0 || s.y != -1.0 || s.hovered
+            || s.pressed != controller.Target.None || s.press_video
         s.leave()
-        true
+        changed
     } else if token == TOK_OSD_DIMENSIONS {
+        let changed = s.w != 0.0 || s.h != 0.0
         s.w = 0.0
         s.h = 0.0
-        true
+        changed
     } else if token == TOK_PLAYLIST {
+        let changed = s.playlist.len() != 0
         s.playlist.clear()
-        true
+        changed
     } else if token == TOK_PLAYLIST_COUNT {
+        let changed = s.playlist_count != 0 || s.playlist_index != 0
         s.playlist_count = 0
         s.playlist_index = 0
-        true
+        changed
     } else if token == TOK_PLAYLIST_POS {
+        let changed = s.playlist_index != 0
         s.playlist_index = 0
-        true
+        changed
     } else if token == TOK_SPEED {
+        let changed = s.speed != 1.0
         s.speed = 1.0
-        true
+        changed
     } else if token == TOK_VIDEO_ZOOM {
+        let changed = s.zoom != 0.0
         s.zoom = 0.0
-        true
+        changed
     } else {
         false
     }
@@ -682,6 +730,16 @@ pub fn Outcome.message(o: Outcome) -> str {
     }
 }
 
+/// Minimum interval between overlay redraws when only playback time changed.
+/// Progress/time updates are coalesced to ~8 Hz; other state changes draw
+/// immediately.
+pub const TIME_RENDER_INTERVAL_NS: u64 = 125_000_000
+/// Loop tick while the fade animation is in flight (~30 Hz).
+pub const FADE_TICK_SECONDS: f64 = 0.033
+/// Idle wait cap when no fade is animating (auto-hide deadline and pending
+/// throttled renders shorten it further).
+pub const IDLE_WAIT_SECONDS: f64 = 0.25
+
 /// Runtime state carried across events (does not own the mpv handle).
 pub struct Session {
     pub state: controller.State = controller.State {}
@@ -691,6 +749,16 @@ pub struct Session {
     /// True after Esc/right-click explicitly hid the controls; suppresses
     /// auto-show (even while paused) until fresh activity arrives.
     pub hidden_by_user: bool = false
+    /// True when the rendered controller output may have changed since the
+    /// last overlay sync.
+    pub render_dirty: bool = true
+    /// True when the pending dirty change must draw immediately rather than
+    /// being coalesced with time-only progress updates.
+    pub render_urgent: bool = true
+    /// Monotonic nanoseconds of the last overlay sync attempt.
+    pub last_render_ns: u64 = 0
+    /// True once at least one overlay sync attempt ran (throttle baseline).
+    pub has_rendered: bool = false
     /// Tracked for the upcoming tracks/subtitle menu (not drawn yet).
     pub sub_visible: bool = true
     /// True once at least one file finished loading.
@@ -725,26 +793,139 @@ pub fn Session.touch(mut s: Session, now_ns: u64) {
     s.hidden_by_user = false
 }
 
+/// Mark rendered state as changed and require an immediate draw.
+pub fn Session.mark_dirty(mut s: Session) {
+    s.render_dirty = true
+    s.render_urgent = true
+}
+
+/// Mark a time-only progress change dirty; it may be coalesced with other
+/// time updates instead of forcing an immediate redraw.
+pub fn Session.mark_time_dirty(mut s: Session) {
+    s.render_dirty = true
+}
+
+/// Record that the overlay was synchronized at `now_ns` (or that nothing
+/// needed drawing/clearing because the controller is hidden).
+pub fn Session.mark_synced(mut s: Session, now_ns: u64) {
+    s.last_render_ns = now_ns
+    s.has_rendered = true
+    s.render_dirty = false
+    s.render_urgent = false
+}
+
+/// True when a render is allowed at `now_ns`: urgent changes draw immediately,
+/// time-only changes wait at least `TIME_RENDER_INTERVAL_NS` between frames.
+pub fn Session.render_due(s: Session, now_ns: u64) -> bool {
+    if !s.render_dirty { return false }
+    if s.render_urgent || !s.has_rendered { return true }
+    let since = if now_ns >= s.last_render_ns { now_ns - s.last_render_ns } else { 0 }
+    since >= TIME_RENDER_INTERVAL_NS
+}
+
+/// True while the fade animation still has to progress toward `want`.
+pub fn Session.fade_animating(s: Session, want: bool) -> bool {
+    if want {
+        s.state.fade < 1.0 || !s.state.visible
+    } else {
+        s.state.visible || s.state.fade > 0.0
+    }
+}
+
+/// Advance the controller fade by `dt` toward `want`, marking the overlay dirty
+/// only when visibility or fade opacity actually changed.
+pub fn Session.advance(mut s: Session, dt: f64, want: bool) {
+    let was_visible = s.state.visible
+    let was_fade = s.state.fade
+    // A long idle wait can end right as a fade starts (auto-hide deadline or
+    // hidden wake); cap that first step so the fade still animates smoothly.
+    let step_dt = dt
+    if (want && s.state.fade <= 0.0) || (!want && s.state.fade >= 1.0) {
+        if step_dt > FADE_TICK_SECONDS { step_dt = FADE_TICK_SECONDS }
+    }
+    s.state.advance(step_dt, want)
+    if s.state.visible != was_visible || s.state.fade != was_fade {
+        s.mark_dirty()
+    }
+}
+
+/// Seconds to wait for the next mpv event before the loop must wake on its
+/// own: fade animation ticks, the auto-hide deadline and a pending throttled
+/// time-only render can all shorten the idle poll interval.
+pub fn Session.wait_timeout(s: Session, now_ns: u64, want_visible: bool) -> f64 {
+    if s.fade_animating(want_visible) {
+        return FADE_TICK_SECONDS
+    }
+    let timeout = IDLE_WAIT_SECONDS
+    if want_visible && !s.hidden_by_user && !controls_active(s) {
+        let deadline = s.last_activity_ns.saturating_add(hide_delay_ns(s))
+        if deadline > now_ns {
+            let remaining = (deadline - now_ns).to_f64() / 1_000_000_000.0
+            if remaining < timeout { timeout = remaining }
+        } else {
+            return 0.0
+        }
+    }
+    if s.render_dirty && !s.render_urgent && s.has_rendered {
+        let due = s.last_render_ns.saturating_add(TIME_RENDER_INTERVAL_NS)
+        if due > now_ns {
+            let remaining = (due - now_ns).to_f64() / 1_000_000_000.0
+            if remaining < timeout { timeout = remaining }
+        } else {
+            return 0.0
+        }
+    }
+    timeout
+}
+
+priv fn hide_delay_ns(s: Session) -> u64 {
+    let hide_delay = if s.state.theme.hide_delay.is_finite() {
+        std.f64.clamp(s.state.theme.hide_delay, 0.0, 3600.0)
+    } else {
+        2.5
+    }
+    (hide_delay * 1_000_000_000.0).to_u64()
+}
+
+/// Controls keep the controller visible independent of the hide timer.
+priv fn controls_active(s: Session) -> bool {
+    s.state.menu_open
+        || s.state.pressed != controller.Target.None
+        || s.state.hover_target() != controller.Target.None
+        || s.state.paused
+        || s.state.buffering
+        || s.state.error != ""
+}
+
 /// Whether the controller should be visible at `now_ns`. An explicit user hide
 /// wins even over paused/menu/hover state until fresh activity clears it.
 pub fn Session.want_visible(s: Session, now_ns: u64) -> bool {
     if s.hidden_by_user {
         return false
     }
-    let hide_delay = if s.state.theme.hide_delay.is_finite() {
-        std.f64.clamp(s.state.theme.hide_delay, 0.0, 3600.0)
-    } else {
-        2.5
+    if controls_active(s) {
+        return true
     }
-    let delay_ns = (hide_delay * 1_000_000_000.0).to_u64()
+    let delay_ns = hide_delay_ns(s)
     let since = if now_ns >= s.last_activity_ns { now_ns - s.last_activity_ns } else { 0 }
-    let active = s.state.menu_open
-        || s.state.pressed != controller.Target.None
-        || s.state.hover_target() != controller.Target.None
-        || s.state.paused
-        || s.state.buffering
-        || s.state.error != ""
-    active || since < delay_ns
+    since < delay_ns
+}
+
+/// Mark pointer-driven dirty state only when the drawn output can change:
+/// hovered/target transitions, the seek tooltip (x matters over Seek), or an
+/// active seek/volume drag. Moving over empty video or within a button does
+/// not dirty the overlay.
+priv fn mark_pointer_dirty(mut s: Session, was_hovered: bool, was_target: controller.Target, was_pressed: controller.Target) {
+    if !s.state.shown() { return }
+    let target = s.state.hover_target()
+    let matters = was_hovered != s.state.hovered
+        || was_target != target
+        || target == controller.Target.Seek
+        || target == controller.Target.Volume
+        || was_pressed != s.state.pressed
+        || s.state.pressed == controller.Target.Seek
+        || s.state.pressed == controller.Target.Volume
+    if matters { s.mark_dirty() }
 }
 
 pub fn Session.handle_text(mut s: Session, token: u64, value: str, now_ns: u64) {
@@ -763,8 +944,17 @@ pub fn Session.handle_text(mut s: Session, token: u64, value: str, now_ns: u64) 
             }
             .None => {}
         }
+        let was_hovered = s.state.hovered
+        let was_target = if s.state.shown() { s.state.hover_target() } else { controller.Target.None }
+        let was_pressed = s.state.pressed
+        let changed = apply_text(mut s.state, token, value)
+        if changed {
+            mark_pointer_dirty(mut s, was_hovered, was_target, was_pressed)
+        }
+        return
     }
-    let _ = apply_text(mut s.state, token, value)
+    let changed = apply_text(mut s.state, token, value)
+    if changed { s.mark_dirty() }
 }
 
 /// Zoom step from one pinch distance to the next: log2 of the ratio, clamped so a
@@ -815,7 +1005,9 @@ pub fn Session.handle_number(mut s: Session, token: u64, value: f64) {
                 // A second finger cancels the touch-emulated left click: pinches
                 // and two-finger taps must zoom/do nothing, never toggle pause.
                 if count >= 2 {
+                    let had_press = s.state.pressed != controller.Target.None || s.state.press_video
                     controller.cancel_press(mut s.state)
+                    if had_press { s.mark_dirty() }
                 }
                 s.touch_count = count
                 reset_touch(mut s)
@@ -830,7 +1022,14 @@ pub fn Session.handle_number(mut s: Session, token: u64, value: f64) {
         recalc_pinch(mut s)
         return
     }
-    let _ = apply_number(mut s.state, token, value)
+    let changed = apply_number(mut s.state, token, value)
+    if changed {
+        if token == TOK_TIME_POS || token == TOK_DURATION {
+            s.mark_time_dirty()
+        } else {
+            s.mark_dirty()
+        }
+    }
 }
 
 pub fn Session.handle_unset(mut s: Session, token: u64) {
@@ -843,7 +1042,8 @@ pub fn Session.handle_unset(mut s: Session, token: u64) {
         reset_touch(mut s)
         return
     }
-    let _ = apply_unset(mut s.state, token)
+    let changed = apply_unset(mut s.state, token)
+    if changed { s.mark_dirty() }
 }
 
 /// Apply a zoom delta collected from a two-finger pinch.
@@ -876,6 +1076,7 @@ pub fn Session.execute(mut s: Session, p: mpv.Player, action: controller.Action)
             s.state.error = ""
         }
     }
+    s.mark_dirty()
     action is .Quit
 }
 
@@ -888,6 +1089,12 @@ priv fn apply_and_check(mut s: Session, p: mpv.Player, action: controller.Action
 priv fn refresh_pointer(p: mpv.Player, mut s: Session) needs { mpv.Lib, std.Unsafe } {
     let .Some(raw) = mpv.Player.get_property(p, "mouse-pos") else { return }
     let .Some(m) = input.parse_mouse_pos(raw) else { return }
+    let was_x = s.state.x
+    let was_y = s.state.y
+    let was_hovered = s.state.hovered
+    let was_target = if s.state.shown() { s.state.hover_target() } else { controller.Target.None }
+    let was_pressed = s.state.pressed
+    let was_press_video = s.state.press_video
     let inside = m.x >= 0.0 && m.y >= 0.0
     if inside { s.state.pointer(m.x, m.y) }
     if m.hovered || (inside && s.state.pressed == controller.Target.None) {
@@ -898,6 +1105,13 @@ priv fn refresh_pointer(p: mpv.Player, mut s: Session) needs { mpv.Lib, std.Unsa
         s.state.leave()
     } else {
         s.state.set_hovered(false)
+    }
+    let changed = s.state.x != was_x || s.state.y != was_y
+        || s.state.hovered != was_hovered
+        || s.state.pressed != was_pressed
+        || s.state.press_video != was_press_video
+    if changed {
+        mark_pointer_dirty(mut s, was_hovered, was_target, was_pressed)
     }
 }
 
@@ -923,6 +1137,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
             s.state.hide()
             s.hidden_by_user = true
             s.last_activity_ns = now_ns
+            s.mark_dirty()
         }
         return false
     }
@@ -934,22 +1149,27 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
         if ev.released() {
             if ev.canceled {
                 controller.cancel_press(mut s.state)
+                s.mark_dirty()
                 return false
             }
             let action = controller.release(mut s.state, s.state.x, s.state.y)
+            s.mark_dirty()
             return apply_and_check(mut s, p, action)
         }
         if ev.pressed() {
             if ev.canceled {
                 controller.cancel_press(mut s.state)
+                s.mark_dirty()
                 return false
             }
             // First click while hidden: show immediately so hit-testing uses the
             // current layout/pointer instead of swallowing the click.
             if !s.state.shown() {
                 s.state.show()
+                s.mark_dirty()
             }
             let action = controller.press(mut s.state, s.state.x, s.state.y)
+            s.mark_dirty()
             return apply_and_check(mut s, p, action)
         }
         false
@@ -965,6 +1185,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
             // First wheel while hidden must reach the control under the pointer.
             if !s.state.shown() {
                 s.state.show()
+                s.mark_dirty()
             }
             let action = controller.wheel(s.state, s.state.x, s.state.y, delta)
             return apply_and_check(mut s, p, action)
@@ -976,6 +1197,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
             let delta = if ev.name == input.ZOOM_IN_BINDING { 0.1 * step } else { -0.1 * step }
             if !s.state.shown() {
                 s.state.show()
+                s.mark_dirty()
             }
             return apply_and_check(mut s, p, controller.Action.ZoomBy(delta))
         }
@@ -1058,10 +1280,12 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         .Loaded => {
             s.loaded_any = true
             s.touch(now_ns)
+            s.mark_dirty()
             Flow.Continue
         }
         .Seeked => {
             s.touch(now_ns)
+            s.mark_dirty()
             Flow.Continue
         }
         .PlaybackRestart => Flow.Continue,
@@ -1069,6 +1293,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             .Failed(msg) => {
                 s.last_error = msg.clone()
                 s.state.error = "Playback error: ${msg}"
+                s.mark_dirty()
                 if has_playlist_entry(p) {
                     Flow.Continue
                 } else {
@@ -1082,14 +1307,36 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
     }
 }
 
+/// Synchronize the overlay when the rendered state changed. Hidden states with
+/// nothing left to clear need no draw at all; time-only changes are throttled
+/// by `render_due`. A failed send stays dirty so the next wake retries it.
+priv fn sync_overlay(mut s: Session, p: mpv.Player, now_ns: u64) needs { mpv.Lib, std.Unsafe } {
+    if !s.render_dirty { return }
+    if !s.state.shown() && !s.overlay.shown {
+        s.mark_synced(now_ns)
+        return
+    }
+    if !s.render_due(now_ns) { return }
+    let status = s.overlay.sync(p, s.state)
+    match status {
+        .Failed(_) => {
+            s.mark_synced(now_ns)
+            s.mark_dirty()
+        }
+        _ => s.mark_synced(now_ns),
+    }
+}
+
 /// Run the player event loop until mpv shuts down, the user quits, or
 /// playback fails. Fades are driven by `std.sys.Clock`; the overlay is
-/// synchronized every tick but only sent when the drawn ASS changes.
+/// redrawn only when rendered state changes (time-only updates are coalesced),
+/// and the wait timeout follows fade animation, the auto-hide deadline and any
+/// pending throttled render. mpv events wake the wait immediately.
 pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe, std.sys.Clock } {
     let start = std.sys.Clock.now()
     s.last_activity_ns = start
     let last_tick = start
-    let _ = s.overlay.sync(p, s.state)
+    sync_overlay(mut s, p, start)
     let outcome: Outcome = loop {
         let now = std.sys.Clock.now()
         let dt = if now > last_tick {
@@ -1100,10 +1347,10 @@ pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe
         last_tick = now
 
         let want_visible = s.want_visible(now)
-        s.state.advance(dt, want_visible)
-        let _ = s.overlay.sync(p, s.state)
+        s.advance(dt, want_visible)
+        sync_overlay(mut s, p, now)
 
-        let timeout = if s.state.visible || s.state.fade > 0.0 { 0.033 } else { 0.25 }
+        let timeout = s.wait_timeout(now, want_visible)
         let ev = mpv.Player.wait(p, timeout)
         let flow = handle_event(mut s, p, ev, std.sys.Clock.now())
         match flow {
