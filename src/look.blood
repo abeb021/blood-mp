@@ -1,0 +1,125 @@
+/// Theme constants and scalar helpers for the default "blood" look: dark translucent
+/// surfaces, one red accent and light text. Lengths are layout units at scale 1 (a
+/// 1280x720 OSD); the controller scales them with the viewport size.
+namespace look
+
+/// A color in RGB hex (`RRGGBB`) plus an opacity from 0 (clear) to 1 (solid).
+pub struct Ink {
+    pub rgb: str
+    pub opacity: f64 = 1.0
+}
+
+/// Complete look for v1. Fields are public: copy `Theme {}` and tweak what you need.
+pub struct Theme {
+    pub font: str = "Noto Sans"
+    pub mono: str = "Noto Sans Mono"
+
+    /// Bottom bar surface.
+    pub bar: Ink = Ink { rgb: "0E1116", opacity: 0.88 }
+    /// Menu panel and buffering pill.
+    pub panel: Ink = Ink { rgb: "141920", opacity: 0.96 }
+    /// Seek time tooltip and badges.
+    pub tooltip: Ink = Ink { rgb: "0B0E12", opacity: 0.96 }
+    /// Hovered or active button plate.
+    pub surface: Ink = Ink { rgb: "232B35", opacity: 0.96 }
+    /// Seek progress, knob, active playlist row and title marker.
+    pub accent: Ink = Ink { rgb: "E5383B", opacity: 1.0 }
+    pub text: Ink = Ink { rgb: "F4F6F9", opacity: 1.0 }
+    pub dim: Ink = Ink { rgb: "9AA5B1", opacity: 1.0 }
+    pub track: Ink = Ink { rgb: "FFFFFF", opacity: 0.20 }
+    pub hairline: Ink = Ink { rgb: "FFFFFF", opacity: 0.10 }
+    pub shadow: Ink = Ink { rgb: "000000", opacity: 0.45 }
+
+    /// Multiplier applied on top of the responsive viewport scale.
+    pub scale: f64 = 1.0
+
+    pub bar_height: f64 = 64.0
+    pub bar_margin: f64 = 16.0
+    pub bar_padding: f64 = 10.0
+    pub bar_padding_y: f64 = 4.0
+    pub bar_radius: f64 = 14.0
+    pub bar_gap: f64 = 2.0
+    pub button: f64 = 34.0
+    pub seek_top: f64 = 3.0
+    pub seek_height: f64 = 22.0
+    pub seek_track: f64 = 4.0
+    pub seek_knob: f64 = 5.5
+    pub volume_gap: f64 = 4.0
+    pub volume_width: f64 = 72.0
+    pub volume_knob: f64 = 4.0
+    pub volume_track: f64 = 3.0
+    pub text_size: f64 = 14.0
+    pub small_size: f64 = 12.0
+    pub title_size: f64 = 18.0
+    pub title_height: f64 = 34.0
+    pub title_pad_left: f64 = 11.0
+    pub title_pad_right: f64 = 12.0
+    pub title_dot: f64 = 3.5
+    pub title_dot_gap: f64 = 7.0
+    pub panel_width: f64 = 300.0
+    pub panel_padding: f64 = 10.0
+    pub panel_header: f64 = 32.0
+    pub panel_row: f64 = 34.0
+    pub panel_gap: f64 = 8.0
+    pub panel_rows_max: u64 = 8
+    pub panel_radius: f64 = 12.0
+    pub tooltip_height: f64 = 28.0
+    pub tooltip_gap: f64 = 10.0
+    pub tooltip_padding: f64 = 10.0
+    pub buffering_height: f64 = 34.0
+    pub buffering_padding: f64 = 16.0
+    pub badge_height: f64 = 26.0
+    pub badge_padding: f64 = 10.0
+    pub fade_seconds: f64 = 0.18
+    pub hide_delay: f64 = 2.5
+}
+
+/// The stock "blood" theme (same values as `Theme {}`).
+pub fn blood() -> Theme { Theme {} }
+
+/// Clamp to 0..1; NaN becomes 0.
+pub fn clamp01(v: f64) -> f64 {
+    if v != v { return 0.0 }
+    std.f64.clamp(v, 0.0, 1.0)
+}
+
+/// Linear interpolation with `t` clamped to 0..1.
+pub fn lerp(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * clamp01(t) }
+
+/// Smoothstep easing on 0..1.
+pub fn smooth(t: f64) -> f64 {
+    let x = clamp01(t)
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Opacity multiplier for a fade progress from 0 (hidden) to 1 (shown), eased.
+pub fn fade_alpha(fade: f64) -> f64 { smooth(fade) }
+
+/// Copy of `ink` with its opacity multiplied by `factor` (both clamped).
+pub fn Ink.fade(ink: Ink, factor: f64) -> Ink {
+    Ink { rgb: ink.rgb.clone(), opacity: clamp01(ink.opacity * clamp01(factor)) }
+}
+
+/// Normalize `#RRGGBB` or `RRGGBB` (case-insensitive) to upper-case `RRGGBB`.
+pub fn parse_rgb(text: str) -> Option<str> {
+    let raw = std.text.trim(text)
+    let body = if raw.starts_with("#") { raw[1..].clone() } else { raw.clone() }
+    let hex = std.text.upper(body)
+    if hex.len() != 6 { return .None }
+    for i in 0..6 {
+        if !std.text.is_ascii_hexdigit(hex.byte(i)) { return .None }
+    }
+    .Some(hex)
+}
+
+/// OSD pixels per layout unit for a viewport: 1.0 at 1280x720, growing up to 2.2 on large
+/// windows, shrinking to 0.6 on small ones. Tiny viewports also shrink so the bar (at most
+/// 64 units high) always fits inside the window.
+pub fn Theme.scale_for(t: Theme, w: f64, h: f64) -> f64 {
+    if !(w > 0.0) || !(h > 0.0) || !w.is_finite() || !h.is_finite() { return 0.0 }
+    let fit = std.f64.clamp(std.f64.min(w / 720.0, h / 720.0), 0.6, 2.2)
+    let guard = std.f64.min(h / 96.0, w / 200.0)
+    let unit = std.f64.min(fit, guard)
+    let extra = if t.scale > 0.0 && t.scale.is_finite() { std.f64.clamp(t.scale, 0.5, 3.0) } else { 1.0 }
+    unit * extra
+}
