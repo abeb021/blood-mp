@@ -1037,3 +1037,426 @@ test "dragging the volume knob follows the pointer" {
     let action = release(mut s, vx0 + vw * 0.25, y)
     if action is .SetVolume(v) { assert near(v, 25.0) } else { assert false }
 }
+
+test "state.apply seek clamps safely with invalid durations and extreme times" {
+    for duration in [0.0f64, -5.0, nan(), inf(), -inf()] {
+        for t in [-5.0f64, 0.0, -0.0, nan(), inf(), -inf(), 1e308, -1e308] {
+            let s = sample(1280.0, 720.0)
+            s.duration = duration
+            s.time_pos = 10.0
+            s.apply(.SeekTo(t))
+            if t.is_finite() {
+                assert s.time_pos.is_finite() && s.time_pos >= 0.0
+                if t > 0.0 { assert s.time_pos == t } else { assert s.time_pos == 0.0 }
+            } else {
+                assert s.time_pos == 10.0
+            }
+        }
+    }
+
+    // Known duration clamps to 0..duration; non-finite seeks are ignored.
+    let s = sample(1280.0, 720.0)
+    s.duration = 600.0
+    s.apply(.SeekTo(-5.0))
+    assert s.time_pos == 0.0
+    s.apply(.SeekTo(700.0))
+    assert s.time_pos == 600.0
+    s.apply(.SeekTo(30.0))
+    assert s.time_pos == 30.0
+    s.apply(.SeekTo(nan()))
+    s.apply(.SeekTo(inf()))
+    s.apply(.SeekTo(-inf()))
+    assert s.time_pos == 30.0
+
+    // Unknown duration: negatives clamp to zero, positive values are kept.
+    s.duration = 0.0
+    s.apply(.SeekTo(-5.0))
+    assert s.time_pos == 0.0
+    s.apply(.SeekTo(42.0))
+    assert s.time_pos == 42.0
+    s.duration = nan()
+    s.apply(.SeekTo(-1.0))
+    assert s.time_pos == 0.0
+    s.apply(.SeekTo(1e308))
+    assert s.time_pos == 1e308
+}
+
+test "state.apply speed and zoom survive non-finite and huge operands" {
+    let s = sample(1280.0, 720.0)
+    for v in [nan(), inf(), -inf(), -1e308, -1.0, -0.0, 0.0, 0.25, 1.0, 4.0, 1e308] {
+        s.speed = v
+        s.apply(.SpeedBy(v))
+        s.apply(.SpeedBy(1e308))
+        s.apply(.SpeedBy(-1e308))
+        s.zoom = v
+        s.apply(.ZoomBy(v))
+        s.apply(.ZoomBy(1e308))
+        s.apply(.ZoomBy(-1e308))
+        let out = s.draw()
+        assert out == "" || out.starts_with("{")
+    }
+
+    let z = sample(1280.0, 720.0)
+    z.speed = 1.0
+    z.apply(.SpeedBy(1e308))
+    assert near(z.speed, 4.0)
+    z.apply(.SpeedBy(-1e308))
+    assert near(z.speed, 0.25)
+    z.zoom = 0.0
+    z.apply(.ZoomBy(1e308))
+    assert near(z.zoom, 10.0)
+    z.apply(.ZoomBy(-1e308))
+    assert near(z.zoom, -10.0)
+    // Non-finite starting values are left untouched (no trap / no NaN propagation).
+    z.speed = nan()
+    z.apply(.SpeedBy(1.0))
+    assert z.speed != z.speed
+    z.zoom = inf()
+    z.apply(.ZoomBy(1.0))
+    assert z.zoom == inf()
+}
+
+test "playlist index and count extremes never overflow or allocate unbounded rows" {
+    for count in [0u64, 1, 2, 3, 8, 9, 20, std.u64.MAX - 1, std.u64.MAX] {
+        for index in [0u64, 1, 2, 7, 8, 19, std.u64.MAX - 2, std.u64.MAX - 1, std.u64.MAX] {
+            let s = sample(1280.0, 720.0)
+            s.playlist_count = count
+            s.playlist_index = index
+            s.playlist = []
+            s.menu_open = true
+            s.error = "Playback error: test"
+            let expect_prev = count > 1 && index > 0
+            let expect_next = if count > 1 { index < count - 1 } else { false }
+            assert s.enabled(Target.Previous) == expect_prev
+            assert s.enabled(Target.Next) == expect_next
+            let _ = s.enabled(Target.Row(std.u64.MAX))
+            let _ = s.enabled(Target.Row(index))
+            assert !s.enabled(Target.Row(std.u64.MAX))
+            assert s.enabled(Target.Row(std.u64.MAX - 1)) == (count == std.u64.MAX)
+
+            let l = s.layout()
+            assert l.row_count <= 64
+            assert l.rows.len() <= 64
+            assert l.row_count == l.rows.len()
+            assert l.row_first <= count
+            assert l.row_first + l.row_count <= count
+            for i in 0..l.rows.len() {
+                let spot = l.rows[i]
+                assert spot.target == Target.Row(l.row_first + i)
+                assert inside(spot.rect, 1280.0, 720.0)
+                let (cx, cy) = center_of(spot.rect)
+                assert hit(s, cx, cy) == spot.target
+            }
+            let out = s.draw()
+            assert out.len() > 0 && out.len() < 100_000
+            let _ = hit(s, nan(), nan())
+            let _ = s.hover_target()
+            let _ = press(mut s, 640.0, 350.0)
+            let _ = release(mut s, 640.0, 350.0)
+            let _ = wheel(s, 640.0, 640.0, 1.0)
+            let _ = wheel(s, 640.0, 640.0, 1e308)
+        }
+    }
+
+    // PlaylistPlay with extreme indices never traps or unbounded-allocates.
+    let a = sample(1280.0, 720.0)
+    a.playlist_count = 0
+    a.apply(.PlaylistPlay(std.u64.MAX))
+    a.menu_open = true
+    let la = a.layout()
+    assert la.row_count == 0 && la.rows.len() == 0
+    assert a.draw().len() < 100_000
+    a.playlist_count = std.u64.MAX
+    a.apply(.PlaylistPlay(std.u64.MAX - 1))
+    assert a.playlist_index == std.u64.MAX - 1
+    let lb = a.layout()
+    assert lb.row_count <= 64 && lb.rows.len() <= 64
+    assert a.draw().len() < 100_000
+}
+
+test "extreme numeric state and pointer values never trap" {
+    let vals: Vec<f64> = [nan(), inf(), -inf(), -1e308, -5.0, -0.0, 0.0, 1e-300, 1.0, 1e308]
+    for v in vals {
+        let s = sample(1280.0, 720.0)
+        s.time_pos = v
+        s.duration = v
+        s.volume = v
+        s.buffering_percent = v
+        s.speed = v
+        s.zoom = v
+        s.fade = v
+        s.x = v
+        s.y = v
+        s.buffering = true
+        s.menu_open = true
+        s.playlist_index = std.u64.MAX
+        s.playlist_count = std.u64.MAX
+        s.title = "Extreme"
+        s.error = "Extreme error"
+        let l = s.layout()
+        assert l.rows.len() <= 64
+        let _ = s.hover_target()
+        let _ = hit(s, v, v)
+        let _ = s.enabled(Target.Seek)
+        let _ = s.enabled(Target.Next)
+        let out = s.draw()
+        assert out == "" || out.starts_with("{")
+        assert out.len() < 200_000
+
+        let p = sample(1280.0, 720.0)
+        p.time_pos = v
+        p.duration = v
+        p.volume = v
+        let _ = seek_seconds(p, v)
+        let _ = volume_at(p, v)
+        let _ = action_for(p, Target.Seek, v, 10.0, v)
+        let _ = action_for(p, Target.Volume, v, 10.0, v)
+        let _ = key_action(p, "END")
+        let _ = press(mut p, v, v)
+        let _ = release(mut p, v, v)
+        let _ = wheel(s, v, v, v)
+        let _ = wheel(s, l.bar.x + l.bar.w / 2.0, l.bar.y + l.bar.h - 1.5 * l.scale, 1e308)
+    }
+
+    // Degenerate viewport dimensions.
+    for wh in [nan(), inf(), -inf(), -1.0, 0.0, 1e-12, 1.0, 1e6, 1e308] {
+        let s = sample(wh, wh)
+        s.title = "Extreme"
+        s.menu_open = true
+        let l = s.layout()
+        assert l.rows.len() <= 64
+        let out = s.draw()
+        assert out.len() < 1_000_000
+        let _ = hit(s, 5.0, 5.0)
+        let _ = press(mut s, 5.0, 5.0)
+        let _ = release(mut s, 5.0, 5.0)
+        let _ = wheel(s, 5.0, 5.0, 1.0)
+    }
+}
+
+test "degenerate themes are sanitized without traps or unbounded rows" {
+    let vals: Vec<f64> = [nan(), inf(), -inf(), -1e308, -10.0, -0.0, 0.0, 1e-300, 0.5, 1.0, 34.0, 1e308]
+    for v in vals {
+        let th = look.Theme {
+            bar_height: v,
+            bar_margin: v,
+            bar_padding: v,
+            bar_padding_y: v,
+            bar_radius: v,
+            bar_gap: v,
+            button: v,
+            seek_top: v,
+            seek_height: v,
+            seek_track: v,
+            seek_knob: v,
+            volume_gap: v,
+            volume_width: v,
+            volume_knob: v,
+            volume_track: v,
+            text_size: v,
+            small_size: v,
+            title_size: v,
+            title_height: v,
+            title_gap: v,
+            title_pad_left: v,
+            title_pad_right: v,
+            title_dot: v,
+            title_dot_gap: v,
+            panel_width: v,
+            panel_padding: v,
+            panel_header: v,
+            panel_row: v,
+            panel_rows_max: std.u64.MAX,
+            panel_gap: v,
+            panel_radius: v,
+            tooltip_height: v,
+            tooltip_gap: v,
+            tooltip_padding: v,
+            buffering_height: v,
+            buffering_padding: v,
+            badge_height: v,
+            badge_padding: v,
+            scale: v,
+            fade_seconds: v,
+        }
+        let s = State {
+            w: 1280.0,
+            h: 720.0,
+            title: "Theme",
+            error: "Playback error: theme",
+            time_pos: 30.0,
+            duration: 60.0,
+            playlist_count: std.u64.MAX,
+            playlist_index: std.u64.MAX,
+            menu_open: true,
+            buffering: true,
+            buffering_percent: 50.0,
+            speed: 1.5,
+            zoom: 0.5,
+            theme: th,
+        }
+        let l = s.layout()
+        assert l.rows.len() <= 64
+        assert l.row_count == l.rows.len()
+        assert l.bar.x.is_finite() && l.bar.y.is_finite()
+        assert l.bar.w.is_finite() && l.bar.h.is_finite()
+        assert l.error_pill.x.is_finite() && l.error_pill.y.is_finite()
+        assert l.error_pill.w.is_finite() && l.error_pill.h.is_finite()
+        let out = s.draw()
+        assert out == "" || out.starts_with("{")
+        assert out.len() < 500_000
+        let _ = hit(s, 640.0, 360.0)
+        let _ = s.hover_target()
+        let _ = press(mut s, 640.0, 360.0)
+        let _ = release(mut s, 640.0, 360.0)
+        let _ = wheel(s, 640.0, 640.0, 1.0)
+        for t in [Target.Previous, Target.Next, Target.Seek, Target.Row(0), Target.Row(std.u64.MAX)] {
+            let _ = s.enabled(t)
+        }
+        s.advance(0.016, false)
+        s.advance(0.016, true)
+    }
+}
+
+test "truncation is budget-driven and bounds huge titles, labels and errors" {
+    let huge = std.text.repeat("A", 1_048_576)
+    let cut = truncate(huge, 14.0, 200.0)
+    assert cut.starts_with("AAAA")
+    assert cut.ends_with("…")
+    assert cut.len() < 64
+    assert text_width(cut, 14.0) <= 200.0 + 0.001
+
+    let s = sample(1280.0, 720.0)
+    s.title = huge.clone()
+    let out = s.draw()
+    assert out.len() < 50_000
+    assert out.contains("AAAA")
+    assert out.contains("…")
+    assert !out.contains(std.text.repeat("A", 200))
+
+    let p = sample(1280.0, 720.0)
+    p.menu_open = true
+    let labels: Vec<str> = [huge.clone()]
+    p.playlist = labels
+    p.playlist_count = 1
+    p.playlist_index = 0
+    let pout = p.draw()
+    assert pout.len() < 50_000
+    assert pout.contains("…")
+    assert !pout.contains(std.text.repeat("A", 200))
+
+    let e = sample(1280.0, 720.0)
+    e.error = "Playback error: ${huge}"
+    let eout = e.draw()
+    assert eout.len() < 50_000
+    assert eout.contains("Playback error: ")
+    assert eout.contains("…")
+    assert !eout.contains(std.text.repeat("A", 200))
+    assert e.layout().error_text.len() < 1000
+}
+
+test "error pill appears, truncates and clears without affecting hit testing" {
+    let s = sample(1280.0, 720.0)
+    let base_layout = s.layout()
+    let base = s.draw()
+    assert !base.contains("Playback error")
+    assert base_layout.error_pill.w == 0.0
+    assert base_layout.error_text == ""
+
+    s.error = "Playback error: cannot open file"
+    let l = s.layout()
+    assert l.error_pill.w > 0.0 && l.error_pill.h > 0.0
+    assert l.error_text == "Playback error: cannot open file"
+    assert inside(l.error_pill, 1280.0, 720.0)
+    assert disjoint(l.error_pill, l.bar)
+    assert disjoint(l.error_pill, l.title)
+    let out = s.draw()
+    assert out.contains("Playback error: cannot open file")
+    // Hit-testing spots are unchanged: the pill is informational only.
+    assert l.spots.len() == base_layout.spots.len()
+    let (ex, ey) = center_of(l.error_pill)
+    assert hit(s, ex, ey) == Target.None
+
+    // Long errors truncate with an ellipsis and stay inside the viewport.
+    s.error = "Playback error: ${std.text.repeat("x", 5000)}"
+    let ll = s.layout()
+    assert ll.error_text.ends_with("…")
+    assert ll.error_text.len() < 500
+    assert inside(ll.error_pill, 1280.0, 720.0)
+    assert s.draw().contains("…")
+
+    // Open playlist panel: the pill stays left of it and clear of title/bar.
+    s.error = "Playback error: cannot open file"
+    s.menu_open = true
+    let lm = s.layout()
+    assert lm.panel.w > 0.0
+    assert lm.error_pill.w > 0.0
+    assert disjoint(lm.error_pill, lm.panel)
+    assert disjoint(lm.error_pill, lm.title)
+    assert disjoint(lm.error_pill, lm.bar)
+
+    // Small windows either fit it inside the viewport or hide it.
+    for size in [(640.0f64, 360.0f64), (320.0, 180.0), (240.0, 140.0), (160.0, 90.0), (100.0, 60.0), (96.0, 60.0)] {
+        let w = sample(size.0, size.1)
+        w.error = "Playback error: cannot open file"
+        let lw = w.layout()
+        if lw.error_pill.w > 0.0 {
+            assert inside(lw.error_pill, size.0, size.1)
+            assert lw.error_text != ""
+            assert disjoint(lw.error_pill, lw.bar)
+            if lw.title.w > 0.0 { assert disjoint(lw.error_pill, lw.title) }
+            assert w.draw().contains("Playback error") || w.draw().contains("…")
+        }
+    }
+    let small = sample(320.0, 180.0)
+    small.error = "Playback error"
+    assert small.layout().error_pill.w > 0.0
+    assert small.draw().contains("Playback error")
+
+    // Clearing restores the original draw exactly.
+    s.menu_open = false
+    s.error = ""
+    assert s.layout().error_pill.w == 0.0
+    assert s.draw() == base
+    assert s.layout().spots.len() == base_layout.spots.len()
+}
+
+test "fade duration zero snaps instantly and invalid durations keep default" {
+    let s = sample(1280.0, 720.0)
+    s.theme.fade_seconds = 0.0
+    s.show()
+    s.advance(0.0001, false)
+    assert !s.visible && s.fade == 0.0
+    assert s.draw() == ""
+    // Snapping does not require a positive timestep.
+    s.advance(0.0, true)
+    assert s.visible && s.fade == 1.0
+    assert s.draw() != ""
+    s.advance(nan(), false)
+    assert !s.visible && s.fade == 0.0
+    s.advance(0.0001, true)
+    assert s.visible && s.fade == 1.0
+    assert s.draw() != ""
+    s.fade = 0.4
+    s.advance(0.001, true)
+    assert s.visible && s.fade == 1.0
+    s.fade = 0.4
+    s.advance(0.001, false)
+    assert !s.visible && s.fade == 0.0
+
+    for bad in [-1.0f64, nan(), inf(), -inf()] {
+        let b = sample(1280.0, 720.0)
+        b.theme.fade_seconds = bad
+        b.show()
+        b.advance(0.09, false)
+        assert b.visible && near(b.fade, 0.5)
+        b.advance(0.09, false)
+        assert !b.visible && b.fade == 0.0
+        b.visible = true
+        b.fade = 0.0
+        b.advance(0.09, true)
+        assert b.shown() && near(b.fade, 0.5)
+        b.advance(0.09, true)
+        assert near(b.fade, 1.0)
+    }
+}
