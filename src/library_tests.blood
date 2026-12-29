@@ -1,0 +1,615 @@
+namespace library
+
+test "library: is_url recognizes network schemes case-insensitively" {
+    assert is_url("http://example.com/a.mkv")
+    assert is_url("https://example.com/a.mkv?x=1")
+    assert is_url("HTTPS://EXAMPLE.COM/x")
+    assert is_url("rtsp://camera.local/stream")
+    assert is_url("RTMP://host/app/stream")
+    assert is_url("rtmps://host/app/stream")
+    assert is_url("ftp://host/file.mkv")
+    assert is_url("sftp://host/file.mkv")
+    assert is_url("smb://server/share/movie.mp4")
+    assert is_url("file:///tmp/movie.mkv")
+    assert is_url("FILE:///tmp/movie.mkv")
+    assert is_url("magnet:?xt=urn:btih:abcdef")
+    assert is_url("MAGNET:?xt=urn:btih:abcdef")
+    assert is_url("mms://host/stream")
+    assert is_url("mmsh://host/stream")
+}
+
+test "library: is_url rejects local paths, drive letters and malformed urls" {
+    assert !is_url("")
+    assert !is_url("/tmp/movie.mkv")
+    assert !is_url("movie.mkv")
+    assert !is_url("C:\\Movies\\movie.mkv")
+    assert !is_url("C:/Movies/movie.mkv")
+    assert !is_url("D:\\")
+    assert !is_url("1http://example.com")
+    assert !is_url("http://")
+    assert !is_url("http:///")
+    assert !is_url("http:// ")
+    assert !is_url("https://\t")
+    assert !is_url("unknown://host/x")
+    assert !is_url("magnet:")
+    assert !is_url("magnet:?")
+    assert !is_url("magnet:? ")
+    assert !is_url("http:/example.com")
+    assert !is_url("://example.com")
+}
+
+test "library: expand_path expands only leading tilde with home" {
+    assert expand_path("~", "/home/u") == "/home/u"
+    assert expand_path("~/Videos/a.mkv", "/home/u") == "/home/u/Videos/a.mkv"
+    assert expand_path("~/Videos/a.mkv", "/home/u/") == "/home/u/Videos/a.mkv"
+    assert expand_path("~", "/") == "/"
+    assert expand_path("~bob/a.mkv", "/home/u") == "~bob/a.mkv"
+    assert expand_path("a/~b", "/home/u") == "a/~b"
+    assert expand_path("/abs/a.mkv", "/home/u") == "/abs/a.mkv"
+    assert expand_path("rel/a.mkv", "/home/u") == "rel/a.mkv"
+    assert expand_path("", "/home/u") == ""
+    // No home available: leave the input untouched.
+    assert expand_path("~", "") == "~"
+    assert expand_path("~/x", "") == "~/x"
+}
+
+test "library: file_url_to_path decodes local file urls" {
+    assert file_url_to_path("file:///tmp/My%20Movie.mkv") == .Some("/tmp/My Movie.mkv")
+    assert file_url_to_path("FILE:///home/u/a.mkv") == .Some("/home/u/a.mkv")
+    assert file_url_to_path("file://localhost/tmp/a%2Bb.mkv") == .Some("/tmp/a+b.mkv")
+    assert file_url_to_path("file://localhost") == .Some("/")
+    assert file_url_to_path("file:///tmp/caf%C3%A9.mkv") == .Some("/tmp/café.mkv")
+    assert file_url_to_path("file:///tmp/a%2Fb") == .Some("/tmp/a/b")
+    // Invalid escapes stay literal.
+    assert file_url_to_path("file:///tmp/100%ZZ") == .Some("/tmp/100%ZZ")
+    assert file_url_to_path("file:///tmp/end%") == .Some("/tmp/end%")
+    // Non-local hosts become UNC-style paths.
+    assert file_url_to_path("file://server/share/My%20File.mkv") == .Some("//server/share/My File.mkv")
+    assert file_url_to_path("file://server") == .Some("//server")
+    // Not file URLs / empty.
+    assert file_url_to_path("http://example.com/a") is .None
+    assert file_url_to_path("/tmp/a.mkv") is .None
+    assert file_url_to_path("file://") is .None
+    assert file_url_to_path("file:/tmp/a") is .None
+}
+
+test "library: path_join and dirname/basename/stem/extension" {
+    assert path_join("/media", "ep1.mkv") == "/media/ep1.mkv"
+    assert path_join("/media/", "ep1.mkv") == "/media/ep1.mkv"
+    assert path_join("/", "ep1.mkv") == "/ep1.mkv"
+    assert path_join("", "ep1.mkv") == "ep1.mkv"
+    assert path_join("/media", "") == "/media"
+    assert path_join("/media", "/abs/x.mkv") == "/abs/x.mkv"
+
+    assert dirname("/a/b/c.mkv") == "/a/b"
+    assert dirname("/a/b/") == "/a"
+    assert dirname("/a") == "/"
+    assert dirname("/") == "/"
+    assert dirname("a.mkv") == ""
+    assert dirname("a/b") == "a"
+    assert dirname("a//b") == "a"
+    assert dirname("") == ""
+
+    assert basename("/a/b/c.mkv") == "c.mkv"
+    assert basename("/a/b/") == "b"
+    assert basename("a.mkv") == "a.mkv"
+    assert basename("/") == "/"
+    assert basename("") == ""
+
+    assert stem("/a/episode.tar.gz") == "episode.tar"
+    assert stem("movie.mkv") == "movie"
+    assert stem(".bashrc") == ".bashrc"
+    assert stem("dir/.hidden.mkv") == ".hidden"
+    assert stem("noext") == "noext"
+    assert stem("/") == "/"
+    assert stem("") == ""
+
+    assert extension_lower("/a/B.MKV") == "mkv"
+    assert extension_lower("archive.tar.GZ") == "gz"
+    assert extension_lower(".bashrc") == ""
+    assert extension_lower("noext") == ""
+    assert extension_lower("trailing.") == ""
+    assert extension_lower("/a/b/") == ""
+    assert extension_lower("") == ""
+}
+
+test "library: media and playlist extension detection" {
+    for p in [
+        "a.mp4", "b.MKV", "c.webm", "d.ogg", "e.ogv", "f.mov", "g.avi", "h.flv",
+        "i.mpeg", "j.mpg", "k.ts", "l.m2ts", "m.m4v", "n.wmv", "o.asf", "p.3gp",
+        "q.mp3", "r.flac", "s.opus", "t.wav", "u.m4a", "v.aac", "w.oga", "x.mka",
+        "y.wma", "z.aiff", "song.APE",
+    ] {
+        assert is_media_path(p)
+    }
+    assert is_media_path("/tmp/Show.S01E02.1080p.WEB-DL.mkv")
+    for p in [
+        "subs.srt", "captions.vtt", "sub.ass", "notes.txt", "cover.jpg",
+        "playlist.m3u", "file", ".mp4", "", "archive.zip", "dir.mkv/readme",
+        "video.mkv.part",
+    ] {
+        assert !is_media_path(p)
+    }
+    assert is_playlist_path("mix.m3u")
+    assert is_playlist_path("MIX.M3U8")
+    assert is_playlist_path("list.PLS")
+    assert !is_playlist_path("movie.mkv")
+    assert !is_playlist_path("m3u")
+    assert !is_playlist_path("")
+}
+
+test "library: natural_compare orders numbers numerically" {
+    assert natural_compare("ep2", "ep10") < 0
+    assert natural_compare("ep10", "ep2") > 0
+    assert natural_compare("ep2", "ep2") == 0
+    assert natural_compare("Ep2", "ep10") < 0
+    assert natural_compare("file10", "file9") > 0
+    assert natural_compare("show2", "show10") < 0
+    assert natural_compare("a2b", "a10a") < 0
+    assert natural_compare("ep-2", "ep-10") < 0
+    // Large runs do not overflow.
+    assert natural_compare("999999999999999999999", "1000000000000000000000") < 0
+    assert natural_compare("0000000000000000000000002", "1") > 0
+    // Signed numbers at a word start compare numerically.
+    assert natural_compare("-10", "-2") < 0
+    assert natural_compare("-2", "-10") > 0
+    assert natural_compare("-2", "2") < 0
+    assert natural_compare("2", "-2") > 0
+    assert natural_compare("temp -10", "temp -2") < 0
+    assert natural_compare("-02", "-2") > 0
+}
+
+test "library: natural_compare handles leading zeros, case and prefixes" {
+    assert natural_compare("ep1", "ep01") < 0
+    assert natural_compare("ep01", "ep1") > 0
+    assert natural_compare("ep02", "ep2") > 0
+    assert natural_compare("ep001", "ep01") > 0
+    assert natural_compare("ep002", "ep02") > 0
+    assert natural_compare("ep01", "ep02") < 0
+    // Case is a secondary tie-break after case-insensitive equality.
+    assert natural_compare("File", "file") < 0
+    assert natural_compare("file", "File") > 0
+    assert natural_compare("a", "B") < 0
+    assert natural_compare("A", "b") < 0
+    assert natural_compare("show", "show2") < 0
+    assert natural_compare("show2", "show") > 0
+    assert natural_compare("", "") == 0
+    assert natural_compare("", "a") < 0
+    assert natural_compare("a", "") > 0
+}
+
+test "library: sort_media_names filters and naturally sorts" {
+    let names: Vec<str> = [
+        "ep10.mkv", "ep2.mkv", "notes.txt", "ep1.MKV", ".hidden.mkv",
+        "subs.srt", "EP03.mkv", "ep02.mkv",
+    ]
+    let sorted = sort_media_names(names)
+    assert sorted.len() == 5
+    assert sorted[0] == "ep1.MKV"
+    assert sorted[1] == "ep2.mkv"
+    assert sorted[2] == "ep02.mkv"
+    assert sorted[3] == "EP03.mkv"
+    assert sorted[4] == "ep10.mkv"
+}
+
+test "library: sort_names all-mode and sort_paths variants" {
+    let all = sort_names(["b.txt", "A.mkv", ".dot", ".", "..", "c.srt"], false)
+    assert all.len() == 5
+    assert all[0] == "." && all[1] == ".."
+    assert all[2] == "A.mkv"
+    assert all[3] == "b.txt"
+    assert all[4] == "c.srt"
+
+    let paths: Vec<str> = [
+        "/m/ep10.mkv", "/m/ep2.mkv", "/m/readme.txt", "/m/.hidden.mkv",
+        "/m/ep1.srt", "/m/ep3.mkv",
+    ]
+    let media = sort_paths(paths)
+    assert media.len() == 3
+    assert media[0] == "/m/ep2.mkv"
+    assert media[1] == "/m/ep3.mkv"
+    assert media[2] == "/m/ep10.mkv"
+
+    let everything = sort_paths_all(paths)
+    assert everything.len() == 5
+    assert everything[0] == "/m/ep1.srt"
+    assert everything[1] == "/m/ep2.mkv"
+    assert everything[2] == "/m/ep3.mkv"
+    assert everything[3] == "/m/ep10.mkv"
+    assert everything[4] == "/m/readme.txt"
+}
+
+test "library: episode_number recognizes common series patterns" {
+    assert episode_number("Show.S01E02.1080p.mkv") == .Some(2)
+    assert episode_number("show.s1e10.mkv") == .Some(10)
+    assert episode_number("Show 1x02.mkv") == .Some(2)
+    assert episode_number("Show 10X12.mkv") == .Some(12)
+    assert episode_number("clip.1920x1080.mkv") is .None
+    assert episode_number("Show Episode 7.mkv") == .Some(7)
+    assert episode_number("Show Ep. 08.mkv") == .Some(8)
+    assert episode_number("Show Ep02.mkv") == .Some(2)
+    assert episode_number("Show - 03 - Title.mkv") == .Some(3)
+    assert episode_number("04 - Title.mkv") == .Some(4)
+    assert episode_number("04.Title.mkv") == .Some(4)
+    assert episode_number("S99E1234.mkv") == .Some(1234)
+    assert episode_number("1080p.mkv") is .None
+    assert episode_number("Movie.mkv") is .None
+    assert episode_number("epic.mkv") is .None
+    assert episode_number("") is .None
+}
+
+test "library: list_directory and scan_media_dir with in-memory fs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/lib/sub")?
+        std.sys.write_text("/lib/ep10.mkv", "x")?
+        std.sys.write_text("/lib/ep2.MP4", "x")?
+        std.sys.write_text("/lib/ep1.mkv", "x")?
+        std.sys.write_text("/lib/notes.txt", "x")?
+        std.sys.write_text("/lib/subs.srt", "x")?
+        std.sys.write_text("/lib/.hidden.mkv", "x")?
+
+        let all = list_directory("/lib")
+        assert all.len() == 5
+        assert all[0] == "/lib/ep1.mkv"
+        assert all[1] == "/lib/ep2.MP4"
+        assert all[2] == "/lib/ep10.mkv"
+        assert all[3] == "/lib/notes.txt"
+        assert all[4] == "/lib/subs.srt"
+
+        // Trailing slash on the directory is still joined cleanly.
+        let slash = list_directory("/lib/")
+        assert slash.len() == 5
+        assert slash[0] == "/lib/ep1.mkv"
+
+        let media = scan_media_dir("/lib")
+        assert media.len() == 3
+        assert media[0] == "/lib/ep1.mkv"
+        assert media[1] == "/lib/ep2.MP4"
+        assert media[2] == "/lib/ep10.mkv"
+
+        assert list_directory("/missing").len() == 0
+        assert scan_media_dir("/missing").len() == 0
+        assert list_directory("/lib/ep1.mkv").len() == 0
+    }
+}
+
+test "library: parse_m3u resolves relative entries and keeps urls/absolute" {
+    let text = "#EXTM3U\r\n#EXTINF:-1,First\r\nep2.mkv\r\n\r\n  # comment\r\nhttps://example.com/a.mp4\r\n/abs/ep3.mkv\r\n../up/ep4.mkv\r\nfile:///tmp/My%20Movie.mkv\r\n  \r\n#EXTINF:12.5,Five\r\nsub/ep5.mkv\r\n"
+    let items = parse_m3u(text, "/media/show")
+    assert items.len() == 6
+    assert items[0] == "/media/show/ep2.mkv"
+    assert items[1] == "https://example.com/a.mp4"
+    assert items[2] == "/abs/ep3.mkv"
+    assert items[3] == "/media/show/../up/ep4.mkv"
+    assert items[4] == "/tmp/My Movie.mkv"
+    assert items[5] == "/media/show/sub/ep5.mkv"
+
+    // Empty base dir leaves relative entries relative.
+    let rel = parse_m3u("  a.mkv  \r\nb.mp4\n", "")
+    assert rel.len() == 2 && rel[0] == "a.mkv" && rel[1] == "b.mp4"
+    assert parse_m3u("", "/m").len() == 0
+    assert parse_m3u("#EXTM3U\n\n#foo\n", "/m").len() == 0
+}
+
+test "library: parse_m3u_entries captures extinf titles and durations" {
+    let text = "#EXTM3U\n#EXTINF:123.5, My Title \nep1.mkv\n#EXTINF:bad,Bad Dur\nep2.mkv\n#EXTINF:-1,Unknown\nep3.mkv\nplain.mkv\n#EXTINF:5\nno-comma.mkv\n"
+    let entries = parse_m3u_entries(text, "/m")
+    assert entries.len() == 5
+    assert entries[0].path == "/m/ep1.mkv"
+    assert entries[0].title == "My Title"
+    assert entries[0].duration == 123.5
+    assert entries[1].path == "/m/ep2.mkv"
+    assert entries[1].title == "Bad Dur"
+    assert entries[1].duration == -1.0
+    assert entries[2].path == "/m/ep3.mkv"
+    assert entries[2].title == "Unknown"
+    assert entries[2].duration == -1.0
+    assert entries[3].path == "/m/plain.mkv"
+    assert entries[3].title == ""
+    assert entries[3].duration == -1.0
+    assert entries[4].path == "/m/no-comma.mkv"
+    assert entries[4].title == ""
+    assert entries[4].duration == 5.0
+}
+
+test "library: parse_m3u caps entries" {
+    let text = ""
+    for i in 0..5005 {
+        text.push("ep${i}.mkv\n")
+    }
+    let items = parse_m3u(text, "/m")
+    assert items.len() == MAX_M3U_ENTRIES
+    assert items[0] == "/m/ep0.mkv"
+    assert items[4999] == "/m/ep4999.mkv"
+}
+
+test "library: serialize_m3u writes extm3u/extinf and round-trips" {
+    let text = serialize_m3u(
+        ["/m/b.mkv", "/m/a.mkv", "/m/c.mkv"],
+        ["Title B", "Line1\nLine2", ""],
+    )
+    assert text.starts_with("#EXTM3U\n")
+    assert text.contains("#EXTINF:-1,Title B\n/m/b.mkv\n")
+    assert text.contains("#EXTINF:-1,Line1 Line2\n/m/a.mkv\n")
+    assert text.contains("#EXTINF:-1,\n/m/c.mkv\n")
+    let round = parse_m3u(text, "/ignored")
+    assert round.len() == 3
+    assert round[0] == "/m/b.mkv"
+    assert round[1] == "/m/a.mkv"
+    assert round[2] == "/m/c.mkv"
+    assert serialize_m3u([], []) == "#EXTM3U\n"
+}
+
+test "library: serialize_m3u_entries sanitizes titles and durations" {
+    let entries: Vec<PlaylistEntry> = [
+        PlaylistEntry { path: "/m/a.mkv", title: " A\tB ", duration: 12.5 },
+        PlaylistEntry { path: "", title: "skip", duration: 1.0 },
+        PlaylistEntry { path: "/m/b\n.mkv", title: "bad", duration: 1.0 },
+        PlaylistEntry { path: "/m/c.mkv", title: "C", duration: -1.0 },
+        PlaylistEntry { path: "/m/d.mkv", title: "D", duration: std.f64.NAN },
+    ]
+    let text = serialize_m3u_entries(entries)
+    assert !text.contains("skip")
+    assert !text.contains("bad")
+    assert text.contains("#EXTINF:12.5,A B\n/m/a.mkv\n")
+    assert text.contains("#EXTINF:-1,C\n/m/c.mkv\n")
+    assert text.contains("#EXTINF:-1,D\n/m/d.mkv\n")
+
+    let parsed = parse_m3u_entries(text, "/x")
+    assert parsed.len() == 3
+    assert parsed[0].title == "A B" && parsed[0].duration == 12.5
+    assert parsed[1].title == "C" && parsed[1].duration == -1.0
+}
+
+test "library: playlist labels are capped at a UTF-8 boundary" {
+    let title = ""
+    for _ in 0..600 {
+        title.push("é")
+    }
+    let capped = lib_sanitize_label(title)
+    assert capped.len() == MAX_M3U_TITLE_BYTES
+    assert capped.len() % 2 == 0
+    // Newlines/tabs become spaces and outer whitespace is trimmed.
+    assert lib_sanitize_label("  a\tb\nc\r\n  ") == "a b c"
+}
+
+test "library: save_playlist and load_playlist round-trip with in-memory fs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/lists")?
+        let entries: Vec<PlaylistEntry> = [
+            PlaylistEntry { path: "ep2.mkv", title: "Two", duration: 20.0 },
+            PlaylistEntry { path: "https://example.com/live", title: "Live", duration: -1.0 },
+            PlaylistEntry { path: "/abs/ep3.mkv", title: "Three", duration: 0.0 },
+        ]
+        assert save_playlist("/lists/show.m3u", entries)
+        let loaded = load_playlist("/lists/show.m3u")
+        let .Some(items) = loaded else { assert false; return }
+        assert items.len() == 3
+        assert items[0] == "/lists/ep2.mkv"
+        assert items[1] == "https://example.com/live"
+        assert items[2] == "/abs/ep3.mkv"
+        assert load_playlist("/lists/missing.m3u") is .None
+        assert !save_playlist("/no/such/dir/x.m3u", entries)
+        assert load_playlist("/lists") is .None
+    }
+}
+
+test "library: serialize_resume and parse_resume round-trip with escaping" {
+    let entries: Vec<ResumeEntry> = [
+        ResumeEntry { key: "/media/Show/ep1.mkv", position: 12.5, duration: 1440.0, updated: 100 },
+        ResumeEntry { key: "/media/weird\tname\nline\\x.mkv", position: 0.0, duration: 0.0, updated: 0 },
+        ResumeEntry { key: "https://example.com/v?x=1", position: 1.25, duration: 2.5, updated: 99 },
+    ]
+    let text = serialize_resume(entries)
+    assert text.contains("/media/Show/ep1.mkv\t12.5\t1440\t100\n")
+    assert text.contains("\\t") && text.contains("\\n") && text.contains("\\\\")
+    let parsed = parse_resume(text)
+    assert parsed.len() == 3
+    assert parsed[0].key == "/media/Show/ep1.mkv"
+    assert parsed[0].position == 12.5 && parsed[0].duration == 1440.0 && parsed[0].updated == 100
+    assert parsed[1].key == "/media/weird\tname\nline\\x.mkv"
+    assert parsed[1].position == 0.0 && parsed[1].updated == 0
+    assert parsed[2].key == "https://example.com/v?x=1"
+    assert parsed[2].position == 1.25 && parsed[2].duration == 2.5 && parsed[2].updated == 99
+}
+
+test "library: parse_resume skips malformed and invalid records" {
+    let text = "\n"
+    text.push("/ok.mkv\t10\t100\t5\r\n")
+    text.push("/neg.mkv\t-1\t100\t5\n")
+    text.push("/nan.mkv\tnan\t100\t5\n")
+    text.push("/inf.mkv\tinf\t100\t5\n")
+    text.push("/negdur.mkv\t10\t-5\t5\n")
+    text.push("/nandur.mkv\t10\tnan\t5\n")
+    text.push("/badnum.mkv\tabc\t100\t5\n")
+    text.push("/badtime.mkv\t10\t100\txyz\n")
+    text.push("/extra.mkv\t10\t100\t5\textra\n")
+    text.push("/short.mkv\t10\t100\n")
+    text.push("\t10\t100\t5\n")
+    text.push("/second.mkv\t0\t0\t0\n")
+    let parsed = parse_resume(text)
+    assert parsed.len() == 2
+    assert parsed[0].key == "/ok.mkv"
+    assert parsed[0].position == 10.0 && parsed[0].duration == 100.0 && parsed[0].updated == 5
+    assert parsed[1].key == "/second.mkv"
+}
+
+test "library: parse_resume caps entries" {
+    let text = ""
+    for i in 0..205 {
+        text.push("/m/${i}.mkv\t$i\t100\t$i\n")
+    }
+    let parsed = parse_resume(text)
+    assert parsed.len() == MAX_RESUME_ENTRIES
+    assert parsed[0].key == "/m/0.mkv"
+    assert parsed[199].key == "/m/199.mkv"
+}
+
+test "library: serialize_resume skips invalid entries and caps count" {
+    let entries: Vec<ResumeEntry> = [
+        ResumeEntry { key: "", position: 1.0, duration: 1.0, updated: 1 },
+        ResumeEntry { key: "/neg.mkv", position: -1.0, duration: 1.0, updated: 2 },
+        ResumeEntry { key: "/nan.mkv", position: std.f64.NAN, duration: 1.0, updated: 3 },
+        ResumeEntry { key: "/inf.mkv", position: std.f64.INFINITY, duration: 1.0, updated: 4 },
+        ResumeEntry { key: "/ok.mkv", position: 5.25, duration: 10.0, updated: 5 },
+    ]
+    let text = serialize_resume(entries)
+    assert text == "/ok.mkv\t5.25\t10\t5\n"
+
+    let many: Vec<ResumeEntry> = []
+    for i in 0..205 {
+        many.push(ResumeEntry { key: "/m/${i}.mkv", position: 1.0, duration: 2.0, updated: i })
+    }
+    let capped = serialize_resume(many)
+    assert std.text.lines(capped).len() == MAX_RESUME_ENTRIES
+}
+
+test "library: resume_key trims and find_resume matches trimmed keys" {
+    assert resume_key("  /a/b.mkv \t") == "/a/b.mkv"
+    assert resume_key("") == ""
+    let entries: Vec<ResumeEntry> = [
+        ResumeEntry { key: "/a.mkv", position: 1.0, duration: 10.0, updated: 1 },
+        ResumeEntry { key: "https://x/y", position: 2.0, duration: 20.0, updated: 2 },
+    ]
+    let .Some(a) = find_resume(entries, "  /a.mkv  ") else { assert false; return }
+    assert a.position == 1.0 && a.duration == 10.0 && a.updated == 1
+    let .Some(url) = find_resume(entries, "https://x/y") else { assert false; return }
+    assert url.position == 2.0
+    assert find_resume(entries, "/missing.mkv") is .None
+    assert find_resume(entries, "") is .None
+}
+
+test "library: upsert_resume updates, orders by recency and caps" {
+    let empty: Vec<ResumeEntry> = []
+    let first = upsert_resume(
+        empty,
+        ResumeEntry { key: " /a.mkv ", position: 5.0, duration: 100.0, updated: 10 },
+        200,
+    )
+    assert first.len() == 1 && first[0].key == "/a.mkv"
+
+    let second = upsert_resume(
+        first,
+        ResumeEntry { key: "/b.mkv", position: 6.0, duration: 100.0, updated: 20 },
+        200,
+    )
+    assert second.len() == 2
+    assert second[0].key == "/b.mkv" && second[1].key == "/a.mkv"
+
+    let third = upsert_resume(
+        second,
+        ResumeEntry { key: "/c.mkv", position: 7.0, duration: 100.0, updated: 30 },
+        200,
+    )
+    assert third.len() == 3 && third[0].key == "/c.mkv" && third[1].key == "/b.mkv"
+
+    // Updating an existing key moves it to the front without duplicating it.
+    let updated = upsert_resume(
+        third,
+        ResumeEntry { key: "/a.mkv", position: 8.0, duration: 100.0, updated: 40 },
+        200,
+    )
+    assert updated.len() == 3
+    assert updated[0].key == "/a.mkv" && updated[0].position == 8.0 && updated[0].updated == 40
+    assert updated[1].key == "/c.mkv" && updated[2].key == "/b.mkv"
+
+    // Cap keeps the most recent entries.
+    let capped = upsert_resume(
+        updated,
+        ResumeEntry { key: "/d.mkv", position: 1.0, duration: 10.0, updated: 50 },
+        2,
+    )
+    assert capped.len() == 2
+    assert capped[0].key == "/d.mkv" && capped[1].key == "/a.mkv"
+
+    // Invalid new entries are ignored.
+    let rejected = upsert_resume(
+        capped,
+        ResumeEntry { key: "/bad.mkv", position: -1.0, duration: 10.0, updated: 999 },
+        200,
+    )
+    assert rejected.len() == 2 && rejected[0].key == "/d.mkv" && rejected[1].key == "/a.mkv"
+
+    // Zero cap yields an empty result.
+    let none = upsert_resume(
+        updated,
+        ResumeEntry { key: "/z.mkv", position: 1.0, duration: 1.0, updated: 1 },
+        0,
+    )
+    assert none.len() == 0
+
+    // Older entries sort after newer ones even when inserted later.
+    let older = upsert_resume(
+        updated,
+        ResumeEntry { key: "/old.mkv", position: 1.0, duration: 1.0, updated: 1 },
+        10,
+    )
+    assert older.len() == 4 && older[3].key == "/old.mkv"
+    assert older[0].key == "/a.mkv" && older[1].key == "/c.mkv" && older[2].key == "/b.mkv"
+}
+
+test "library: upsert_resume deduplicates existing records and skips invalid ones" {
+    let entries: Vec<ResumeEntry> = [
+        ResumeEntry { key: "/x.mkv", position: 1.0, duration: 10.0, updated: 5 },
+        ResumeEntry { key: "/x.mkv", position: 2.0, duration: 10.0, updated: 6 },
+        ResumeEntry { key: "/bad.mkv", position: -1.0, duration: 10.0, updated: 7 },
+        ResumeEntry { key: "/y.mkv", position: 3.0, duration: 10.0, updated: 4 },
+    ]
+    let out = upsert_resume(
+        entries,
+        ResumeEntry { key: "/z.mkv", position: 4.0, duration: 10.0, updated: 8 },
+        10,
+    )
+    assert out.len() == 3
+    assert out[0].key == "/z.mkv"
+    assert out[1].key == "/x.mkv"
+    assert out[2].key == "/y.mkv"
+}
+
+test "library: save_resume and load_resume round-trip with in-memory fs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/state")?
+        let entries: Vec<ResumeEntry> = [
+            ResumeEntry { key: "/m/ep2.mkv", position: 42.5, duration: 1400.0, updated: 200 },
+            ResumeEntry { key: "https://example.com/v", position: 0.0, duration: 0.0, updated: 100 },
+        ]
+        assert save_resume("/state/resume.tsv", entries)
+        let loaded = load_resume("/state/resume.tsv")
+        assert loaded.len() == 2
+        let .Some(entry) = find_resume(loaded, "/m/ep2.mkv") else { assert false; return }
+        assert entry.position == 42.5 && entry.duration == 1400.0 && entry.updated == 200
+        assert load_resume("/state/missing.tsv").len() == 0
+        assert !save_resume("/no/dir/resume.tsv", entries)
+        assert save_resume("/state/resume.tsv", [])
+        assert load_resume("/state/resume.tsv").len() == 0
+    }
+}
+
+test "library: upsert_recent moves keys to front, dedups and caps" {
+    let empty: Vec<str> = []
+    let a = upsert_recent(empty, " /m/a.mkv ", 3)
+    assert a.len() == 1 && a[0] == "/m/a.mkv"
+    let b = upsert_recent(a, "/m/b.mkv", 3)
+    assert b.len() == 2 && b[0] == "/m/b.mkv" && b[1] == "/m/a.mkv"
+    let c = upsert_recent(b, "/m/c.mkv", 3)
+    assert c.len() == 3 && c[0] == "/m/c.mkv" && c[1] == "/m/b.mkv" && c[2] == "/m/a.mkv"
+    let d = upsert_recent(c, "/m/d.mkv", 3)
+    assert d.len() == 3 && d[0] == "/m/d.mkv" && d[1] == "/m/c.mkv" && d[2] == "/m/b.mkv"
+    let moved = upsert_recent(d, "/m/b.mkv", 3)
+    assert moved.len() == 3
+    assert moved[0] == "/m/b.mkv" && moved[1] == "/m/d.mkv" && moved[2] == "/m/c.mkv"
+    assert upsert_recent(d, "/m/x", 0).len() == 0
+
+    let dedup = upsert_recent(["/a", "/a", "/b", ""], "/c", 10)
+    assert dedup.len() == 3
+    assert dedup[0] == "/c" && dedup[1] == "/a" && dedup[2] == "/b"
+    let blank = upsert_recent(["/a", "/b"], "   ", 5)
+    assert blank.len() == 2 && blank[0] == "/a" && blank[1] == "/b"
+}
+
+test "library: empty and whitespace playlist/resume text produces empty results" {
+    assert parse_m3u("#EXTM3U\n\r\n  \n#EXTINF:-1,hidden\n", "/m").len() == 0
+    assert parse_resume("\n \n\t\n").len() == 0
+    assert serialize_resume([]) == ""
+    assert upsert_recent([], "", 5).len() == 0
+}
