@@ -1,0 +1,184 @@
+namespace input
+
+test "input: section bodies dispatch to script-binding" {
+    assert press_body("main") == "MBTN_LEFT script-binding main/press\n"
+    assert zoom_body("main") == "MBTN_LEFT_DBL script-binding main/zoom\n"
+    assert wheel_body("main") == "WHEEL_UP script-binding main/up\nWHEEL_DOWN script-binding main/down\n"
+    assert close_body("main") == "ESC script-binding main/close\nMBTN_RIGHT script-binding main/close\n"
+
+    let m = mouse_body("main")
+    assert m.contains("MBTN_LEFT script-binding main/press\n")
+    assert m.contains("MBTN_LEFT_DBL script-binding main/zoom\n")
+    assert m.contains("WHEEL_UP script-binding main/up\n")
+    assert m.contains("WHEEL_DOWN script-binding main/down\n")
+    assert m.contains("ESC script-binding main/close\n")
+    assert m.contains("MBTN_RIGHT script-binding main/close\n")
+
+    let k = keys_body("main")
+    for key in ["SPACE", "LEFT", "RIGHT", "UP", "DOWN", "m", "f", "q", "n", "p", "<", ">"] {
+        let line = "$key script-binding main/key\n"
+        assert k.contains(line)
+    }
+    assert k.contains("TAB script-binding main/menu\n")
+
+    // Client name is interpolated into every binding.
+    let other = mouse_body("client_1")
+    assert other.contains("MBTN_LEFT script-binding client_1/press\n")
+    assert !other.contains("main/")
+
+    assert MOUSE_SECTION != KEYS_SECTION
+    assert MOUSE_SECTION.len() > 0 && KEYS_SECTION.len() > 0
+}
+
+test "input: section command helpers" {
+    let def = define_section_command(MOUSE_SECTION, "MBTN_LEFT script-binding main/press\n")
+    assert def.len() == 4
+    assert def[0] == "define-section"
+    assert def[1] == MOUSE_SECTION
+    assert def[2] == "MBTN_LEFT script-binding main/press\n"
+    assert def[3] == "force"
+
+    let en = enable_section_command(KEYS_SECTION)
+    assert en.len() == 2 && en[0] == "enable-section" && en[1] == KEYS_SECTION
+
+    let dis = disable_section_command(KEYS_SECTION)
+    assert dis.len() == 2 && dis[0] == "disable-section" && dis[1] == KEYS_SECTION
+}
+
+test "input: decodes key-binding client messages" {
+    let .Some(down) = decode_message(["key-binding", "press", "dm-", "MBTN_LEFT", "", "1.000000"]) else {
+        assert false
+        return
+    }
+    assert down.name == "press"
+    assert down.phase == .Down
+    assert down.key == "MBTN_LEFT"
+    assert down.text == ""
+    assert down.scale == 1.0
+    assert down.mouse && !down.canceled
+    assert down.pressed() && !down.released() && !down.repeated()
+
+    let .Some(up) = decode_message(["key-binding", "press", "um-", "MBTN_LEFT", "", "1.0"]) else {
+        assert false
+        return
+    }
+    assert up.phase == .Up
+    assert up.released() && !up.pressed() && !up.repeated()
+    assert up.mouse
+
+    let .Some(rep) = decode_message(["key-binding", "key", "rk-", "LEFT", "", "1.0"]) else {
+        assert false
+        return
+    }
+    assert rep.phase == .Repeat
+    assert rep.repeated() && !rep.pressed() && !rep.released()
+    assert !rep.mouse
+
+    let .Some(press) = decode_message(["key-binding", "key", "pk-", "SPACE", " ", "2.5", "arg"]) else {
+        assert false
+        return
+    }
+    assert press.phase == .Press
+    assert press.pressed() && !press.released() && !press.repeated()
+    assert press.key == "SPACE" && press.text == " " && press.scale == 2.5
+
+    let .Some(canceled) = decode_message(["key-binding", "close", "umc", "MBTN_RIGHT", "", "1"]) else {
+        assert false
+        return
+    }
+    assert canceled.released() && canceled.canceled && canceled.mouse
+
+    let .Some(bad_scale) = decode_message(["key-binding", "up", "pm-", "WHEEL_UP", "", "nope"]) else {
+        assert false
+        return
+    }
+    assert bad_scale.scale == 1.0
+
+    let .Some(unknown) = decode_message(["key-binding", "key", "", "x", "", "1.0"]) else {
+        assert false
+        return
+    }
+    assert unknown.phase == .Unknown
+    assert !unknown.pressed() && !unknown.released() && !unknown.repeated()
+
+    assert decode_message(["key-binding", "press", "dm-", "MBTN_LEFT", ""]) is .None
+    assert decode_message(["hello", "world", "dm-", "x", "", "1"]) is .None
+    assert decode_message([]) is .None
+}
+
+test "input: parses mouse-pos and osd-dimensions JSON" {
+    let .Some(m) = parse_mouse_pos("{\"x\":12,\"y\":34,\"hover\":true}") else {
+        assert false
+        return
+    }
+    assert m.hovered && m.x == 12.0 && m.y == 34.0
+
+    let .Some(out) = parse_mouse_pos("{\"x\":-1,\"y\":-1,\"hover\":false}") else {
+        assert false
+        return
+    }
+    assert !out.hovered && out.x == -1.0 && out.y == -1.0
+
+    // Accept the "hovered" spelling as a fallback.
+    let .Some(alt) = parse_mouse_pos("{\"hovered\":true,\"x\":5,\"y\":6}") else {
+        assert false
+        return
+    }
+    assert alt.hovered && alt.x == 5.0 && alt.y == 6.0
+
+    let .Some(defaults) = parse_mouse_pos("{}") else {
+        assert false
+        return
+    }
+    assert !defaults.hovered && defaults.x == -1.0 && defaults.y == -1.0
+
+    assert parse_mouse_pos("") is .None
+    assert parse_mouse_pos("{\"x\":1") is .None
+    assert parse_mouse_pos("{\"x\":\"bad\",\"y\":0,\"hover\":false}") is .None
+    assert parse_mouse_pos("[1,2]") is .None
+
+    let osd = "{\"w\":1920,\"h\":1080,\"par\":1.0,\"aspect\":1.777,\"mt\":0,\"mb\":0,\"ml\":0,\"mr\":0}"
+    let .Some(d) = parse_osd_dimensions(osd) else {
+        assert false
+        return
+    }
+    assert d.w == 1920.0 && d.h == 1080.0
+
+    let .Some(zero) = parse_osd_dimensions("{\"w\":0,\"h\":0}") else {
+        assert false
+        return
+    }
+    assert zero.w == 0.0 && zero.h == 0.0
+    assert parse_osd_dimensions("not json") is .None
+    assert parse_osd_dimensions("{\"w\":true}") is .None
+}
+
+test "input: parses playlist JSON titles" {
+    let sample = "[{\"filename\":\"av://lavfi:sine=duration=0.2\",\"current\":true,\"playing\":true,\"id\":1},{\"filename\":\"b.mkv\",\"id\":2}]"
+    let .Some(items) = parse_playlist(sample) else {
+        assert false
+        return
+    }
+    assert items.len() == 2
+    assert items[0] == "av://lavfi:sine=duration=0.2"
+    assert items[1] == "b.mkv"
+
+    let .Some(titled) = parse_playlist("[{\"filename\":\"file.mkv\",\"title\":\"Nice Title\"},{\"filename\":\"plain.mkv\",\"title\":\"\"}]") else {
+        assert false
+        return
+    }
+    assert titled.len() == 2
+    assert titled[0] == "Nice Title"
+    assert titled[1] == "plain.mkv"
+
+    let .Some(empty) = parse_playlist("[]") else {
+        assert false
+        return
+    }
+    assert empty.len() == 0
+
+    assert parse_playlist("") is .None
+    assert parse_playlist("{}") is .None
+    assert parse_playlist("[{\"filename\":") is .None
+    assert parse_playlist("[{\"filename\":5}]") is .None
+}

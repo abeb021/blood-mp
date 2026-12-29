@@ -1,0 +1,271 @@
+namespace player
+
+priv fn opt_value(opts: [(str, str)], key: str) -> Option<str> {
+    for opt in opts {
+        if opt.0 == key {
+            return .Some(opt.1.clone())
+        }
+    }
+    .None
+}
+
+priv fn check_cmd(action: controller.Action, want: [str]) -> bool {
+    match command_for(action) {
+        .Some(cmd) => {
+            if cmd.len() != want.len() {
+                return false
+            }
+            for i in 0..want.len() {
+                if cmd[i] != want[i] {
+                    return false
+                }
+            }
+            true
+        }
+        .None => false,
+    }
+}
+
+test "player: default options, idle force-window and pass-through order" {
+    let idle = build_options(false, [], .None)
+    assert opt_value(idle, "vo") == .Some("gpu-next")
+    assert opt_value(idle, "hwdec") == .Some("auto-safe")
+    assert opt_value(idle, "osc") == .Some("no")
+    assert opt_value(idle, "osd-bar") == .Some("no")
+    assert opt_value(idle, "osd-on-seek") == .Some("no")
+    assert opt_value(idle, "idle") == .Some("once")
+    assert opt_value(idle, "force-window") == .Some("yes")
+    assert opt_value(idle, "wayland-app-id") == .Some("blood-mp")
+    assert opt_value(idle, "x11-name") == .Some("blood-mp")
+    assert opt_value(idle, "terminal") == .Some("no")
+    assert opt_value(idle, "input-terminal") == .Some("no")
+    assert opt_value(idle, "input-default-bindings") == .Some("yes")
+    assert opt_value(idle, "input-vo-keyboard") == .Some("yes")
+    assert opt_value(idle, "auto-window-resize") == .Some("no")
+    assert opt_value(idle, "keepaspect-window") == .Some("no")
+    assert opt_value(idle, "title") == .Some("blood-mp")
+    assert opt_value(idle, "config") is .None
+    assert idle[0].0 == "vo"
+
+    let playing = build_options(true, [("vo", "null"), ("ao", "null")], .None)
+    assert opt_value(playing, "force-window") is .None
+    let n = playing.len()
+    assert n >= 2
+    assert playing[n - 2].0 == "vo" && playing[n - 2].1 == "null"
+    assert playing[n - 1].0 == "ao" && playing[n - 1].1 == "null"
+
+    // Duplicate pass-through options are preserved in order after defaults.
+    let duplicated = build_options(true, [("volume", "30"), ("volume", "55")], .None)
+    let m = duplicated.len()
+    assert duplicated[m - 2].0 == "volume" && duplicated[m - 2].1 == "30"
+    assert duplicated[m - 1].0 == "volume" && duplicated[m - 1].1 == "55"
+
+    // mpv.conf opt-in sits after our defaults and before CLI options.
+    let conf = build_options(true, [("volume", "55")], .Some("/cfg/blood-mp"))
+    assert opt_value(conf, "config") == .Some("yes")
+    assert opt_value(conf, "config-dir") == .Some("/cfg/blood-mp")
+    let c = conf.len()
+    assert conf[c - 1].0 == "volume" && conf[c - 1].1 == "55"
+    assert conf[c - 2].0 == "config-dir"
+    assert conf[c - 3].0 == "config"
+}
+
+test "player: actions map to mpv commands" {
+    assert check_cmd(controller.Action.TogglePause, ["cycle", "pause"])
+    assert check_cmd(controller.Action.SeekTo(12.5), ["seek", "12.5", "absolute+exact"])
+    assert check_cmd(controller.Action.SeekTo(-3.0), ["seek", "0", "absolute+exact"])
+    assert check_cmd(controller.Action.SeekBy(-5.0), ["seek", "-5", "relative+exact"])
+    assert check_cmd(controller.Action.SeekBy(0.25), ["seek", "0.25", "relative+exact"])
+    assert check_cmd(controller.Action.SetVolume(42.5), ["set", "volume", "42.5"])
+    assert check_cmd(controller.Action.SetVolume(150.0), ["set", "volume", "100"])
+    assert check_cmd(controller.Action.VolumeBy(-5.0), ["add", "volume", "-5"])
+    assert check_cmd(controller.Action.ToggleMute, ["cycle", "mute"])
+    assert check_cmd(controller.Action.ToggleFullscreen, ["cycle", "fullscreen"])
+    assert check_cmd(controller.Action.Next, ["playlist-next"])
+    assert check_cmd(controller.Action.Previous, ["playlist-previous"])
+    assert check_cmd(controller.Action.Quit, ["quit"])
+    assert check_cmd(controller.Action.PlaylistPlay(2), ["playlist-play-index", "2"])
+
+    // UI-only and missing actions issue no mpv command.
+    assert command_for(controller.Action.None) is .None
+    assert command_for(controller.Action.OpenMenu(controller.Target.Menu)) is .None
+    assert command_for(controller.Action.CloseMenu) is .None
+    assert command_for(controller.Action.SeekTo(std.f64.NAN)) is .None
+    assert command_for(controller.Action.SeekBy(std.f64.INFINITY)) is .None
+    assert command_for(controller.Action.SetVolume(std.f64.NAN)) is .None
+    assert command_for(controller.Action.VolumeBy(std.f64.NAN)) is .None
+}
+
+test "player: number formatting for commands" {
+    assert format_number(0.0) == "0"
+    assert format_number(-0.0) == "0"
+    assert format_number(5.0) == "5"
+    assert format_number(-5.0) == "-5"
+    assert format_number(12.5) == "12.5"
+    assert format_number(0.25) == "0.25"
+    assert format_number(42.0) == "42"
+    assert format_number(0.0004) == "0"
+    assert format_number(std.f64.NAN) == "0"
+}
+
+test "player: property events update controller state" {
+    let s = controller.State {}
+    assert apply_text(mut s, TOK_PAUSE, "yes") && s.paused
+    assert !apply_text(mut s, TOK_PAUSE, "yes")
+    assert apply_text(mut s, TOK_PAUSE, "no") && !s.paused
+    assert apply_text(mut s, TOK_MUTE, "yes") && s.muted
+    assert apply_text(mut s, TOK_MEDIA_TITLE, "Film.mkv") && s.title == "Film.mkv"
+    assert apply_text(mut s, TOK_FULLSCREEN, "yes") && s.fullscreen
+
+    assert apply_text(mut s, TOK_PAUSED_FOR_CACHE, "yes") && s.buffering
+    assert apply_number(mut s, TOK_CACHE_BUFFERING_STATE, 42.5) && s.buffering_percent == 42.5
+    assert apply_text(mut s, TOK_PAUSED_FOR_CACHE, "no") && !s.buffering
+    assert s.buffering_percent == 0.0
+
+    assert apply_number(mut s, TOK_TIME_POS, 12.5) && s.time_pos == 12.5
+    assert apply_number(mut s, TOK_DURATION, 120.0) && s.duration == 120.0
+    assert apply_number(mut s, TOK_VOLUME, 37.0) && s.volume == 37.0
+    assert apply_number(mut s, TOK_SPEED, 1.5) && s.speed == 1.5
+    assert apply_number(mut s, TOK_PLAYLIST_COUNT, 3.0) && s.playlist_count == 3
+    assert apply_number(mut s, TOK_PLAYLIST_POS, 1.0) && s.playlist_index == 1
+    assert apply_number(mut s, TOK_PLAYLIST_POS, -1.0) && s.playlist_index == 0
+
+    assert apply_text(mut s, TOK_MOUSE_POS, "{\"x\":100,\"y\":200,\"hover\":true}")
+    assert s.x == 100.0 && s.y == 200.0 && s.hovered
+    assert apply_text(mut s, TOK_MOUSE_POS, "{\"x\":100,\"y\":200,\"hover\":false}")
+    assert s.x == -1.0 && s.y == -1.0 && !s.hovered
+    assert !apply_text(mut s, TOK_MOUSE_POS, "not-json")
+
+    assert apply_text(mut s, TOK_OSD_DIMENSIONS, "{\"w\":1280,\"h\":720}")
+    assert s.w == 1280.0 && s.h == 720.0
+
+    assert apply_text(mut s, TOK_PLAYLIST, "[{\"filename\":\"a.mkv\"},{\"filename\":\"b.mkv\"}]")
+    assert s.playlist.len() == 2 && s.playlist[0] == "a.mkv" && s.playlist[1] == "b.mkv"
+
+    // Unset clears transient fields.
+    assert apply_unset(mut s, TOK_TIME_POS) && s.time_pos == 0.0
+    assert apply_unset(mut s, TOK_DURATION) && s.duration == 0.0
+    assert apply_unset(mut s, TOK_MEDIA_TITLE) && s.title == ""
+    assert apply_unset(mut s, TOK_OSD_DIMENSIONS) && s.w == 0.0 && s.h == 0.0
+    assert apply_unset(mut s, TOK_PLAYLIST) && s.playlist.len() == 0
+    assert apply_unset(mut s, TOK_PLAYLIST_POS) && s.playlist_index == 0
+    assert apply_unset(mut s, TOK_PLAYLIST_COUNT) && s.playlist_count == 0
+    assert apply_unset(mut s, TOK_PAUSED_FOR_CACHE) && !s.buffering
+    assert apply_unset(mut s, TOK_MOUSE_POS) && s.x == -1.0 && !s.hovered
+    assert !apply_unset(mut s, 9999)
+    assert !apply_text(mut s, 9999, "x")
+    assert !apply_number(mut s, 9999, 1.0)
+}
+
+test "player: session tracks sub-visibility and touch" {
+    let sess = Session.new(look.Theme {}, 10)
+    assert sess.sub_visible
+    assert sess.last_activity_ns == 10
+    sess.touch(50)
+    assert sess.last_activity_ns == 50
+    sess.handle_text(TOK_SUB_VISIBILITY, "no")
+    assert !sess.sub_visible
+    sess.handle_unset(TOK_SUB_VISIBILITY)
+    assert sess.sub_visible
+}
+
+test "player: mpv.conf safety guard" {
+    assert mpv_config_safe("# comment\nvo=gpu-next\nhwdec=auto-safe\nvolume=50\n")
+    assert mpv_config_safe("osc=no\n[profile]\n")
+    assert mpv_config_problem("load-scripts=yes\n") == .Some("load-scripts")
+    assert mpv_config_problem("script=/tmp/x.lua\n") == .Some("script")
+    assert mpv_config_problem("scripts=x\n") == .Some("scripts")
+    assert mpv_config_problem("script-opts=a=b\n") == .Some("script-opts")
+    assert mpv_config_problem("ytdl=yes\n") == .Some("ytdl")
+    assert mpv_config_problem("ytdl-format=best\n") == .Some("ytdl-format")
+    assert mpv_config_problem("tls-verify=no\n") == .Some("tls-verify")
+    assert mpv_config_problem("config=yes\n") == .Some("config")
+    assert mpv_config_problem("config-dir=/tmp\n") == .Some("config-dir")
+    assert mpv_config_problem("input-conf=/tmp/input.conf\n") == .Some("input-conf")
+    assert mpv_config_problem("include=/tmp/other.conf\n") == .Some("include")
+    assert mpv_config_problem("run=sh\n") == .Some("run")
+    assert mpv_config_problem("log-file=/tmp/x\n") == .Some("log-file")
+    assert mpv_config_problem("input-ipc-server=/tmp/sock\n") == .Some("input-ipc-server")
+    assert mpv_config_problem("input-ipc-client=x\n") == .Some("input-ipc-client")
+    assert mpv_config_problem("dump-stats=yes\n") == .Some("dump-stats")
+    assert mpv_config_problem("load-commands=yes\n") == .Some("load-commands")
+    assert mpv_config_problem("load-osd-console=yes\n") == .Some("load-osd-console")
+    assert mpv_config_problem("load-auto-profiles=yes\n") == .Some("load-auto-profiles")
+    assert mpv_config_problem("--no-scripts\n") == .Some("scripts")
+    assert mpv_config_problem("scripts-append=x\n") == .Some("scripts-append")
+    assert mpv_config_problem("load-scripts yes\n") == .Some("load-scripts")
+    // Comments are ignored even when they mention unsafe options.
+    assert mpv_config_safe("# load-scripts=yes\n; run=sh\nvo=gpu-next\n")
+}
+
+@timeout(ms: 8000)
+test "player: headless lavfi playback observes state and exits cleanly" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+        let opts = build_options(true, [("vo", "null"), ("ao", "null"), ("volume", "37"), ("mute", "yes")], .None)
+        let p = open(opts, ["av://lavfi:sine=duration=0.2"])?
+        defer mpv.Player.close(move p)
+        let session = Session.new(look.Theme {}, std.sys.Clock.now())
+        let outcome = run(p, mut session)
+        assert outcome == .Ok
+        assert session.loaded_any
+        assert session.state.title.len() > 0
+        assert session.state.title.contains("lavfi")
+        assert session.state.volume > 36.9 && session.state.volume < 37.1
+        assert session.state.muted
+        assert session.state.speed > 0.99 && session.state.speed < 1.01
+        assert session.state.time_pos >= 0.0
+    }
+}
+
+@timeout(ms: 8000)
+test "player: appends multiple inputs as a playlist" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+        let opts = build_options(true, [("vo", "null"), ("ao", "null")], .None)
+        let p = open(opts, ["av://lavfi:sine=duration=0.15", "av://lavfi:sine=duration=0.15"])?
+        defer mpv.Player.close(move p)
+        let session = Session.new(look.Theme {}, std.sys.Clock.now())
+        let outcome = run(p, mut session)
+        assert outcome == .Ok
+        assert session.loaded_any
+        assert session.state.playlist_count == 2
+        assert session.state.playlist.len() == 2
+    }
+}
+
+@timeout(ms: 8000)
+test "player: missing file returns a playback failure" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+        let opts = build_options(true, [("vo", "null"), ("ao", "null")], .None)
+        let p = open(opts, ["/definitely/no/such/file.mp4"])?
+        defer mpv.Player.close(move p)
+        let session = Session.new(look.Theme {}, std.sys.Clock.now())
+        let outcome = run(p, mut session)
+        assert Outcome.exit_code(outcome) == 1
+        assert Outcome.message(outcome).contains("playback failed")
+        match outcome {
+            .Failed(msg) => assert msg.contains("loading failed"),
+            .Ok => assert false,
+        }
+    }
+}
+
+@timeout(ms: 8000)
+test "player: idle player accepts sections and quits from the keyboard binding" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+        let opts = build_options(false, [("vo", "null"), ("ao", "null")], .None)
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+
+        // Input section commands are accepted and can be toggled.
+        let off = input.disable_section_command(input.KEYS_SECTION)
+        assert p.command(off) == 0
+        let on = input.enable_section_command(input.KEYS_SECTION)
+        assert p.command(on) == 0
+
+        // Simulated key press reaches our script-binding -> key -> Quit action.
+        assert p.command(["keypress", "q"]) == 0
+        let session = Session.new(look.Theme {}, std.sys.Clock.now())
+        let outcome = run(p, mut session)
+        assert outcome == .Ok
+    }
+}
