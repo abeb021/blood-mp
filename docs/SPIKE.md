@@ -44,7 +44,7 @@ details in [`RUNTIME.md`](RUNTIME.md) and the binding API in [`MPV_API.md`](MPV_
 - The architecture works on Wayland/niri: the mpv window, ASS controller overlay, keyboard/mouse
   bindings, playlist panel, drag-and-drop and audio-only window are usable.
 - Automated verification is headless (`vo=null`, `ao=null`, generated `av://lavfi` media and
-  synthetic/real input events); `blood check` and `blood lint` are clean and **112 Blood tests
+  synthetic/real input events); `blood check` and `blood lint` are clean and **134 Blood tests
   pass** (`src/*_tests.blood`, including libmpv FFI, overlay, player and controller tests).
 - `mpv.conf` is parsed/validated by blood-mp and applied between player defaults and CLI options
   so CLI options win; profiles/sections are ignored; `input.conf` is not loaded.

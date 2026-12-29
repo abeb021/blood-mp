@@ -10,7 +10,7 @@ Blood Media Player: a libmpv-based media player written in Blood. Read
 
 **v1 implemented and usable; active hardening/audit fixes and polish in progress.** The core
 runtime (CLI/config, direct libmpv FFI, mpv-owned window, ASS controller overlay, input sections,
-playlist panel, error pill), tests (112 Blood tests), Nix package/modules and desktop entry exist.
+playlist panel, error pill), tests (134 Blood tests), Nix package/modules and desktop entry exist.
 Do not regress the working player; update docs when behavior or contracts change.
 
 ## Hard constraints
@@ -73,7 +73,7 @@ docs/                   research, plan, spike record, setup, CLI/runtime/control
 - Blood builds need Clang/LLD ≥ 16 (`BLOOD_CC`); the Nix flake wraps the compiler and sets the
   environment. Follow the flake/dev shell for local builds.
 - `blood test` includes FFI/libmpv headless tests; tests are colocated in `src/*_tests.blood` and
-  currently total 112.
+  currently total 134.
 
 ## Commands
 
@@ -81,7 +81,7 @@ docs/                   research, plan, spike record, setup, CLI/runtime/control
 nix develop            # Blood 0.0.26, clang/lld, libmpv, ffmpeg, ...
 blood check
 blood lint
-blood test             # 112 tests; needs libmpv.so.2 discoverable
+blood test             # 134 tests; needs libmpv.so.2 discoverable
 blood build -o build/blood-mp
 
 scripts/dev build      # blood check + blood build

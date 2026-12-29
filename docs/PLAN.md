@@ -114,7 +114,7 @@ Target: a daily-usable player for local files on niri/Hyprland.
 - [x] Error/diagnostics: in-window error pill and stderr messages; `--version`/`--help` clean;
       `BLOOD_MP_DEBUG` optional logs not implemented yet.
 - [x] Unit tests: controller/layout/hit-test/ASS snapshots, config parse/comments, CLI parse,
-      clock format, key mapping — colocated `src/*_tests.blood`, 112 tests total.
+      clock format, key mapping — colocated `src/*_tests.blood`, 134 tests total.
 - [x] Integration tests: `vo=null`/`ao=null` CLI/libmpv runs; generated media; exit codes;
       overlay command accepted; track switch; subtitle add; missing file; playlist failure
       continuation.

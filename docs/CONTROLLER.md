@@ -56,8 +56,8 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | `menu_open` | `false` | Shows the playlist panel. |
 | `pressed` | `Target.None` | Control currently held (seek/volume drag). |
 | `press_video` | `false` | True while a press started over empty video; release toggles pause. |
-| `error` | `""` | In-window error pill text (command/playback failure); empty hides it. Escaped/truncated like other user-visible text. |
-| `theme` | `look.Theme {}` | Copy of the look; tweak fields to customise colours/sizes. |
+| `error` | `""` | In-window error pill text (command/playback failure); empty hides it. Rendered verbatim (runtime uses e.g. `"Playback error: loading failed"` / `"Command failed: ..."`), escaped and budget-truncated; when non-empty the runtime keeps the pill/controls visible until fresh activity or a successful action clears it. |
+| `theme` | `look.Theme {}` | Copy of the look; tweak fields to customise colours/sizes. `layout` sanitizes invalid/non-finite/negative theme lengths via `look.length`/`look.positive_length` and caps panel rows, so degenerate values cannot trap or allocate unbounded layouts. |
 
 ### State transitions (pure)
 
@@ -80,10 +80,11 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 
 `State.layout(s) -> Layout` computes geometry from state; `draw` and `hit` use the same
 layout. `Layout` exposes named rects (`bar`, `seek`, `play`, `previous`, `next`, `mute`,
-`volume`, `fullscreen`, `menu`, `title`, `time`, `panel`, `panel_header`), panel scroll
-state (`row_first`, `row_count`, `row_height`, `rows`), `title_text`, `time_text`,
-`show_volume`, `show_previous`, `show_next`, `compact`, and `spots` (all hit areas in
-priority order: rows → panel → title → buttons → seek → bar).
+`volume`, `fullscreen`, `menu`, `title`, `time`, `panel`, `panel_header`, `error_pill`),
+panel scroll state (`row_first`, `row_count`, `row_height`, `rows`), `title_text`,
+`time_text`, `error_text`, `show_volume`, `show_previous`, `show_next`, `compact`, and
+`spots` (all hit areas in priority order: rows → panel → title → buttons → seek → bar; the
+error pill is not a hit target).
 
 `Rect` has `x, y, w, h`, `Rect.has(r, x, y)` and `Rect.fraction(r, x)` (clamped 0..1).
 Zero-sized target rects mean the control is hidden at that viewport size.
@@ -112,7 +113,8 @@ Layout is identical to drawing, tested at 1280×720, 1920×1080, 640×360, 400×
 | `>= 300` | Previous/next buttons shown (dimmed when `enabled` is false; hidden below). |
 | always | Play, mute, menu, fullscreen, seek bar, play/pause state, time label (when it fits), title chip (if room above bar), buffering pill, speed/zoom badges. |
 | title | Bottom-center above the bar (centered in the area left of an open playlist panel), truncated with `…` to fit ≤62% of viewport width and hidden if there is no room. |
-| playlist panel | Max 8 rows (`theme.panel_rows_max`), height limited to the room above the bar, hidden when even one row cannot fit. |
+| playlist panel | Max `theme.panel_rows_max` rows (default 8, hard cap 64), height limited to the room above the bar, hidden when even one row cannot fit. |
+| error pill | Shown when `State.error` is non-empty and there is room; centered above the title/bar in the free area left of an open playlist panel, truncated with `…` at ≤80% viewport width, never clickable. |
 
 ### Targets
 
@@ -187,13 +189,14 @@ the lines are override blocks + text (e.g. `{\rDefault\an7...}...`) and **not** 
 lines. Send it as:
 
 ```
-osd-overlay { id: 1, format: "ass-events", data: ass, res_x: state.w, res_y: state.h,
+osd-overlay { id: 1, format: "ass-events", data: ass, res_x: 0, res_y: state.h,
               hidden: false, compute_bounds: false }
 ```
 
 Pass `format: "none"` (or empty data) to clear when `draw()` returns `""`. Geometry is
-authored 1:1 in OSD pixels, so `res_x`/`res_y` should equal `State.w`/`State.h`. Output
-depends only on `State` (including `theme` and `fade`).
+authored 1:1 in OSD pixels; `res_x = 0` lets mpv derive PlayResX from `res_y` and the
+window aspect so square pixels hold, while `res_y = State.h` matches `osd-dimensions`.
+Output depends only on `State` (including `theme`, `fade` and `error`).
 
 Layers drawn, bottom to top: title chip (bottom-center above the bar; speed/zoom badges at
 top-right, playlist panel above the bar), bar shadow/fill, seek track + progress + preview
@@ -246,7 +249,7 @@ semantics, state transitions and fade (including `ui-fade=0` snapping), edge-cas
 escaping/truncation, draw emptiness when hidden, error pill rendering, icon changes for
 pause/mute/fullscreen, disabled navigation, hover/drag tooltips, volume mute dimming,
 buffering/speed/zoom badges, playlist panel rows/scrolling/empty state, theme overrides,
-fade alphas and degenerate inputs. They are part of the 112 colocated tests in
+fade alphas and degenerate inputs. They are part of the 134 colocated tests in
 `src/*_tests.blood`; run with `blood test` inside `nix develop` (or otherwise make
 `libmpv.so.2` discoverable to native test binaries; see `SETUP.md`).
 
@@ -257,8 +260,8 @@ fade alphas and degenerate inputs. They are part of the 112 colocated tests in
 - Widths are estimated, not measured with `compute_bounds`.
 - Playlist panel: rows are click-only (`PlaylistPlay`); there is no independent panel scroll,
   keyboard row selection, add/remove/reorder, or focus traversal yet. The panel is capped at 8
-  rows (`theme.panel_rows_max`) and can be hidden/overlap title or badges on very small or
-  narrow viewports. Tracks/subtitles/chapters/settings panels are future work.
+  rows (`theme.panel_rows_max`, hard-capped at 64) and can be hidden/overlap title or badges on
+  very small or narrow viewports. Tracks/subtitles/chapters/settings panels are future work.
 - Small viewports shrink the responsive scale (including below the comfort floor via the fit
   guard), so buttons/text/hit areas can be below accessible minimum sizes; there is no
   minimum-window-size enforcement.

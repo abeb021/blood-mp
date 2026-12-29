@@ -135,8 +135,9 @@ Observed properties (`OBSERVED` const, token constants `TOK_*`):
 | 18 | `touch-pos/count` | double | `Session.touch_count` (2+ cancels a touch click) |
 | 19–22 | `touch-pos/0/x`, `0/y`, `1/x`, `1/y` | double | pinch distance → `pending_zoom` |
 
-Metadata observed from media/playlist is bounded (title/playlist sizes are
-capped) so untrusted media cannot force unbounded processing. Pure mapping
+Metadata observed from media/playlist is bounded: `media-title` is capped at
+2048 bytes, playlist rows at 2000 entries with labels capped at 1024 bytes
+(UTF-8-safe truncation). Pure mapping
 helpers `apply_text`, `apply_number`, `apply_unset` mutate a
 `controller.State` and return whether anything changed.
 
@@ -275,7 +276,7 @@ codes.
 
 ## Tests
 
-112 tests live in `src/*_tests.blood`; run `blood test` (or `nix develop --
+134 tests live in `src/*_tests.blood`; run `blood test` (or `nix develop --
 blood test`). Key suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, key-binding message

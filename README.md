@@ -26,7 +26,7 @@ What works now:
 - `config.conf` keys `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade` (0 disables fading),
   `ui-font`; `mpv.conf` is parsed/validated by blood-mp and applied between player defaults and
   CLI options (CLI wins; profiles/sections are ignored). `input.conf` is not loaded.
-- Nix package, dev shell, NixOS/Home Manager modules, desktop entry/icon; 112 Blood tests.
+- Nix package, dev shell, NixOS/Home Manager modules, desktop entry/icon; 134 Blood tests.
 
 Read first:
 

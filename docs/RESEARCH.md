@@ -265,7 +265,7 @@ implemented; config persistence/settings UI and input.conf support are not part 
    session without asking**.
 4. **Differential vs mpv:** same files/options; playback completion, wall time, memory, CPU,
    dropped frames.
-5. **Sanitizers/CI:** 112 Blood tests colocated in `src/*_tests.blood`; `--asan/--ubsan` run
+5. **Sanitizers/CI:** 134 Blood tests colocated in `src/*_tests.blood`; `--asan/--ubsan` run
    locally where supported; CI runs Linux tests, headless smoke/CLI exit checks, desktop
    validation, shellcheck and a Nix job; later macOS.
 

@@ -39,6 +39,7 @@ Outside the shell:
 nix build            # result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry and icon
 ./result/bin/blood-mp
 nix run              # build and run directly
+nix fmt              # format all Nix files (wrapper defaults to '.')
 nix fmt -- --check flake.nix nix/*.nix   # formatter check (nixfmt)
 nix flake check      # evaluate outputs/checks (packages, devShells, modules where defined)
 ```
@@ -57,11 +58,13 @@ How the flake works:
   shell. The shell also adds libmpv's `lib/` to `LIBRARY_PATH` (link time) and `LD_LIBRARY_PATH`
   (runtime), and puts `clang`, `ld.lld`, `ffmpeg`, `python3` and `git` on `PATH`.
 - `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `packaging/`,
-  `package.blood`, `workspace.blood`, `LICENSE`, `README.md` and `docs/` (plus lint configuration
-  where used). It runs `blood check` and `blood build -o build/blood-mp`, installs
-  `$out/bin/blood-mp`, the desktop entry (`$out/share/applications/blood-mp.desktop`) and
-  scalable icon (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop
-  file with `desktop-file-validate`, and uses `autoPatchelfHook` + `runtimeDependencies` so
+  `package.blood`, `workspace.blood`, `blood-lint.json`, `LICENSE`, `README.md` and `docs/`.
+  It runs `blood check`, `blood build -o build/blood-mp`, and in `checkPhase` runs `blood lint`
+  and `blood test` headlessly through the same RPATH-injecting clang wrapper (`nix/cc-wrapper.nix`),
+  so a broken test/lint fails `nix build`. It installs `$out/bin/blood-mp`, the desktop entry
+  (`$out/share/applications/blood-mp.desktop`) and scalable icon
+  (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop file with
+  `desktop-file-validate`, and uses `autoPatchelfHook` + `runtimeDependencies` so
   `libmpv.so.2` resolves from the Nix store without `LD_LIBRARY_PATH`. The package and dev shell
   link `mpv-unwrapped` (libmpv only; no yt-dlp/script wrapper), giving a runtime closure of about
   **717 MiB** instead of ~964 MiB. Package builds are native-only (cross-compilation is
@@ -154,7 +157,7 @@ package or touches the system profile:
 
 ```sh
 scripts/dev build            # blood check + blood build -o build/blood-mp
-scripts/dev test             # blood check + blood lint + blood test (112 tests)
+scripts/dev test             # blood check + blood lint + blood test (134 tests)
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -285,8 +288,10 @@ compositor or `vo=null`/`ao=null` for automated checks.
      broken config exit 2, generated `av://lavfi` playback with `vo=null`/`ao=null`), validates
      the desktop entry and runs `shellcheck scripts/dev` (plus a temp-`XDG_DATA_HOME` check of
      `scripts/dev install-desktop` where supported).
-- **Nix job:** runs `nix flake check`, `nix build`, and module evaluation checks (NixOS/Home
-  Manager where configured).
+- **Nix job (`ubuntu-24.04`):** installs Nix (flakes enabled) and runs
+  `nix flake check --all-systems`, `nix fmt -- --check flake.nix nix/*.nix`,
+  `nix build .#default --no-link` + `nix path-info -Sh`, then a clean-environment `--version`
+  and headless lavfi smoke run on the built binary. Actions are pinned to commit SHAs.
 
 CI runs on x86_64-linux; aarch64-linux is supported by the flake/package definition but is not
 built by a dedicated CI runner here. Local Nix verification remains `nix build` /

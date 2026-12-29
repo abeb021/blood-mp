@@ -71,17 +71,21 @@ Any other argument starting with `--` is parsed mpv-style and collected in order
 ### Security denylist
 
 Denied options are rejected at parse time with `CliError.DeniedOption` (never collected for
-libmpv). Matching is case-sensitive on the canonical name (leading `--` and `no-` removed):
+libmpv). Matching uses the shared canonical name (trimmed, lowercased, leading `--` and `no-`
+removed):
 
 - `run`
-- `script`, `scripts`, `script-opts`
+- `script`, `scripts`, `script-opts`, `script-opt`
 - `input-ipc-server`, `input-ipc-client`
 - `log-file`
 - `config`, `config-dir`
-- `load-scripts`, `load-commands`, `load-osd-console`, `load-auto-profiles`
-- `include`, `input-conf`
+- `load-scripts`, `load-commands`, `load-console`, `load-osd-console`,
+  `load-unsafe-playlists`, `load-stats-overlay`, `load-context-menu`, `load-select`,
+  `load-positioning`, `load-auto-profiles` (and any `load-*` family option)
+- `include`, `input-conf` (and `input-conf*`)
 - `ytdl` and any `ytdl-*` option (for example `ytdl-format`, `ytdl-raw-options`)
 - `dump-stats`
+- `tls-verify` (CLI and `mpv.conf` alike; TLS verification cannot be disabled)
 
 Rules:
 
@@ -90,7 +94,8 @@ Rules:
   `-toggle`, `-clr`, `-del` and `-remove` variants of a denied name are denied as well (for
   example `--script-opts-append`, `--scripts-add`, `--log-file-append`).
 - mpv aliases are covered: `script-opt` (alias of `script-opts`), `load-console` and the
-  deprecated `load-osd-console` are denied. The `ytdl` prefix rule covers `ytdl-*` variants.
+  deprecated `load-osd-console` are denied. Prefix families `script*`, `input-ipc*`,
+  `ytdl*`, `input-conf*` and `load-*` are denied for every suffix.
 - Our own `--config-dir` / `--no-config` flags are parsed before pass-through and are not affected;
   `--no-config-dir` is denied as a pass-through.
 - `--sub-file` (and other subtitle/media file options) is intentionally allowed and works:
@@ -98,8 +103,8 @@ Rules:
   `input-vo-keyboard` are allowed.
 - Rationale: blocking external commands (`run`), scripts, IPC, arbitrary log/config file
   I/O/loading, and URL downloader hooks by default (see `AGENTS.md` / `docs/RESEARCH.md`).
-- `mpv.conf` is validated with the same policy plus `tls-verify` (so a config file cannot weaken
-  TLS verification); a file with any unsafe option is ignored with a warning.
+- `mpv.conf` is validated with the same canonical policy (including `tls-verify`); a file with
+  any unsafe option is ignored with a warning.
 
 ### Errors and exit behavior
 
