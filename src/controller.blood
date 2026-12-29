@@ -20,13 +20,24 @@ pub enum Target {
     Volume,
     Fullscreen,
     Menu,
+    Settings,
     Title,
     Panel,
     Row(u64),
+    SettingRow(u64),
+    TrackTab(u64),
+    TrackRow(u64),
+    StudyRow(u64),
+    Open,
+    ResumeAccept,
+    ResumeDismiss,
+    Tracks,
+    Study,
+    Prompt,
 }
 
 /// What the integration layer should do after a click, wheel or key.
-@derive(Copy, Show)
+@derive(Show)
 pub enum Action {
     None,
     TogglePause,
@@ -48,7 +59,59 @@ pub enum Action {
     NextAudio,
     ZoomBy(f64),
     ZoomReset,
+    ApplySetting(str, str),
+    SettingsMove(i64),
+    TracksMove(i64),
+    TracksTab(i64),
+    TrackPick(u64, i64),
+    StudyMove(i64),
+    StudyJump(f64),
+    StudyReplay,
+    StudyToggleLoop,
+    PromptOpen,
+    PromptSubmit(str),
+    PromptCancel,
+    PlaylistMove(i64),
+    PlaylistPage(i64),
+    ResumeAccept(f64),
+    ResumeDismiss,
 }
+
+/// One audio or subtitle track row in the tracks panel.
+@derive(Show)
+pub struct TrackItem {
+    /// mpv track id; `-1` means off (runtime supplied).
+    pub id: i64 = -1
+    pub label: str = ""
+    pub selected: bool = false
+}
+
+/// One dialogue search hit (subtitle line).
+@derive(Show)
+pub struct StudyRow {
+    pub start: f64 = 0.0
+    pub end: f64 = 0.0
+    pub text: str = ""
+}
+
+/// Which text prompt/dialog is open.
+@derive(Copy, Eq, Show)
+pub enum PromptKind {
+    None,
+    Open,
+}
+
+/// Theme preset names. Keep in sync with the look module (5th is "crimson").
+pub const THEME_PRESETS: [str; 5] = ["blood", "clean", "minimal", "contrast", "crimson"]
+
+/// UI visibility modes cycled by the `ui-visibility` setting.
+pub const VISIBILITY_MODES: [str; 3] = ["auto", "always", "never"]
+
+/// Settings panel rows, in fixed order:
+/// 0 ui-style, 1 ui-visibility, 2 ui-scale, 3 ui-hide-delay, 4 ui-fade,
+/// 5 ui-hide-previous, 6 ui-hide-next, 7 ui-hide-volume, 8 sub-font-size,
+/// 9 sub-background, 10 sub-secondary, 11 sub-delay.
+pub fn settings_row_count() -> u64 { 12 }
 
 /// Everything the controller draws and hit-tests, in OSD pixels. Coordinates of the
 /// pointer (`x`, `y`) use the same space as `w`/`h`. `fade` is the opacity 0..1;
@@ -91,6 +154,54 @@ pub struct State {
     /// True when the current press started over empty video (release toggles pause).
     pub press_video: bool = false
     pub theme: look.Theme = look.Theme {},
+
+    // ---- Settings panel ----
+    pub settings_open: bool = false
+    pub settings_index: u64 = 0
+    pub look_name: str = "blood"
+    pub visibility: str = "auto"
+    pub hide_previous: bool = false
+    pub hide_next: bool = false
+    pub hide_volume: bool = false
+    pub sub_font_size: f64 = 0.0
+    pub sub_background: bool = false
+    pub sub_secondary: bool = false
+    pub sub_delay: f64 = 0.0
+
+    // ---- Audio / subtitle tracks panel + indicator ----
+    pub audio_tracks: Vec<TrackItem> = []
+    pub sub_tracks: Vec<TrackItem> = []
+    pub tracks_open: bool = false
+    /// 0 = audio, 1 = subtitles.
+    pub tracks_tab: u64 = 0
+    pub tracks_index: u64 = 0
+    pub sub_visible: bool = true
+
+    // ---- Dialogue study / search panel ----
+    pub study_open: bool = false
+    pub study_query: str = ""
+    pub study_results: Vec<StudyRow> = []
+    pub study_index: u64 = 0
+    pub study_loop_line: bool = false
+    pub study_status: str = ""
+
+    // ---- Open prompt ----
+    pub prompt_kind: PromptKind = PromptKind.None
+    pub prompt_text: str = ""
+
+    // ---- Playlist keyboard selection ----
+    pub playlist_selected: u64 = 0
+
+    // ---- Idle screen ----
+    pub idle: bool = false
+
+    // ---- Resume prompt ----
+    pub resume_prompt: bool = false
+    pub resume_position: f64 = 0.0
+    pub resume_duration: f64 = 0.0
+
+    // ---- Compact audio mode ----
+    pub audio_only: bool = false
 }
 
 /// A rectangle in OSD pixels.
@@ -125,6 +236,7 @@ pub struct Layout {
     pub volume: Rect = Rect {},
     pub fullscreen: Rect = Rect {},
     pub menu: Rect = Rect {},
+    pub settings: Rect = Rect {},
     pub title: Rect = Rect {},
     pub error_pill: Rect = Rect {},
     pub time: Rect = Rect {},
@@ -134,11 +246,54 @@ pub struct Layout {
     /// First playlist index shown in the panel and how many rows are visible.
     pub row_first: u64 = 0,
     pub row_count: u64 = 0,
-    /// Panel row hit areas, in screen order.
+    /// Playlist row hit areas, in screen order.
     pub rows: Vec<Spot> = [],
-    /// All hit areas in priority order (rows, panel, title, buttons, seek, bar).
+
+    // Settings panel geometry.
+    pub settings_panel: Rect = Rect {},
+    pub settings_header: Rect = Rect {},
+    pub settings_footer: Rect = Rect {},
+    pub settings_row_height: f64 = 0.0,
+    pub settings_row_first: u64 = 0,
+    pub settings_row_count: u64 = 0,
+    pub settings_rows: Vec<Spot> = [],
+
+    // Tracks panel geometry.
+    pub tracks_panel: Rect = Rect {},
+    pub tracks_header: Rect = Rect {},
+    pub tracks_tab_audio: Rect = Rect {},
+    pub tracks_tab_subs: Rect = Rect {},
+    pub tracks_row_height: f64 = 0.0,
+    pub tracks_row_first: u64 = 0,
+    pub tracks_row_count: u64 = 0,
+    pub tracks_rows: Vec<Spot> = [],
+
+    // Dialogue study panel geometry.
+    pub study_panel: Rect = Rect {},
+    pub study_header: Rect = Rect {},
+    pub study_input: Rect = Rect {},
+    pub study_status_rect: Rect = Rect {},
+    pub study_footer: Rect = Rect {},
+    pub study_row_height: f64 = 0.0,
+    pub study_row_first: u64 = 0,
+    pub study_row_count: u64 = 0,
+    pub study_rows: Vec<Spot> = [],
+
+    // Prompt, idle, resume and audio-mode geometry.
+    pub prompt_panel: Rect = Rect {},
+    pub prompt_input: Rect = Rect {},
+    pub idle_panel: Rect = Rect {},
+    pub idle_open: Rect = Rect {},
+    pub resume_panel: Rect = Rect {},
+    pub resume_accept: Rect = Rect {},
+    pub resume_dismiss: Rect = Rect {},
+    pub audio_panel: Rect = Rect {},
+    pub audio_title: Rect = Rect {},
+    pub audio_time: Rect = Rect {},
+
+    /// All hit areas in priority order (topmost panels/rows, title, buttons, seek, bar).
     pub spots: Vec<Spot> = [],
-    /// Title already truncated to fit its chip (raw text, escape when drawing).
+    /// Title already truncated to fit its chip/card (raw text, escape when drawing).
     pub title_text: str = "",
     /// Error message already truncated to fit its pill (raw text, escape when drawing).
     pub error_text: str = "",
@@ -163,6 +318,273 @@ const MAX_PANEL_ROWS: u64 = 64
 
 priv fn min_u64(a: u64, b: u64) -> u64 {
     if a < b { a } else { b }
+}
+
+/// Hard cap on visible rows in the settings, tracks and study panels.
+const MINI_PANEL_ROWS: u64 = 12
+
+/// Key name for a settings row index ("" when out of range).
+pub fn settings_key(index: u64) -> str {
+    match index {
+        0 => "ui-style"
+        1 => "ui-visibility"
+        2 => "ui-scale"
+        3 => "ui-hide-delay"
+        4 => "ui-fade"
+        5 => "ui-hide-previous"
+        6 => "ui-hide-next"
+        7 => "ui-hide-volume"
+        8 => "sub-font-size"
+        9 => "sub-background"
+        10 => "sub-secondary"
+        11 => "sub-delay"
+        _ => ""
+    }
+}
+
+/// Human-readable label for a settings row index.
+pub fn settings_label(index: u64) -> str {
+    match index {
+        0 => "Style"
+        1 => "Visibility"
+        2 => "UI scale"
+        3 => "Hide delay"
+        4 => "Fade"
+        5 => "Hide previous"
+        6 => "Hide next"
+        7 => "Hide volume"
+        8 => "Subtitle size"
+        9 => "Subtitle background"
+        10 => "Dual subtitles"
+        11 => "Subtitle delay"
+        _ => ""
+    }
+}
+
+priv fn parse_num(text: str) -> Option<f64> {
+    let raw = std.text.trim(text)
+    let body = if raw.starts_with("+") { raw[1..].clone() } else { raw.clone() }
+    let value = std.num.parse_f64(body) ?? nan_value()
+    if value.is_finite() { .Some(value) } else { .None }
+}
+
+priv fn nan_value() -> f64 { std.f64.from_bits(0x7ff8000000000000u64) }
+
+priv fn parse_yes_no(text: str) -> Option<bool> {
+    match std.text.trim(text) {
+        "yes" | "true" | "1" | "on" | "YES" | "Yes" => .Some(true)
+        "no" | "false" | "0" | "off" | "NO" | "No" => .Some(false)
+        _ => .None
+    }
+}
+
+/// Trim trailing zeros from a fixed-decimal number (`1.10` -> `1.1`, `0.00` -> `0`).
+priv fn trim_fixed(value: f64, decimals: u64) -> str {
+    if !value.is_finite() { return "0" }
+    let fixed = std.text.fmt_f64_fixed(value, decimals)
+    let end = fixed.len()
+    let cut = end
+    while cut > 0 && fixed.byte(cut - 1) == '0' { cut -= 1 }
+    if cut > 0 && fixed.byte(cut - 1) == '.' { cut -= 1 }
+    if cut == 0 { return "0" }
+    let out = fixed[..cut].clone()
+    if out == "-0" { "0" } else { out }
+}
+
+/// Signed trimmed decimal: `+0.3`, `-0.3`, `0`.
+priv fn signed_trim(value: f64, decimals: u64) -> str {
+    if !value.is_finite() { return "0" }
+    let cleaned = if value > -0.0000001 && value < 0.0000001 { 0.0 } else { value }
+    let body = trim_fixed(std.f64.abs(cleaned), decimals)
+    if collected_zero(body) { return "0" }
+    if cleaned > 0.0 { "+$body" } else { "-$body" }
+}
+
+priv fn collected_zero(body: str) -> bool {
+    for c in std.text.chars(body) {
+        if c != '0' && c != '.' { return false }
+    }
+    true
+}
+
+/// Signed delay badge text (e.g. `+0.3s`, `-0.5s`), or "" when negligible/invalid.
+pub fn sub_delay_label(delay: f64) -> str {
+    if !delay.is_finite() || delay > -0.005 && delay < 0.005 { return "" }
+    let body = signed_trim(delay, 2)
+    if body == "0" { return "" }
+    "${body}s"
+}
+
+/// Formatted value shown on a settings row.
+pub fn settings_value(s: State, index: u64) -> str {
+    match index {
+        0 => {
+            if s.look_name == "" { "blood" } else { s.look_name.clone() }
+        }
+        1 => if s.visibility == "" { "auto" } else { s.visibility.clone() }
+        2 => {
+            let scale = if s.theme.scale.is_finite() { std.f64.clamp(s.theme.scale, 0.5, 3.0) } else { 1.0 }
+            std.text.fmt_f64_fixed(scale, 2)
+        }
+        3 => "${trim_fixed(if s.theme.hide_delay.is_finite() { std.f64.clamp(s.theme.hide_delay, 0.0, 10.0) } else { 2.5 }, 2)} s"
+        4 => "${trim_fixed(if s.theme.fade_seconds.is_finite() { std.f64.clamp(s.theme.fade_seconds, 0.0, 1.0) } else { 0.18 }, 2)} s"
+        5 => if s.hide_previous { "yes" } else { "no" }
+        6 => if s.hide_next { "yes" } else { "no" }
+        7 => if s.hide_volume { "yes" } else { "no" }
+        8 => {
+            let size = if s.sub_font_size.is_finite() { std.f64.clamp(s.sub_font_size, 0.0, 200.0) } else { 0.0 }
+            if size < 0.5 { "Default" } else { std.text.fmt_f64_fixed(size, 0) }
+        }
+        9 => if s.sub_background { "yes" } else { "no" }
+        10 => if s.sub_secondary { "yes" } else { "no" }
+        11 => {
+            let delay = if s.sub_delay.is_finite() { std.f64.clamp(s.sub_delay, -10.0, 10.0) } else { 0.0 }
+            "${signed_trim(delay, 2)} s"
+        }
+        _ => ""
+    }
+}
+
+/// Compute the next value for a settings row and return the `ApplySetting` action.
+/// `dir` is -1 (LEFT / previous), +1 (RIGHT/ENTER / next) or 0 (no change -> None).
+pub fn settings_adjust(s: State, index: u64, dir: i64) -> Action {
+    if dir == 0 || index >= settings_row_count() { return Action.None }
+    let step: i64 = if dir < 0 { -1 } else { 1 }
+    let key = settings_key(index)
+    match index {
+        0 => {
+            let presets = THEME_PRESETS
+            let current = if s.look_name == "" { "blood" } else { s.look_name.clone() }
+            let idx: i64 = 0
+            for i in 0..presets.len() {
+                if presets[i] == current { idx = i.to_i64() }
+            }
+            let count = presets.len().to_i64()
+            let next = (idx + step + count) % count
+            let name = presets[next.to_u64()].clone()
+            Action.ApplySetting(key, name)
+        }
+        1 => {
+            let modes = VISIBILITY_MODES
+            let current = if s.visibility == "" { "auto" } else { s.visibility.clone() }
+            let idx: i64 = 0
+            for i in 0..modes.len() {
+                if modes[i] == current { idx = i.to_i64() }
+            }
+            let count = modes.len().to_i64()
+            let next = (idx + step + count) % count
+            Action.ApplySetting(key, modes[next.to_u64()].clone())
+        }
+        2 => {
+            let cur = if s.theme.scale.is_finite() { std.f64.clamp(s.theme.scale, 0.5, 3.0) } else { 1.0 }
+            let next = std.f64.clamp(cur + step.to_f64() * 0.05, 0.5, 3.0)
+            Action.ApplySetting(key, std.text.fmt_f64_fixed(next, 2))
+        }
+        3 => {
+            let cur = if s.theme.hide_delay.is_finite() { std.f64.clamp(s.theme.hide_delay, 0.0, 10.0) } else { 2.5 }
+            let next = std.f64.clamp(cur + step.to_f64() * 0.25, 0.0, 10.0)
+            Action.ApplySetting(key, trim_fixed(next, 2))
+        }
+        4 => {
+            let cur = if s.theme.fade_seconds.is_finite() { std.f64.clamp(s.theme.fade_seconds, 0.0, 1.0) } else { 0.18 }
+            let next = std.f64.clamp(cur + step.to_f64() * 0.02, 0.0, 1.0)
+            Action.ApplySetting(key, trim_fixed(next, 2))
+        }
+        5 => Action.ApplySetting(key, if s.hide_previous { "no" } else { "yes" })
+        6 => Action.ApplySetting(key, if s.hide_next { "no" } else { "yes" })
+        7 => Action.ApplySetting(key, if s.hide_volume { "no" } else { "yes" })
+        8 => {
+            let cur = if s.sub_font_size.is_finite() { std.f64.clamp(s.sub_font_size, 0.0, 200.0) } else { 0.0 }
+            let next = std.f64.clamp(cur + step.to_f64(), 0.0, 200.0)
+            Action.ApplySetting(key, std.text.fmt_f64_fixed(next, 0))
+        }
+        9 => Action.ApplySetting(key, if s.sub_background { "no" } else { "yes" })
+        10 => Action.ApplySetting(key, if s.sub_secondary { "no" } else { "yes" })
+        11 => {
+            let cur = if s.sub_delay.is_finite() { std.f64.clamp(s.sub_delay, -10.0, 10.0) } else { 0.0 }
+            let next = std.f64.clamp(cur + step.to_f64() * 0.1, -10.0, 10.0)
+            Action.ApplySetting(key, signed_trim(next, 2))
+        }
+        _ => Action.None
+    }
+}
+
+/// Move a clamped index by a signed delta within `0..count-1` (0 when empty).
+pub fn move_index(current: u64, delta: i64, count: u64) -> u64 {
+    if count == 0 { return 0 }
+    let max = count - 1
+    let cur = if current > max { max } else { current }
+    if delta >= 0 {
+        let target = cur.saturating_add(delta.to_u64())
+        if target > max { max } else { target }
+    } else {
+        let mag = if delta == std.i64.MIN { std.u64.MAX } else { (-delta).to_u64() }
+        if mag > cur { 0 } else { cur - mag }
+    }
+}
+
+/// Move by `delta` pages of `page` entries, clamped to `0..count-1`.
+pub fn move_index_page(current: u64, delta: i64, page: u64, count: u64) -> u64 {
+    if count == 0 { return 0 }
+    let max = count - 1
+    let cur = if current > max { max } else { current }
+    let p = if page == 0 { 1 } else { page }
+    if delta >= 0 {
+        let step = delta.to_u64().saturating_mul(p)
+        let target = cur.saturating_add(step)
+        if target > max { max } else { target }
+    } else {
+        let mag = if delta == std.i64.MIN { std.u64.MAX } else { (-delta).to_u64() }
+        let step = mag.saturating_mul(p)
+        if step > cur { 0 } else { cur - step }
+    }
+}
+
+priv fn track_count_for(s: State, tab: u64) -> u64 {
+    if tab == 0 { s.audio_tracks.len() } else { s.sub_tracks.len() }
+}
+
+/// Number of tracks in the currently selected tracks tab.
+pub fn State.track_count(s: State) -> u64 {
+    track_count_for(s, s.tracks_tab)
+}
+
+priv fn track_is_off(id: i64) -> bool { id < 0 }
+
+// Track item accessors (return owned values so callers never alias the State).
+priv fn track_id_at(s: State, tab: u64, index: u64) -> i64 {
+    if tab == 0 {
+        if index < s.audio_tracks.len() { s.audio_tracks[index].id } else { -1 }
+    } else if index < s.sub_tracks.len() { s.sub_tracks[index].id } else { -1 }
+}
+
+priv fn track_label_at(s: State, tab: u64, index: u64) -> str {
+    if tab == 0 {
+        if index < s.audio_tracks.len() { s.audio_tracks[index].label.clone() } else { "" }
+    } else if index < s.sub_tracks.len() { s.sub_tracks[index].label.clone() } else { "" }
+}
+
+priv fn track_selected_at(s: State, tab: u64, index: u64) -> bool {
+    if tab == 0 {
+        if index < s.audio_tracks.len() { s.audio_tracks[index].selected } else { false }
+    } else if index < s.sub_tracks.len() { s.sub_tracks[index].selected } else { false }
+}
+
+/// Status badges stacked at the top-right: speed, zoom, subtitles, delay.
+pub fn status_badges(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if !speed_is_normal(s.speed) { out.push(speed_label(s.speed)) }
+    if !zoom_is_normal(s.zoom) { out.push(zoom_label(s.zoom)) }
+    let has_subs = s.sub_tracks.len() > 0
+    if !s.sub_visible {
+        out.push("CC off")
+    } else if has_subs {
+        out.push("CC")
+    }
+    if s.sub_secondary { out.push("CC2") }
+    let delay = sub_delay_label(s.sub_delay)
+    if delay != "" { out.push(delay) }
+    out
 }
 
 /// Clamp/sanitize numeric theme fields so degenerate themes (NaN, infinities,
@@ -230,14 +652,25 @@ pub fn State.enabled(s: State, target: Target) -> bool {
         .Volume => true
         .Fullscreen => true
         .Menu => true
+        .Settings => true
+        .Open => true
+        .ResumeAccept => s.resume_prompt
+        .ResumeDismiss => s.resume_prompt
         .Previous => s.playlist_count > 1 && s.playlist_index > 0
         .Next => s.playlist_count > 1 && s.playlist_index < s.playlist_count.saturating_sub(1)
         .Seek => s.duration.is_finite() && s.duration > 0.0
         .Row(i) => i < s.playlist_count
+        .SettingRow(i) => i < settings_row_count()
+        .TrackTab(i) => i <= 1
+        .TrackRow(i) => i < track_count_for(s, s.tracks_tab)
+        .StudyRow(i) => i < s.study_results.len()
         .None => false
         .Bar => false
         .Title => false
         .Panel => false
+        .Tracks => false
+        .Study => false
+        .Prompt => false
     }
 }
 
@@ -309,33 +742,181 @@ pub fn State.open_menu(mut s: State) {
 }
 
 pub fn State.close_menu(mut s: State) {
+    s.close_panels()
+}
+
+/// Close every dismissible panel (playlist/settings/tracks/study). Prompt and
+/// resume-prompt flags are closed by their own actions.
+pub fn State.close_panels(mut s: State) {
     s.menu_open = false
+    s.settings_open = false
+    s.tracks_open = false
+    s.study_open = false
+}
+
+/// True when typing should go to the open prompt or study search box.
+pub fn State.text_active(s: State) -> bool {
+    s.prompt_kind != PromptKind.None || s.study_open
+}
+
+/// Append typed text to the active prompt/study query.
+pub fn State.text_append(mut s: State, text: str) {
+    if s.prompt_kind != PromptKind.None {
+        s.prompt_text.push(text)
+    } else if s.study_open {
+        s.study_query.push(text)
+        s.study_index = 0
+    }
+}
+
+priv fn drop_last_char(text: str) -> str {
+    let n = text.len()
+    if n == 0 { return "" }
+    let start = n - 1
+    while start > 0 {
+        let b = text.byte(start)
+        if b >= 0x80 && b < 0xC0 { start -= 1 } else { break }
+    }
+    text[..start].clone()
+}
+
+/// UTF-8-safe backspace for the active prompt/study query.
+pub fn State.text_backspace(mut s: State) {
+    if s.prompt_kind != PromptKind.None {
+        s.prompt_text = drop_last_char(s.prompt_text)
+    } else if s.study_open {
+        s.study_query = drop_last_char(s.study_query)
+        s.study_index = 0
+    }
+}
+
+priv fn State.set_time_optimistic(mut s: State, t: f64) {
+    if !t.is_finite() { return }
+    if s.duration.is_finite() && s.duration > 0.0 {
+        s.time_pos = std.f64.clamp(t, 0.0, s.duration)
+    } else {
+        s.time_pos = std.f64.max(t, 0.0)
+    }
+}
+
+priv fn apply_setting(mut s: State, key: str, value: str) {
+    match key {
+        "ui-style" => {
+            for name in THEME_PRESETS {
+                if name == value {
+                    s.look_name = value.clone()
+                    return
+                }
+            }
+        }
+        "ui-visibility" => {
+            for mode in VISIBILITY_MODES {
+                if mode == value {
+                    s.visibility = value.clone()
+                    return
+                }
+            }
+        }
+        "ui-scale" => {
+            match parse_num(value) {
+                .Some(v) => s.theme.scale = std.f64.clamp(v, 0.5, 3.0)
+                .None => {}
+            }
+        }
+        "ui-hide-delay" => {
+            match parse_num(value) {
+                .Some(v) => s.theme.hide_delay = std.f64.clamp(v, 0.0, 10.0)
+                .None => {}
+            }
+        }
+        "ui-fade" => {
+            match parse_num(value) {
+                .Some(v) => s.theme.fade_seconds = std.f64.clamp(v, 0.0, 1.0)
+                .None => {}
+            }
+        }
+        "ui-hide-previous" => {
+            match parse_yes_no(value) {
+                .Some(v) => s.hide_previous = v
+                .None => {}
+            }
+        }
+        "ui-hide-next" => {
+            match parse_yes_no(value) {
+                .Some(v) => s.hide_next = v
+                .None => {}
+            }
+        }
+        "ui-hide-volume" => {
+            match parse_yes_no(value) {
+                .Some(v) => s.hide_volume = v
+                .None => {}
+            }
+        }
+        "sub-font-size" => {
+            match parse_num(value) {
+                .Some(v) => s.sub_font_size = std.f64.clamp(v, 0.0, 200.0)
+                .None => {}
+            }
+        }
+        "sub-background" => {
+            match parse_yes_no(value) {
+                .Some(v) => s.sub_background = v
+                .None => {}
+            }
+        }
+        "sub-secondary" => {
+            match parse_yes_no(value) {
+                .Some(v) => s.sub_secondary = v
+                .None => {}
+            }
+        }
+        "sub-delay" => {
+            match parse_num(value) {
+                .Some(v) => s.sub_delay = std.f64.clamp(v, -10.0, 10.0)
+                .None => {}
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Apply the UI-local part of an action (optimistic pause/mute/fullscreen/menu flags,
-/// playlist selection). Playback commands are the caller's job; mpv observations should
-/// overwrite these flags when the real state arrives.
+/// playlist selection, panel state, settings and text prompts). Playback commands are
+/// still the caller's job; mpv observations should overwrite these flags when the real
+/// state arrives.
 pub fn State.apply(mut s: State, action: Action) {
     match action {
         .TogglePause => s.paused = !s.paused
         .ToggleMute => s.muted = !s.muted
         .ToggleFullscreen => s.fullscreen = !s.fullscreen
-        .SeekTo(t) => {
-            if t.is_finite() {
-                if s.duration.is_finite() && s.duration > 0.0 {
-                    s.time_pos = std.f64.clamp(t, 0.0, s.duration)
-                } else {
-                    s.time_pos = std.f64.max(t, 0.0)
-                }
+        .SeekTo(t) => s.set_time_optimistic(t)
+        .OpenMenu(target) => {
+            s.close_panels()
+            if target is .Settings {
+                s.settings_open = true
+            } else if target is .Tracks {
+                s.tracks_open = true
+            } else if target is .Study {
+                s.study_open = true
+            } else {
+                s.menu_open = true
             }
         }
-        .OpenMenu(_) => s.open_menu()
-        .CloseMenu => s.close_menu()
+        .CloseMenu => s.close_panels()
         .PlaylistPlay(i) => {
             s.menu_open = false
             if s.playlist_count == 0 || i < s.playlist_count {
                 s.playlist_index = i
+                s.playlist_selected = i
             }
+        }
+        .PlaylistMove(d) => {
+            s.playlist_selected = move_index(s.playlist_selected, d, s.playlist_count)
+        }
+        .PlaylistPage(d) => {
+            let page = if s.theme.panel_rows_max == 0 { 1 } else { s.theme.panel_rows_max }
+            s.playlist_selected = move_index_page(s.playlist_selected, d, page, s.playlist_count)
         }
         .SpeedBy(d) => {
             if d.is_finite() && s.speed.is_finite() {
@@ -348,6 +929,58 @@ pub fn State.apply(mut s: State, action: Action) {
             }
         }
         .ZoomReset => s.zoom = 0.0
+        .ApplySetting(key, value) => apply_setting(mut s, key, value)
+        .SettingsMove(d) => {
+            s.settings_index = move_index(s.settings_index, d, settings_row_count())
+        }
+        .TracksMove(d) => {
+            let count = track_count_for(s, s.tracks_tab)
+            s.tracks_index = move_index(s.tracks_index, d, count)
+        }
+        .TracksTab(d) => {
+            // Negative values move left; 0/positive values select/clamp to a tab.
+            let next = if d < 0 {
+                let mag = if d == std.i64.MIN { 1 } else { (-d).to_u64() }
+                if s.tracks_tab > mag { s.tracks_tab - mag } else { 0 }
+            } else {
+                let target = d.to_u64()
+                if target > 1 { 1 } else { target }
+            }
+            if next != s.tracks_tab {
+                s.tracks_tab = next
+                s.tracks_index = 0
+            }
+        }
+        .TrackPick(_tab, _id) => {}
+        .StudyMove(d) => {
+            s.study_index = move_index(s.study_index, d, s.study_results.len())
+        }
+        .StudyJump(t) => s.set_time_optimistic(t)
+        .StudyReplay => {}
+        .StudyToggleLoop => s.study_loop_line = !s.study_loop_line
+        .PromptOpen => {
+            s.close_panels()
+            s.resume_prompt = false
+            s.prompt_kind = PromptKind.Open
+            s.prompt_text = ""
+        }
+        .PromptSubmit(_) | .PromptCancel => {
+            s.prompt_kind = PromptKind.None
+            s.prompt_text = ""
+        }
+        .ResumeAccept(t) => {
+            s.resume_prompt = false
+            if t.is_finite() {
+                if s.duration.is_finite() && s.duration > 0.0 {
+                    s.time_pos = std.f64.clamp(t, 0.0, s.duration)
+                } else if s.resume_duration.is_finite() && s.resume_duration > 0.0 {
+                    s.time_pos = std.f64.clamp(t, 0.0, s.resume_duration)
+                } else {
+                    s.time_pos = std.f64.max(t, 0.0)
+                }
+            }
+        }
+        .ResumeDismiss => s.resume_prompt = false
         _ => {}
     }
 }
@@ -356,6 +989,26 @@ pub fn State.apply(mut s: State, action: Action) {
 
 priv fn margin_for(th: look.Theme, u: f64, w: f64, h: f64) -> f64 {
     std.f64.min(th.bar_margin * u, std.f64.min(w, h) * 0.06)
+}
+
+priv fn prompt_geometry(th: look.Theme, u: f64, w: f64, h: f64, margin: f64, dock_y: f64, has_dock: bool) -> (Rect, Rect) {
+    let ppad = th.panel_padding * u
+    let pw = std.f64.min(560.0 * u, std.f64.max(w - 2.0 * margin, 0.0))
+    let header_h = th.panel_header * u
+    let input_h = th.panel_row * u
+    let hint_h = th.panel_row * u * 0.75
+    let ph = 2.0 * ppad + header_h + input_h + hint_h
+    if !(pw > 0.0) || !(ph > 0.0) || !(pw > 2.0 * ppad + 40.0 * u) || ph > h - 2.0 * margin {
+        return (Rect {}, Rect {})
+    }
+    let room_bottom = if has_dock && dock_y > margin { dock_y - th.panel_gap * u } else { h - margin }
+    let avail = room_bottom - margin
+    let desired = if avail >= ph { margin + (avail - ph) / 2.0 } else { (h - ph) / 2.0 }
+    let py = std.f64.clamp(desired, margin, std.f64.max(h - margin - ph, margin))
+    let px = (w - pw) / 2.0
+    let panel = Rect { x: px, y: py, w: pw, h: ph }
+    let input = Rect { x: px + ppad, y: py + ppad + header_h, w: std.f64.max(pw - 2.0 * ppad, 0.0), h: input_h }
+    (panel, input)
 }
 
 /// Compute the hit rects and drawing geometry for `s`. Pure and safe for degenerate
@@ -368,80 +1021,239 @@ pub fn State.layout(s: State) -> Layout {
     let th = s.theme.clone()
     sanitize_theme(mut th)
     let margin = margin_for(th, u, w, h)
-    let bar_h = th.bar_height * u
-    let bar_w = std.f64.max(w - 2.0 * margin, 0.0)
-    let bar = Rect { x: margin, y: std.f64.max(h - margin - bar_h, 0.0), w: bar_w, h: bar_h }
 
-    let pad = th.bar_padding * u
-    let ix = bar.x + pad
-    let iw = std.f64.max(bar.w - 2.0 * pad, 0.0)
-    let avail_u = iw / u
-    let show_volume = avail_u >= 400.0 && iw > 0.0
-    let show_previous = avail_u >= 300.0 && iw > 0.0
-    let show_next = show_previous
-    let compact = !show_previous || !show_volume
+    let idle_panel = Rect {}
+    let idle_open = Rect {}
+    let prompt_panel = Rect {}
+    let prompt_input = Rect {}
 
-    let b = th.button * u
-    let gap = th.bar_gap * u
-    let row_y = bar.y + bar_h - th.bar_padding_y * u - b
-    let seek = Rect { x: ix, y: bar.y + th.seek_top * u, w: iw, h: th.seek_height * u }
+    // ---- Idle screen: centered card, no bar or controls ------------------------------
+    if s.idle {
+        let card_w = std.f64.min(560.0 * u, std.f64.max(w - 2.0 * margin, 0.0))
+        let pad = 22.0 * u
+        let title_size = th.title_size * 1.4 * u
+        let title_h = title_size * 1.3
+        let hint_size = th.text_size * u
+        let hint_h = hint_size * 1.5
+        let small_size = th.small_size * u
+        let small_h = small_size * 1.5
+        let gap = 12.0 * u
+        let btn_h = std.f64.max(th.button * u * 1.15, 32.0 * u)
+        let card_h = 2.0 * pad + title_h + gap + hint_h + 4.0 * u + hint_h + gap + small_h + gap * 1.5 + btn_h
+        if card_w > 0.0 && card_h > 0.0 && card_w > 2.0 * pad + 40.0 * u && card_h <= h - 2.0 * margin {
+            idle_panel = Rect {
+                x: (w - card_w) / 2.0,
+                y: std.f64.clamp((h - card_h) / 2.0, margin, std.f64.max(h - margin - card_h, margin)),
+                w: card_w,
+                h: card_h,
+            }
+            let label_w = text_width("Open…", th.text_size * u)
+            let bw = std.f64.min(std.f64.max(120.0 * u, label_w + 40.0 * u), std.f64.max(card_w - 2.0 * pad, 0.0))
+            if bw > 0.0 {
+                idle_open = Rect {
+                    x: idle_panel.x + (card_w - bw) / 2.0,
+                    y: idle_panel.y + card_h - pad - btn_h,
+                    w: bw,
+                    h: btn_h,
+                }
+            }
+        }
+        if s.prompt_kind == PromptKind.Open {
+            let (pp, pi) = prompt_geometry(th, u, w, h, margin, 0.0, false)
+            prompt_panel = pp
+            prompt_input = pi
+        }
+        let spots: Vec<Spot> = []
+        if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
+            spots.push(Spot { target: Target.Panel, rect: prompt_panel })
+        }
+        if idle_open.w > 0.0 && idle_open.h > 0.0 {
+            spots.push(Spot { target: Target.Open, rect: idle_open })
+        }
+        if idle_panel.w > 0.0 && idle_panel.h > 0.0 {
+            spots.push(Spot { target: Target.Panel, rect: idle_panel })
+        }
+        return Layout {
+            w,
+            h,
+            scale: u,
+            idle_panel,
+            idle_open,
+            prompt_panel,
+            prompt_input,
+            spots,
+        }
+    }
 
-    let cursor = ix
-    let play = Rect { x: cursor, y: row_y, w: b, h: b }
-    cursor += b
+    // ---- Controls: compact audio card or bottom bar ----------------------------------
+    let bar = Rect {}
+    let audio_panel = Rect {}
+    let audio_title = Rect {}
+    let audio_time = Rect {}
+    let seek = Rect {}
+    let play = Rect {}
     let previous = Rect {}
     let next = Rect {}
-    if show_previous {
-        cursor += gap
-        previous = Rect { x: cursor, y: row_y, w: b, h: b }
-        cursor += b + gap
-        next = Rect { x: cursor, y: row_y, w: b, h: b }
-        cursor += b
-    }
-    cursor += gap
-    let mute = Rect { x: cursor, y: row_y, w: b, h: b }
-    cursor += b
+    let mute = Rect {}
     let volume = Rect {}
-    if show_volume {
-        cursor += th.volume_gap * u
-        volume = Rect { x: cursor, y: row_y, w: th.volume_width * u, h: b }
-        cursor += volume.w
-    }
-    let left_end = cursor
+    let fullscreen = Rect {}
+    let menu = Rect {}
+    let settings = Rect {}
+    let title = Rect {}
+    let title_text = ""
+    let time = Rect {}
+    let time_text = ""
+    let show_volume = false
+    let show_previous = false
+    let show_next = false
+    let compact = false
 
-    let right_edge = ix + iw
-    let fullscreen = Rect { x: right_edge - b, y: row_y, w: b, h: b }
-    let menu = Rect { x: right_edge - 2.0 * b - gap, y: row_y, w: b, h: b }
-
-    let time_gap = 8.0 * u
-    let time_x = left_end + time_gap
-    let time_w = std.f64.max(menu.x - time_gap - time_x, 0.0)
-    let time = Rect { x: time_x, y: row_y, w: time_w, h: b }
-    let clock_size = th.text_size * u
-    let current_label = clock(s.time_pos)
-    let has_duration = s.duration.is_finite() && s.duration > 0.0
-    let full_label = if has_duration { "$current_label / ${clock(s.duration)}" } else { current_label.clone() }
-    let time_text = if time_w >= mono_width(full_label, clock_size) + 4.0 * u {
-        full_label
-    } else if time_w >= mono_width(current_label, clock_size) + 4.0 * u {
-        current_label
+    if s.audio_only {
+        let apad = 18.0 * u
+        let aw = std.f64.min(560.0 * u, std.f64.max(w - 2.0 * margin, 0.0))
+        let title_size = th.title_size * u
+        let title_h = th.title_size * 1.35 * u
+        let time_size = th.title_size * 1.4 * u
+        let time_h = time_size * 1.2
+        let agap = 10.0 * u
+        let b = th.button * u
+        let seek_reserve = std.f64.max(th.seek_height * u, 24.0)
+        let card_h = apad * 2.0 + title_h + agap + time_h + agap + seek_reserve + agap + b
+        if aw > 2.0 * apad + 20.0 * u && card_h > 0.0 && card_h <= h - 2.0 * margin {
+            let ax = (w - aw) / 2.0
+            let ay = std.f64.clamp((h - card_h) / 2.0, margin, std.f64.max(h - margin - card_h, margin))
+            audio_panel = Rect { x: ax, y: ay, w: aw, h: card_h }
+            let ix = ax + apad
+            let iw = std.f64.max(aw - 2.0 * apad, 0.0)
+            audio_title = Rect { x: ix, y: ay + apad, w: iw, h: title_h }
+            title = audio_title
+            if s.title != "" { title_text = truncate(s.title, title_size, iw) }
+            audio_time = Rect { x: ix, y: ay + apad + title_h + agap, w: iw, h: time_h }
+            time = audio_time
+            let current_label = clock(s.time_pos)
+            let has_dur = s.duration.is_finite() && s.duration > 0.0
+            let full_label = if has_dur { "$current_label / ${clock(s.duration)}" } else { current_label.clone() }
+            if iw >= mono_width(full_label, time_size) + 4.0 * u {
+                time_text = full_label
+            } else if iw >= mono_width(current_label, time_size) + 4.0 * u {
+                time_text = current_label
+            }
+            let band_y = audio_time.y + time_h + agap
+            let seek_h = th.seek_height * u
+            seek = Rect { x: ix, y: band_y + (seek_reserve - seek_h) / 2.0, w: iw, h: seek_h }
+            let row_y = band_y + seek_reserve + agap
+            let gap = th.bar_gap * u
+            let avail_u = iw / u
+            show_volume = avail_u >= 400.0 && iw > 0.0
+            show_previous = avail_u >= 300.0 && iw > 0.0
+            show_next = show_previous
+            compact = !show_previous || !show_volume
+            let cursor = ix
+            play = Rect { x: cursor, y: row_y, w: b, h: b }
+            cursor += b
+            if show_previous {
+                cursor += gap
+                previous = Rect { x: cursor, y: row_y, w: b, h: b }
+                cursor += b + gap
+                next = Rect { x: cursor, y: row_y, w: b, h: b }
+                cursor += b
+            }
+            cursor += gap
+            mute = Rect { x: cursor, y: row_y, w: b, h: b }
+            cursor += b
+            if show_volume {
+                cursor += th.volume_gap * u
+                volume = Rect { x: cursor, y: row_y, w: th.volume_width * u, h: b }
+                cursor += volume.w
+            }
+            let right = ix + iw
+            fullscreen = Rect { x: right - b, y: row_y, w: b, h: b }
+            if avail_u >= 220.0 {
+                settings = Rect { x: right - 2.0 * b - gap, y: row_y, w: b, h: b }
+                menu = Rect { x: right - 3.0 * b - 2.0 * gap, y: row_y, w: b, h: b }
+            } else {
+                menu = Rect { x: right - 2.0 * b - gap, y: row_y, w: b, h: b }
+            }
+        }
     } else {
-        ""
+        let bar_h = th.bar_height * u
+        let bar_w = std.f64.max(w - 2.0 * margin, 0.0)
+        bar = Rect { x: margin, y: std.f64.max(h - margin - bar_h, 0.0), w: bar_w, h: bar_h }
+
+        let pad = th.bar_padding * u
+        let ix = bar.x + pad
+        let iw = std.f64.max(bar.w - 2.0 * pad, 0.0)
+        let avail_u = iw / u
+        show_volume = avail_u >= 400.0 && iw > 0.0
+        show_previous = avail_u >= 300.0 && iw > 0.0
+        show_next = show_previous
+        compact = !show_previous || !show_volume
+
+        let b = th.button * u
+        let gap = th.bar_gap * u
+        let row_y = bar.y + bar_h - th.bar_padding_y * u - b
+        seek = Rect { x: ix, y: bar.y + th.seek_top * u, w: iw, h: th.seek_height * u }
+
+        let cursor = ix
+        play = Rect { x: cursor, y: row_y, w: b, h: b }
+        cursor += b
+        if show_previous {
+            cursor += gap
+            previous = Rect { x: cursor, y: row_y, w: b, h: b }
+            cursor += b + gap
+            next = Rect { x: cursor, y: row_y, w: b, h: b }
+            cursor += b
+        }
+        cursor += gap
+        mute = Rect { x: cursor, y: row_y, w: b, h: b }
+        cursor += b
+        if show_volume {
+            cursor += th.volume_gap * u
+            volume = Rect { x: cursor, y: row_y, w: th.volume_width * u, h: b }
+            cursor += volume.w
+        }
+        let left_end = cursor
+
+        let right_edge = ix + iw
+        fullscreen = Rect { x: right_edge - b, y: row_y, w: b, h: b }
+        if avail_u >= 220.0 {
+            settings = Rect { x: right_edge - 2.0 * b - gap, y: row_y, w: b, h: b }
+            menu = Rect { x: right_edge - 3.0 * b - 2.0 * gap, y: row_y, w: b, h: b }
+        } else {
+            menu = Rect { x: right_edge - 2.0 * b - gap, y: row_y, w: b, h: b }
+        }
+
+        let time_gap = 8.0 * u
+        let time_x = left_end + time_gap
+        let time_w = std.f64.max(menu.x - time_gap - time_x, 0.0)
+        time = Rect { x: time_x, y: row_y, w: time_w, h: b }
+        let clock_size = th.text_size * u
+        let current_label = clock(s.time_pos)
+        let has_duration = s.duration.is_finite() && s.duration > 0.0
+        let full_label = if has_duration { "$current_label / ${clock(s.duration)}" } else { current_label.clone() }
+        if time_w >= mono_width(full_label, clock_size) + 4.0 * u {
+            time_text = full_label
+        } else if time_w >= mono_width(current_label, clock_size) + 4.0 * u {
+            time_text = current_label
+        }
     }
 
+    let dock = if s.audio_only { audio_panel } else { bar }
+
+    // ---- Playlist panel --------------------------------------------------------------
     let panel = Rect {}
     let panel_header = Rect {}
     let rows: Vec<Spot> = []
     let row_first: u64 = 0
     let row_count: u64 = 0
     let row_height = th.panel_row * u
-    if s.menu_open && bar.w > 2.0 * margin && bar.y > 2.0 * margin {
+    if s.menu_open && dock.w > 2.0 * margin && dock.y > 2.0 * margin {
         let pw = std.f64.min(th.panel_width * u, w - 2.0 * margin)
         let ppad = th.panel_padding * u
         let header_h = th.panel_header * u
         let rh = th.panel_row * u
         let pgap = th.panel_gap * u
-        let room_above = bar.y - pgap - margin
+        let room_above = dock.y - pgap - margin
         let body_room = room_above - 2.0 * ppad - header_h
         if pw > 2.0 * ppad + 20.0 * u && body_room >= rh * 0.5 {
             let fit_f = std.f64.floor(std.f64.max(body_room, 0.0) / rh)
@@ -458,15 +1270,14 @@ pub fn State.layout(s: State) -> Layout {
                 let visible = min_u64(count, max_rows)
                 let content_rows = if count == 0 { 1u64 } else { visible }
                 let ph = 2.0 * ppad + header_h + content_rows.to_f64() * rh
-                panel = Rect { x: bar.x + bar.w - pw, y: bar.y - pgap - ph, w: pw, h: ph }
+                panel = Rect { x: dock.x + dock.w - pw, y: dock.y - pgap - ph, w: pw, h: ph }
                 panel_header = Rect { x: panel.x + ppad, y: panel.y + ppad, w: std.f64.max(pw - 2.0 * ppad, 0.0), h: header_h }
                 row_count = visible
-                row_height = rh
                 if count > visible && visible > 0 {
                     let last = count - 1
-                    let idx = if s.playlist_index > last { last } else { s.playlist_index }
+                    let sel = if s.playlist_selected > last { last } else { s.playlist_selected }
                     let half = visible / 2
-                    let centered = if idx > half { idx - half } else { 0 }
+                    let centered = if sel > half { sel - half } else { 0 }
                     let max_first = count - visible
                     row_first = if centered > max_first { max_first } else { centered }
                 }
@@ -481,17 +1292,249 @@ pub fn State.layout(s: State) -> Layout {
         }
     }
 
-    // Title chip: bottom center, just above the controller; shifts into the free
-    // area left of the playlist panel when the panel is open.
-    let title = Rect {}
-    let title_text = ""
-    if s.title != "" {
+    // ---- Settings panel --------------------------------------------------------------
+    let settings_panel = Rect {}
+    let settings_header = Rect {}
+    let settings_footer = Rect {}
+    let settings_rows: Vec<Spot> = []
+    let settings_row_height: f64 = 0.0
+    let settings_row_first: u64 = 0
+    let settings_vis_rows: u64 = 0
+    if s.settings_open && dock.w > 2.0 * margin && dock.y > 2.0 * margin {
+        let total = settings_row_count()
+        let sw = std.f64.min(std.f64.max(th.panel_width * u, 360.0 * u), w - 2.0 * margin)
+        let ppad = th.panel_padding * u
+        let header_h = th.panel_header * u
+        let rh = th.panel_row * u
+        let footer_h = 26.0 * u
+        let pgap = th.panel_gap * u
+        let room_above = dock.y - pgap - margin
+        let fixed = 2.0 * ppad + header_h + footer_h
+        let body_room = room_above - fixed
+        if sw > 2.0 * ppad + 40.0 * u && body_room >= rh * 0.5 {
+            let fit_f = std.f64.floor(std.f64.max(body_room, 0.0) / rh)
+            let fit_rows = if fit_f >= MINI_PANEL_ROWS.to_f64() {
+                MINI_PANEL_ROWS
+            } else if fit_f > 0.0 {
+                fit_f.to_u64()
+            } else {
+                0u64
+            }
+            let visible = min_u64(total, min_u64(fit_rows, MINI_PANEL_ROWS))
+            if visible >= 1 {
+                let ph = fixed + visible.to_f64() * rh
+                settings_panel = Rect { x: dock.x + dock.w - sw, y: dock.y - pgap - ph, w: sw, h: ph }
+                settings_header = Rect { x: settings_panel.x + ppad, y: settings_panel.y + ppad, w: std.f64.max(sw - 2.0 * ppad, 0.0), h: header_h }
+                settings_footer = Rect {
+                    x: settings_panel.x + ppad,
+                    y: settings_panel.y + ph - ppad - footer_h,
+                    w: std.f64.max(sw - 2.0 * ppad, 0.0),
+                    h: footer_h,
+                }
+                settings_row_height = rh
+                settings_vis_rows = visible
+                let last = total - 1
+                let sel = if s.settings_index > last { last } else { s.settings_index }
+                let half = visible / 2
+                let centered = if sel > half { sel - half } else { 0 }
+                let max_first = total - visible
+                settings_row_first = if centered > max_first { max_first } else { centered }
+                let rx = settings_panel.x + ppad * 0.5
+                let rw = std.f64.max(sw - ppad, 0.0)
+                let rows_y = settings_panel.y + ppad + header_h
+                for i in 0..visible {
+                    let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
+                    settings_rows.push(Spot { target: Target.SettingRow(settings_row_first.saturating_add(i)), rect: rr })
+                }
+            }
+        }
+    }
+
+    // ---- Tracks panel ----------------------------------------------------------------
+    let tracks_panel = Rect {}
+    let tracks_header = Rect {}
+    let tracks_tab_audio = Rect {}
+    let tracks_tab_subs = Rect {}
+    let tracks_rows: Vec<Spot> = []
+    let tracks_row_height: f64 = 0.0
+    let tracks_row_first: u64 = 0
+    let tracks_row_count: u64 = 0
+    if s.tracks_open && dock.w > 2.0 * margin && dock.y > 2.0 * margin {
+        let active = track_count_for(s, s.tracks_tab)
+        let tw = std.f64.min(std.f64.max(th.panel_width * u, 320.0 * u), w - 2.0 * margin)
+        let ppad = th.panel_padding * u
+        let header_h = th.panel_header * u
+        let rh = th.panel_row * u
+        let pgap = th.panel_gap * u
+        let room_above = dock.y - pgap - margin
+        let body_room = room_above - 2.0 * ppad - header_h
+        if tw > 2.0 * ppad + 20.0 * u && body_room >= rh * 0.5 {
+            let fit_f = std.f64.floor(std.f64.max(body_room, 0.0) / rh)
+            let fit_rows = if fit_f >= MINI_PANEL_ROWS.to_f64() {
+                MINI_PANEL_ROWS
+            } else if fit_f > 0.0 {
+                fit_f.to_u64()
+            } else {
+                0u64
+            }
+            if fit_rows >= 1 {
+                let visible = min_u64(active, min_u64(fit_rows, MINI_PANEL_ROWS))
+                let content_rows = if active == 0 { 1u64 } else { visible }
+                let ph = 2.0 * ppad + header_h + content_rows.to_f64() * rh
+                tracks_panel = Rect { x: dock.x + dock.w - tw, y: dock.y - pgap - ph, w: tw, h: ph }
+                tracks_header = Rect { x: tracks_panel.x + ppad, y: tracks_panel.y + ppad, w: std.f64.max(tw - 2.0 * ppad, 0.0), h: header_h }
+                let inner_w = std.f64.max(tw - 2.0 * ppad, 0.0)
+                let tab_gap = 4.0 * u
+                let tab_w = std.f64.max((inner_w - tab_gap) / 2.0, 0.0)
+                tracks_tab_audio = Rect { x: tracks_header.x, y: tracks_header.y, w: tab_w, h: header_h }
+                tracks_tab_subs = Rect { x: tracks_header.x + tab_w + tab_gap, y: tracks_header.y, w: tab_w, h: header_h }
+                tracks_row_height = rh
+                tracks_row_count = visible
+                if active == 0 {
+                    tracks_row_first = 0
+                } else if active > visible && visible > 0 {
+                    let last = active - 1
+                    let sel = if s.tracks_index > last { last } else { s.tracks_index }
+                    let half = visible / 2
+                    let centered = if sel > half { sel - half } else { 0 }
+                    let max_first = active - visible
+                    tracks_row_first = if centered > max_first { max_first } else { centered }
+                }
+                let rx = tracks_panel.x + ppad * 0.5
+                let rw = std.f64.max(tw - ppad, 0.0)
+                let rows_y = tracks_panel.y + ppad + header_h
+                for i in 0..visible {
+                    let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
+                    tracks_rows.push(Spot { target: Target.TrackRow(tracks_row_first.saturating_add(i)), rect: rr })
+                }
+            }
+        }
+    }
+
+    // ---- Dialogue study panel --------------------------------------------------------
+    let study_panel = Rect {}
+    let study_header = Rect {}
+    let study_input = Rect {}
+    let study_status_rect = Rect {}
+    let study_footer = Rect {}
+    let study_rows: Vec<Spot> = []
+    let study_row_height: f64 = 0.0
+    let study_row_first: u64 = 0
+    let study_row_count: u64 = 0
+    if s.study_open && dock.w > 2.0 * margin && dock.y > 2.0 * margin {
+        let count = s.study_results.len()
+        let sw = std.f64.min(600.0 * u, w - 2.0 * margin)
+        let ppad = th.panel_padding * u
+        let header_h = th.panel_header * u
+        let query_h = th.panel_row * u * 0.9
+        let status_h = if s.study_status != "" { th.panel_row * u * 0.7 } else { 0.0 }
+        let footer_h = 24.0 * u
+        let rh = th.panel_row * u
+        let pgap = th.panel_gap * u
+        let room_above = dock.y - pgap - margin
+        let fixed = 2.0 * ppad + header_h + query_h + status_h + footer_h
+        let body_room = room_above - fixed
+        if sw > 2.0 * ppad + 40.0 * u && body_room >= rh * 0.5 {
+            let fit_f = std.f64.floor(std.f64.max(body_room, 0.0) / rh)
+            let fit_rows = if fit_f >= MINI_PANEL_ROWS.to_f64() {
+                MINI_PANEL_ROWS
+            } else if fit_f > 0.0 {
+                fit_f.to_u64()
+            } else {
+                0u64
+            }
+            if fit_rows >= 1 {
+                let visible = min_u64(count, min_u64(fit_rows, MINI_PANEL_ROWS))
+                let content_rows = if count == 0 { 1u64 } else { visible }
+                let ph = fixed + content_rows.to_f64() * rh
+                study_panel = Rect { x: (w - sw) / 2.0, y: dock.y - pgap - ph, w: sw, h: ph }
+                study_header = Rect { x: study_panel.x + ppad, y: study_panel.y + ppad, w: std.f64.max(sw - 2.0 * ppad, 0.0), h: header_h }
+                study_input = Rect { x: study_panel.x + ppad, y: study_header.y + header_h, w: std.f64.max(sw - 2.0 * ppad, 0.0), h: query_h }
+                let cursor_y = study_input.y + query_h
+                if status_h > 0.0 {
+                    study_status_rect = Rect { x: study_panel.x + ppad, y: cursor_y, w: std.f64.max(sw - 2.0 * ppad, 0.0), h: status_h }
+                    cursor_y += status_h
+                }
+                study_footer = Rect {
+                    x: study_panel.x + ppad,
+                    y: study_panel.y + ph - ppad - footer_h,
+                    w: std.f64.max(sw - 2.0 * ppad, 0.0),
+                    h: footer_h,
+                }
+                study_row_height = rh
+                study_row_count = visible
+                if count > visible && visible > 0 {
+                    let last = count - 1
+                    let sel = if s.study_index > last { last } else { s.study_index }
+                    let half = visible / 2
+                    let centered = if sel > half { sel - half } else { 0 }
+                    let max_first = count - visible
+                    study_row_first = if centered > max_first { max_first } else { centered }
+                }
+                let rx = study_panel.x + ppad * 0.5
+                let rw = std.f64.max(sw - ppad, 0.0)
+                for i in 0..visible {
+                    let rr = Rect { x: rx, y: cursor_y + i.to_f64() * rh, w: rw, h: rh }
+                    study_rows.push(Spot { target: Target.StudyRow(study_row_first.saturating_add(i)), rect: rr })
+                }
+            }
+        }
+    }
+
+    // ---- Resume card -----------------------------------------------------------------
+    let resume_panel = Rect {}
+    let resume_accept = Rect {}
+    let resume_dismiss = Rect {}
+    if s.resume_prompt {
+        let pad = 16.0 * u
+        let pw = std.f64.min(460.0 * u, std.f64.max(w - 2.0 * margin, 0.0))
+        let title_size = th.title_size * u
+        let title_h = if s.title != "" { title_size * 1.2 } else { 0.0 }
+        let head_h = title_size * 1.3
+        let dur_h = if s.resume_duration.is_finite() && s.resume_duration > 0.0 { th.text_size * u * 1.5 } else { 0.0 }
+        let btn_h = std.f64.max(th.button * u, 28.0)
+        let gap = 8.0 * u
+        let ph = pad * 2.0 + title_h + (if title_h > 0.0 { 4.0 * u } else { 0.0 }) + head_h
+            + (if dur_h > 0.0 { 4.0 * u } else { 0.0 }) + dur_h + 14.0 * u + btn_h
+        if pw > 2.0 * pad + 80.0 * u && ph > 0.0 && ph <= h - 2.0 * margin {
+            let room_bottom = if dock.h > 0.0 && dock.y > margin { dock.y - th.panel_gap * u } else { h - margin }
+            let avail = room_bottom - margin
+            let desired = if avail >= ph { margin + (avail - ph) / 2.0 } else { (h - ph) / 2.0 }
+            let py = std.f64.clamp(desired, margin, std.f64.max(h - margin - ph, margin))
+            let px = (w - pw) / 2.0
+            resume_panel = Rect { x: px, y: py, w: pw, h: ph }
+            let inner_x = px + pad
+            let inner_w = pw - 2.0 * pad
+            let bw = std.f64.max((inner_w - gap) / 2.0, 0.0)
+            let by = py + ph - pad - btn_h
+            resume_accept = Rect { x: inner_x, y: by, w: bw, h: btn_h }
+            resume_dismiss = Rect { x: inner_x + bw + gap, y: by, w: bw, h: btn_h }
+        }
+    }
+
+    // ---- Prompt panel ----------------------------------------------------------------
+    if s.prompt_kind == PromptKind.Open {
+        let has_dock = dock.h > 0.0
+        let (pp, pi) = prompt_geometry(th, u, w, h, margin, if has_dock { dock.y } else { 0.0 }, has_dock)
+        prompt_panel = pp
+        prompt_input = pi
+    }
+
+    // ---- Title chip (normal mode) ----------------------------------------------------
+    let right_limit = w - margin
+    if panel.w > 0.0 && panel.x - margin < right_limit { right_limit = panel.x - margin }
+    if settings_panel.w > 0.0 && settings_panel.x - margin < right_limit { right_limit = settings_panel.x - margin }
+    if tracks_panel.w > 0.0 && tracks_panel.x - margin < right_limit { right_limit = tracks_panel.x - margin }
+    if study_panel.w > 0.0 && study_panel.x - margin < right_limit { right_limit = study_panel.x - margin }
+    if resume_panel.w > 0.0 && resume_panel.x - margin < right_limit { right_limit = resume_panel.x - margin }
+    if right_limit < margin { right_limit = margin }
+
+    if !s.audio_only && s.title != "" {
         let title_size = th.title_size * u
         let title_h = th.title_height * u
-        let right_edge = if panel.w > 0.0 { panel.x - margin } else { w - margin }
-        let avail_w = std.f64.max(right_edge - margin, 0.0)
+        let avail_w = std.f64.max(right_limit - margin, 0.0)
         let max_w = std.f64.min(avail_w, w * 0.62)
-        let chrome = (th.title_pad_left + th.title_dot + th.title_dot_gap + th.title_pad_right) * u
+        let chrome = (th.title_pad_left + th.title_pad_right) * u
         let title_y = bar.y - th.title_gap * u - title_h
         if max_w > chrome + 12.0 * u && title_y >= margin && title_y + title_h <= bar.y - 1.0 * u {
             let label = truncate(s.title, title_size, max_w - chrome)
@@ -503,9 +1546,7 @@ pub fn State.layout(s: State) -> Layout {
         }
     }
 
-    // Error pill: centered above the title chip (or above the bar when there is no
-    // title), staying left of an open playlist panel. Hidden when there is no room;
-    // purely informational, so it never adds a hit spot.
+    // ---- Error pill ------------------------------------------------------------------
     let error_pill = Rect {}
     let error_text = ""
     if s.error != "" {
@@ -513,13 +1554,18 @@ pub fn State.layout(s: State) -> Layout {
         let err_h = th.tooltip_height * u
         let err_pad = th.tooltip_padding * u
         let err_gap = 8.0 * u
-        let panel_edge = if panel.w > 0.0 { panel.x - margin } else { w - margin }
-        let err_avail_w = std.f64.max(panel_edge - margin, 0.0)
+        let err_avail_w = std.f64.max(right_limit - margin, 0.0)
         let err_max_w = std.f64.min(err_avail_w, w * 0.8)
         let err_room = err_max_w - 2.0 * err_pad
-        let bottom_anchor = if title.w > 0.0 { title.y - err_gap } else { bar.y - th.title_gap * u }
+        let bottom_anchor = if s.audio_only {
+            dock.y - th.title_gap * u
+        } else if title.w > 0.0 {
+            title.y - err_gap
+        } else {
+            bar.y - th.title_gap * u
+        }
         let err_y = bottom_anchor - err_h
-        if err_h > 0.0 && err_h >= err_size && err_room > 4.0 * u && err_y >= margin && bottom_anchor <= bar.y {
+        if err_h > 0.0 && err_h >= err_size && err_room > 4.0 * u && err_y >= margin && bottom_anchor <= dock.y {
             let label = truncate(s.error, err_size, err_room)
             if label != "" {
                 let tw = text_width(label, err_size)
@@ -532,36 +1578,80 @@ pub fn State.layout(s: State) -> Layout {
         }
     }
 
+    // ---- Hit spots (topmost first) ---------------------------------------------------
     let spots: Vec<Spot> = []
-    for i in 0..rows.len() {
-        spots.push(rows[i])
+    if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
+        spots.push(Spot { target: Target.Panel, rect: prompt_panel })
     }
-    if panel.w > 0.0 && panel.h > 0.0 {
+    if s.resume_prompt {
+        if resume_accept.w > 0.0 && resume_accept.h > 0.0 {
+            spots.push(Spot { target: Target.ResumeAccept, rect: resume_accept })
+        }
+        if resume_dismiss.w > 0.0 && resume_dismiss.h > 0.0 {
+            spots.push(Spot { target: Target.ResumeDismiss, rect: resume_dismiss })
+        }
+        if resume_panel.w > 0.0 && resume_panel.h > 0.0 {
+            spots.push(Spot { target: Target.Panel, rect: resume_panel })
+        }
+    }
+    if s.study_open && study_panel.w > 0.0 && study_panel.h > 0.0 {
+        for i in 0..study_rows.len() {
+            spots.push(study_rows[i])
+        }
+        spots.push(Spot { target: Target.Panel, rect: study_panel })
+    }
+    if s.tracks_open && tracks_panel.w > 0.0 && tracks_panel.h > 0.0 {
+        if tracks_tab_audio.w > 0.0 && tracks_tab_audio.h > 0.0 {
+            spots.push(Spot { target: Target.TrackTab(0), rect: tracks_tab_audio })
+        }
+        if tracks_tab_subs.w > 0.0 && tracks_tab_subs.h > 0.0 {
+            spots.push(Spot { target: Target.TrackTab(1), rect: tracks_tab_subs })
+        }
+        for i in 0..tracks_rows.len() {
+            spots.push(tracks_rows[i])
+        }
+        spots.push(Spot { target: Target.Panel, rect: tracks_panel })
+    }
+    if s.settings_open && settings_panel.w > 0.0 && settings_panel.h > 0.0 {
+        for i in 0..settings_rows.len() {
+            spots.push(settings_rows[i])
+        }
+        spots.push(Spot { target: Target.Panel, rect: settings_panel })
+    }
+    if s.menu_open && panel.w > 0.0 && panel.h > 0.0 {
+        for i in 0..rows.len() {
+            spots.push(rows[i])
+        }
         spots.push(Spot { target: Target.Panel, rect: panel })
     }
-    if title.w > 0.0 {
+    if title.w > 0.0 && !s.audio_only {
         spots.push(Spot { target: Target.Title, rect: title })
     }
-    spots.push(Spot { target: Target.Play, rect: play })
-    if show_previous {
-        spots.push(Spot { target: Target.Previous, rect: previous })
+    if play.w > 0.0 && play.h > 0.0 { spots.push(Spot { target: Target.Play, rect: play }) }
+    if show_previous && previous.w > 0.0 { spots.push(Spot { target: Target.Previous, rect: previous }) }
+    if show_next && next.w > 0.0 { spots.push(Spot { target: Target.Next, rect: next }) }
+    if mute.w > 0.0 && mute.h > 0.0 { spots.push(Spot { target: Target.Mute, rect: mute }) }
+    if show_volume && volume.w > 0.0 { spots.push(Spot { target: Target.Volume, rect: volume }) }
+    if fullscreen.w > 0.0 && fullscreen.h > 0.0 { spots.push(Spot { target: Target.Fullscreen, rect: fullscreen }) }
+    if settings.w > 0.0 && settings.h > 0.0 { spots.push(Spot { target: Target.Settings, rect: settings }) }
+    if menu.w > 0.0 && menu.h > 0.0 { spots.push(Spot { target: Target.Menu, rect: menu }) }
+    if seek.w > 0.0 && seek.h > 0.0 && dock.w > 0.0 && dock.h > 0.0 {
+        let reach = th.seek_knob * u
+        let band_h = std.f64.max(seek.h, 30.0)
+        if band_h > dock.h { band_h = dock.h }
+        let cy = seek.y + seek.h / 2.0
+        let band_y = cy - band_h / 2.0
+        if band_y < dock.y { band_y = dock.y }
+        let max_bottom = dock.y + dock.h
+        if band_y + band_h > max_bottom { band_y = std.f64.max(max_bottom - band_h, dock.y) }
+        spots.push(Spot {
+            target: Target.Seek,
+            rect: Rect { x: seek.x - reach, y: band_y, w: seek.w + 2.0 * reach, h: band_h },
+        })
     }
-    if show_next {
-        spots.push(Spot { target: Target.Next, rect: next })
+    if dock.w > 0.0 && dock.h > 0.0 {
+        spots.push(Spot { target: Target.Bar, rect: dock })
     }
-    spots.push(Spot { target: Target.Mute, rect: mute })
-    if show_volume {
-        spots.push(Spot { target: Target.Volume, rect: volume })
-    }
-    spots.push(Spot { target: Target.Fullscreen, rect: fullscreen })
-    spots.push(Spot { target: Target.Menu, rect: menu })
-    // The seek knob sticks out past both ends of the track; let it be grabbed there too.
-    let seek_reach = th.seek_knob * u
-    spots.push(Spot {
-        target: Target.Seek,
-        rect: Rect { x: seek.x - seek_reach, y: seek.y, w: seek.w + 2.0 * seek_reach, h: seek.h },
-    })
-    spots.push(Spot { target: Target.Bar, rect: bar })
 
     Layout {
         w,
@@ -576,6 +1666,7 @@ pub fn State.layout(s: State) -> Layout {
         volume,
         fullscreen,
         menu,
+        settings,
         title,
         error_pill,
         time,
@@ -585,6 +1676,40 @@ pub fn State.layout(s: State) -> Layout {
         row_first,
         row_count,
         rows,
+        settings_panel,
+        settings_header,
+        settings_footer,
+        settings_row_height,
+        settings_row_first,
+        settings_row_count: settings_vis_rows,
+        settings_rows,
+        tracks_panel,
+        tracks_header,
+        tracks_tab_audio,
+        tracks_tab_subs,
+        tracks_row_height,
+        tracks_row_first,
+        tracks_row_count,
+        tracks_rows,
+        study_panel,
+        study_header,
+        study_input,
+        study_status_rect,
+        study_footer,
+        study_row_height,
+        study_row_first,
+        study_row_count,
+        study_rows,
+        prompt_panel,
+        prompt_input,
+        idle_panel,
+        idle_open,
+        resume_panel,
+        resume_accept,
+        resume_dismiss,
+        audio_panel,
+        audio_title,
+        audio_time,
         spots,
         title_text,
         error_text,
@@ -654,6 +1779,9 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
         .Bar => Action.None
         .Title => Action.None
         .Panel => Action.None
+        .Tracks => Action.None
+        .Study => Action.None
+        .Prompt => Action.None
         .Seek => {
             if !duration.is_finite() || duration <= 0.0 {
                 Action.None
@@ -675,7 +1803,40 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
         .Mute => Action.ToggleMute
         .Fullscreen => Action.ToggleFullscreen
         .Menu => if s.menu_open { Action.CloseMenu } else { Action.OpenMenu(Target.Menu) }
+        .Settings => if s.settings_open { Action.CloseMenu } else { Action.OpenMenu(Target.Settings) }
         .Row(i) => if s.enabled(Target.Row(i)) { Action.PlaylistPlay(i) } else { Action.None }
+        .SettingRow(i) => {
+            if s.enabled(Target.SettingRow(i)) { settings_adjust(s, i, 1) } else { Action.None }
+        }
+        .TrackTab(i) => {
+            if i <= 1 {
+                if s.tracks_tab == i { Action.None } else { Action.TracksTab(i.to_i64()) }
+            } else {
+                Action.None
+            }
+        }
+        .TrackRow(i) => {
+            if s.enabled(Target.TrackRow(i)) {
+                Action.TrackPick(s.tracks_tab, track_id_at(s, s.tracks_tab, i))
+            } else {
+                Action.None
+            }
+        }
+        .StudyRow(i) => {
+            if s.enabled(Target.StudyRow(i)) {
+                let start = s.study_results[i].start
+                if start.is_finite() { Action.StudyJump(start) } else { Action.None }
+            } else {
+                Action.None
+            }
+        }
+        .Open => Action.PromptOpen
+        .ResumeAccept => {
+            if s.enabled(Target.ResumeAccept) { Action.ResumeAccept(s.resume_position) } else { Action.None }
+        }
+        .ResumeDismiss => {
+            if s.enabled(Target.ResumeDismiss) { Action.ResumeDismiss } else { Action.None }
+        }
     }
 }
 
@@ -694,7 +1855,7 @@ pub fn press(mut s: State, x: f64, y: f64) -> Action {
     }
     s.pressed = Target.None
     if target == Target.None {
-        s.press_video = true
+        if !s.idle { s.press_video = true }
         return Action.None
     }
     action_for(s, target, x, y, s.duration)
@@ -729,22 +1890,151 @@ pub fn cancel_press(mut s: State) {
     s.press_video = false
 }
 
-/// Mouse wheel over the bar: positive `delta` (wheel up) raises volume by
-/// `delta * WHEEL_VOLUME_STEP` percent, negative lowers it.
+/// Mouse wheel: over the bar/mute/volume adjusts volume by `delta * WHEEL_VOLUME_STEP`;
+/// over a panel or row moves the panel selection by one (wheel up = previous row).
 pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
     if !delta.is_finite() || delta == 0.0 { return Action.None }
     let step = delta * WHEEL_VOLUME_STEP
     if !step.is_finite() { return Action.None }
-    match hit(s, x, y) {
-        .Bar => Action.VolumeBy(step),
-        .Mute => Action.VolumeBy(step),
-        .Volume => Action.VolumeBy(step),
+    let target = hit(s, x, y)
+    match target {
+        .Bar | .Mute | .Volume => Action.VolumeBy(step),
+        .Row(_) | .Panel | .SettingRow(_) | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
+            let dir: i64 = if delta > 0.0 { -1 } else { 1 }
+            if s.menu_open {
+                Action.PlaylistMove(dir)
+            } else if s.settings_open {
+                Action.SettingsMove(dir)
+            } else if s.tracks_open {
+                if target is .TrackTab(_) { Action.TracksTab(dir) } else { Action.TracksMove(dir) }
+            } else if s.study_open {
+                Action.StudyMove(dir)
+            } else {
+                Action.None
+            }
+        }
         _ => Action.None,
     }
 }
 
 /// Keyboard binding mapping (mpv key names); `Action.None` for unbound keys.
+/// Text input (printable characters, ENTER/BS while a prompt/study box is open) is
+/// routed by the runtime through `State.text_append`/`State.text_backspace`; this
+/// function only emits semantic actions.
 pub fn key_action(s: State, key: str) -> Action {
+    // Prompt modal: ENTER submits non-blank text, ESC cancels, everything else is text.
+    if s.prompt_kind != PromptKind.None {
+        if key == "ESC" { return Action.PromptCancel }
+        if key == "ENTER" {
+            if std.text.trim(s.prompt_text) != "" {
+                return Action.PromptSubmit(s.prompt_text.clone())
+            }
+            return Action.None
+        }
+        return Action.None
+    }
+
+    // ESC closes the topmost panel/prompt, else dismisses the resume prompt.
+    if key == "ESC" {
+        if s.study_open || s.settings_open || s.tracks_open || s.menu_open {
+            return Action.CloseMenu
+        }
+        if s.resume_prompt { return Action.ResumeDismiss }
+        return Action.None
+    }
+
+    // Function keys toggle panels (closing the others).
+    if key == "F2" {
+        if s.settings_open { return Action.CloseMenu }
+        return Action.OpenMenu(Target.Settings)
+    }
+    if key == "F3" {
+        if s.tracks_open { return Action.CloseMenu }
+        return Action.OpenMenu(Target.Tracks)
+    }
+    if key == "F4" {
+        if s.study_open { return Action.CloseMenu }
+        return Action.OpenMenu(Target.Study)
+    }
+
+    // Resume prompt ENTER accepts.
+    if s.resume_prompt && key == "ENTER" {
+        return Action.ResumeAccept(s.resume_position)
+    }
+
+    // Dialogue study panel keyboard.
+    if s.study_open {
+        if key == "UP" { return Action.StudyMove(-1) }
+        if key == "DOWN" { return Action.StudyMove(1) }
+        if key == "ENTER" {
+            if s.study_results.len() > 0 {
+                let last = s.study_results.len() - 1
+                let idx = if s.study_index > last { last } else { s.study_index }
+                return Action.StudyJump(s.study_results[idx].start)
+            }
+            return Action.None
+        }
+        if key == "r" || key == "R" { return Action.StudyReplay }
+        if key == "l" || key == "L" { return Action.StudyToggleLoop }
+        return Action.None
+    }
+
+    // Settings panel keyboard.
+    if s.settings_open {
+        if key == "UP" { return Action.SettingsMove(-1) }
+        if key == "DOWN" { return Action.SettingsMove(1) }
+        if key == "LEFT" { return settings_adjust(s, s.settings_index, -1) }
+        if key == "RIGHT" || key == "ENTER" { return settings_adjust(s, s.settings_index, 1) }
+    }
+
+    // Tracks panel keyboard.
+    if s.tracks_open {
+        if key == "UP" { return Action.TracksMove(-1) }
+        if key == "DOWN" { return Action.TracksMove(1) }
+        if key == "LEFT" { return Action.TracksTab(-1) }
+        if key == "RIGHT" { return Action.TracksTab(1) }
+        if key == "ENTER" {
+            let count = track_count_for(s, s.tracks_tab)
+            if count > 0 {
+                let last = count - 1
+                let idx = if s.tracks_index > last { last } else { s.tracks_index }
+                return Action.TrackPick(s.tracks_tab, track_id_at(s, s.tracks_tab, idx))
+            }
+            return Action.None
+        }
+    }
+
+    // Playlist panel keyboard.
+    if s.menu_open {
+        if key == "UP" { return Action.PlaylistMove(-1) }
+        if key == "DOWN" { return Action.PlaylistMove(1) }
+        if key == "PGUP" { return Action.PlaylistPage(-1) }
+        if key == "PGDWN" { return Action.PlaylistPage(1) }
+        if key == "ENTER" {
+            if s.playlist_count > 0 {
+                let last = s.playlist_count - 1
+                let sel = if s.playlist_selected > last { last } else { s.playlist_selected }
+                return Action.PlaylistPlay(sel)
+            }
+            return Action.None
+        }
+    } else if key == "PGUP" || key == "PGDWN" {
+        return Action.None
+    }
+
+    if key == "o" || key == "O" { return Action.PromptOpen }
+    if key == "r" || key == "R" { return Action.StudyReplay }
+    if key == "Alt+LEFT" || key == "ALT+LEFT" {
+        let cur = if s.sub_delay.is_finite() { std.f64.clamp(s.sub_delay, -10.0, 10.0) } else { 0.0 }
+        let next = std.f64.clamp(cur - 0.1, -10.0, 10.0)
+        return Action.ApplySetting("sub-delay", signed_trim(next, 2))
+    }
+    if key == "Alt+RIGHT" || key == "ALT+RIGHT" {
+        let cur = if s.sub_delay.is_finite() { std.f64.clamp(s.sub_delay, -10.0, 10.0) } else { 0.0 }
+        let next = std.f64.clamp(cur + 0.1, -10.0, 10.0)
+        return Action.ApplySetting("sub-delay", signed_trim(next, 2))
+    }
+
     match key {
         "SPACE" | "k" | "K" => Action.TogglePause
         "LEFT" => Action.SeekBy(-SEEK_STEP)
@@ -759,7 +2049,7 @@ pub fn key_action(s: State, key: str) -> Action {
         "n" | "N" | ">" => Action.Next
         "p" | "P" | "<" => Action.Previous
         "TAB" | "l" | "L" => if s.menu_open { Action.CloseMenu } else { Action.OpenMenu(Target.Menu) }
-        "ESC" => if s.menu_open { Action.CloseMenu } else { Action.None }
+        "BS" => Action.None
         "[" => Action.SpeedBy(-0.1)
         "]" => Action.SpeedBy(0.1)
         "v" | "V" => Action.ToggleSubtitles
@@ -885,6 +2175,21 @@ priv fn row_label_fit(s: State, index: u64, size: f64, room: f64) -> str {
     truncate(fallback, size, room)
 }
 
+priv fn track_label_fit(s: State, tab: u64, index: u64, size: f64, room: f64) -> str {
+    let raw = track_label_at(s, tab, index)
+    if raw != "" { return truncate(raw, size, room) }
+    if track_is_off(track_id_at(s, tab, index)) { return truncate("Off", size, room) }
+    truncate("Track ${index.saturating_add(1)}", size, room)
+}
+
+priv fn study_start_at(s: State, index: u64) -> f64 {
+    if index < s.study_results.len() { s.study_results[index].start } else { 0.0 }
+}
+
+priv fn study_text_at(s: State, index: u64) -> str {
+    if index < s.study_results.len() { s.study_results[index].text.clone() } else { "" }
+}
+
 priv fn center(r: Rect) -> (f64, f64) {
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
@@ -904,6 +2209,40 @@ pub fn zoom_label(zoom: f64) -> str {
 
 pub fn zoom_is_normal(zoom: f64) -> bool {
     !zoom.is_finite() || (zoom > -0.005 && zoom < 0.005)
+}
+
+priv fn rects_intersect(a: Rect, b: Rect) -> bool {
+    if a.w <= 0.0 || a.h <= 0.0 || b.w <= 0.0 || b.h <= 0.0 { return false }
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+priv fn overlaps_any_panel(l: Layout, r: Rect) -> bool {
+    if rects_intersect(r, l.panel) { return true }
+    if rects_intersect(r, l.settings_panel) { return true }
+    if rects_intersect(r, l.tracks_panel) { return true }
+    if rects_intersect(r, l.study_panel) { return true }
+    if rects_intersect(r, l.resume_panel) { return true }
+    if rects_intersect(r, l.prompt_panel) { return true }
+    if rects_intersect(r, l.error_pill) { return true }
+    false
+}
+
+/// Truncated text plus a trailing `_` cursor that always fits `room` pixels.
+priv fn fit_input_text(text: str, size: f64, room: f64) -> str {
+    if !(size > 0.0) || !size.is_finite() || !(room > 0.0) { return "" }
+    let cursor = "_"
+    let cw = text_width(cursor, size)
+    let budget = room - cw
+    if budget <= 0.0 { return cursor.clone() }
+    let body = truncate(text, size, budget)
+    "$body$cursor"
+}
+
+priv fn emit_panel_surface(mut out: str, r: Rect, th: look.Theme, u: f64, fade: f64, radius: f64) {
+    if r.w <= 0.0 || r.h <= 0.0 { return }
+    emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(r.x, r.y + 3.0 * u, r.w, r.h, radius))
+    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(r.x - 1.0 * u, r.y - 1.0 * u, r.w + 2.0 * u, r.h + 2.0 * u, radius + 1.0 * u))
+    emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(r.x, r.y, r.w, r.h, radius))
 }
 
 priv fn icon_play(cx: f64, cy: f64, u: f64, paused: bool) -> str {
@@ -973,6 +2312,382 @@ priv fn icon_menu(cx: f64, cy: f64, u: f64) -> str {
     ass.paths(parts)
 }
 
+/// Simple sliders icon (three horizontal rails with knobs) for settings.
+priv fn icon_settings(cx: f64, cy: f64, u: f64) -> str {
+    let parts: Vec<str> = []
+    for off in [-4.5f64, 0.0, 4.5] {
+        parts.push(ass.line_path(cx - 6.5 * u, cy + off * u, cx + 6.5 * u, cy + off * u, 1.7 * u))
+    }
+    parts.push(ass.circle_path(cx - 2.0 * u, cy - 4.5 * u, 2.0 * u))
+    parts.push(ass.circle_path(cx + 3.0 * u, cy, 2.0 * u))
+    parts.push(ass.circle_path(cx - 3.0 * u, cy + 4.5 * u, 2.0 * u))
+    ass.paths(parts)
+}
+
+// ---- Panel / card drawing helpers --------------------------------------------------
+
+priv fn draw_playlist(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    if !(l.panel.w > 0.0 && l.panel.h > 0.0) { return }
+    let p = l.panel
+    let ppad = th.panel_padding * u
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let hdr = l.panel_header
+    emit_text(mut out, s, fade, hdr.x, hdr.y + hdr.h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Playlist")
+    if s.playlist_count > 0 {
+        let last = s.playlist_count - 1
+        let idx = if s.playlist_index > last { last } else { s.playlist_index }
+        emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx.saturating_add(1)} / ${s.playlist_count}")
+    }
+    let div_y = hdr.y + hdr.h - 1.0 * u
+    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
+    if l.row_count == 0 {
+        let cy = hdr.y + hdr.h + ppad + th.panel_row * u / 2.0
+        emit_text(mut out, s, fade, p.x + p.w / 2.0, cy, 5, th.text_size * u, th.dim, 0.95, false, false, "Playlist is empty")
+    } else {
+        for i in 0..l.rows.len() {
+            let spot = l.rows[i]
+            let r = spot.rect
+            let index = l.row_first.saturating_add(i)
+            let current = index == s.playlist_index
+            let selected = index == s.playlist_selected
+            let hover = over == spot.target
+            if current {
+                let fill = if selected { 0.38 } else { 0.26 }
+                emit_shape(mut out, fade, th.accent, fill, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            } else if selected {
+                emit_shape(mut out, fade, th.accent, 0.16, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            } else if hover {
+                emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            }
+            // Keep the existing current-playing indicator (left accent bar + bold label).
+            if current {
+                emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(r.x + 4.0 * u, r.y + 8.0 * u, 3.0 * u, std.f64.max(r.h - 16.0 * u, 0.0), 1.5 * u))
+            }
+            let label_size = th.text_size * u
+            let room = std.f64.max(r.w - 26.0 * u, 0.0)
+            let label = row_label_fit(s, index, label_size, room)
+            let op = if current || selected || hover { 1.0 } else { 0.82 }
+            emit_text(mut out, s, fade, r.x + 16.0 * u, r.y + r.h / 2.0, 4, label_size, th.text, op, current, false, label)
+        }
+    }
+}
+
+priv fn draw_settings(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    if !(l.settings_panel.w > 0.0 && l.settings_panel.h > 0.0) { return }
+    let p = l.settings_panel
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let hdr = l.settings_header
+    emit_text(mut out, s, fade, hdr.x, hdr.y + hdr.h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Settings")
+    let total = settings_row_count()
+    let last = total - 1
+    let idx = if s.settings_index > last { last } else { s.settings_index }
+    emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx.saturating_add(1)} / $total")
+    let div_y = hdr.y + hdr.h - 1.0 * u
+    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
+    let size = th.text_size * u
+    for i in 0..l.settings_rows.len() {
+        let spot = l.settings_rows[i]
+        let r = spot.rect
+        let index = l.settings_row_first.saturating_add(i)
+        let selected = index == s.settings_index
+        let hover = over == spot.target
+        if selected {
+            emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+        } else if hover {
+            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+        }
+        let label = settings_label(index)
+        let value = settings_value(s, index)
+        let avail = std.f64.max(r.w - 32.0 * u, 0.0)
+        let val = truncate(value, size, std.f64.max(avail * 0.5, 0.0))
+        let val_w = text_width(val, size)
+        let label_room = std.f64.max(avail - val_w - 12.0 * u, 0.0)
+        let lab = truncate(label, size, label_room)
+        let op = if selected || hover { 1.0 } else { 0.86 }
+        emit_text(mut out, s, fade, r.x + 16.0 * u, r.y + r.h / 2.0, 4, size, th.text, op, false, false, lab)
+        emit_text(mut out, s, fade, r.x + r.w - 16.0 * u, r.y + r.h / 2.0, 6, size, th.text, if selected { 1.0 } else { 0.9 }, false, true, val)
+    }
+    let hint = truncate("↑↓ select · ←→ change · Enter toggle · Esc close", th.small_size * u, l.settings_footer.w)
+    emit_text(mut out, s, fade, l.settings_footer.x, l.settings_footer.y + l.settings_footer.h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, hint)
+}
+
+priv fn draw_tracks(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    if !(l.tracks_panel.w > 0.0 && l.tracks_panel.h > 0.0) { return }
+    let p = l.tracks_panel
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let tab_size = th.text_size * u
+    for tab in 0..2u64 {
+        let r = if tab == 0 { l.tracks_tab_audio } else { l.tracks_tab_subs }
+        if r.w <= 0.0 || r.h <= 0.0 { continue }
+        let active = s.tracks_tab == tab
+        let hover = over == Target.TrackTab(tab)
+        if active {
+            emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + r.h * 0.18, r.w, r.h * 0.64, 6.0 * u))
+        } else if hover {
+            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + r.h * 0.18, r.w, r.h * 0.64, 6.0 * u))
+        }
+        let label = if tab == 0 { "Audio" } else { "Subtitles" }
+        emit_text(mut out, s, fade, r.x + r.w / 2.0, r.y + r.h / 2.0, 5, tab_size, th.text, if active { 1.0 } else { 0.84 }, active, false, label)
+    }
+    let inner_w = std.f64.max(p.w - 2.0 * th.panel_padding * u, 0.0)
+    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(l.tracks_header.x, l.tracks_header.y + l.tracks_header.h - 1.0 * u, inner_w, 1.0 * u, 0.5 * u))
+    if l.tracks_row_count == 0 {
+        let cy = l.tracks_panel.y + th.panel_padding * u + th.panel_header * u + th.panel_row * u / 2.0
+        emit_text(mut out, s, fade, p.x + p.w / 2.0, cy, 5, th.text_size * u, th.dim, 0.95, false, false, "No tracks")
+        return
+    }
+    let size = th.text_size * u
+    for i in 0..l.tracks_rows.len() {
+        let spot = l.tracks_rows[i]
+        let r = spot.rect
+        let index = l.tracks_row_first.saturating_add(i)
+        let selected = index == s.tracks_index
+        let hover = over == spot.target
+        let item_selected = track_selected_at(s, s.tracks_tab, index)
+        if selected {
+            emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+        } else if hover {
+            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+        }
+        let marker_w = if item_selected { 14.0 * u } else { 0.0 }
+        if item_selected {
+            emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(r.x + 14.0 * u, r.y + r.h / 2.0, 3.5 * u))
+        }
+        let room = std.f64.max(r.w - 26.0 * u - marker_w, 0.0)
+        let label = track_label_fit(s, s.tracks_tab, index, size, room)
+        let op = if selected || hover || item_selected { 1.0 } else { 0.85 }
+        emit_text(mut out, s, fade, r.x + 16.0 * u + marker_w, r.y + r.h / 2.0, 4, size, th.text, op, false, false, label)
+    }
+}
+
+priv fn draw_study(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    if !(l.study_panel.w > 0.0 && l.study_panel.h > 0.0) { return }
+    let p = l.study_panel
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let hdr = l.study_header
+    emit_text(mut out, s, fade, hdr.x, hdr.y + hdr.h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Dialogue search")
+    if s.study_loop_line {
+        emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.accent, 1.0, true, false, "Loop line")
+    }
+    let div_y = hdr.y + hdr.h - 1.0 * u
+    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
+    let input = l.study_input
+    if input.w > 0.0 && input.h > 4.0 * u {
+        emit_shape(mut out, fade, th.surface, 0.65, "", ass.rounded_rect_path(input.x, input.y + 1.0 * u, input.w, input.h - 2.0 * u, 7.0 * u))
+        let size = th.text_size * u
+        let padx = 10.0 * u
+        let room = std.f64.max(input.w - 2.0 * padx, 0.0)
+        let cy = input.y + input.h / 2.0
+        if s.study_query == "" {
+            let cursor = "_"
+            let cw = text_width(cursor, size)
+            emit_text(mut out, s, fade, input.x + padx, cy, 4, size, th.text, 1.0, false, false, cursor)
+            let hint_room = std.f64.max(room - cw - 4.0 * u, 0.0)
+            let hint = truncate("Type to search subtitles…", size, hint_room)
+            if hint != "" {
+                emit_text(mut out, s, fade, input.x + padx + cw + 4.0 * u, cy, 4, size, th.dim, 0.95, false, false, hint)
+            }
+        } else {
+            let shown = fit_input_text(s.study_query, size, room)
+            emit_text(mut out, s, fade, input.x + padx, cy, 4, size, th.text, 1.0, false, false, shown)
+        }
+    }
+    if s.study_status != "" && l.study_status_rect.h > 0.0 {
+        let sr = l.study_status_rect
+        let label = truncate(s.study_status, th.small_size * u, sr.w)
+        emit_text(mut out, s, fade, sr.x, sr.y + sr.h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, label)
+    }
+    if l.study_rows.len() == 0 {
+        let top = l.study_input.y + l.study_input.h + l.study_status_rect.h
+        let bottom = if l.study_footer.h > 0.0 { l.study_footer.y } else { p.y + p.h }
+        let cy = (top + bottom) / 2.0
+        emit_text(mut out, s, fade, p.x + p.w / 2.0, cy, 5, th.text_size * u, th.dim, 0.95, false, false, "No matching dialogue")
+    } else {
+        let size = th.text_size * u
+        let ts_size = th.small_size * u
+        let ts_col = mono_width("00:00:00", ts_size) + 10.0 * u
+        for i in 0..l.study_rows.len() {
+            let spot = l.study_rows[i]
+            let r = spot.rect
+            let index = l.study_row_first.saturating_add(i)
+            let selected = index == s.study_index
+            let hover = over == spot.target
+            if selected {
+                emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            } else if hover {
+                emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            }
+            let ts = clock(study_start_at(s, index))
+            let cy = r.y + r.h / 2.0
+            emit_text(mut out, s, fade, r.x + 12.0 * u, cy, 4, ts_size, th.dim, 0.95, false, true, ts)
+            let text_x = r.x + 12.0 * u + ts_col
+            let room = std.f64.max(r.x + r.w - 12.0 * u - text_x, 0.0)
+            let raw = study_text_at(s, index)
+            let label = truncate(raw, size, room)
+            emit_text(mut out, s, fade, text_x, cy, 4, size, th.text, if selected || hover { 1.0 } else { 0.88 }, false, false, label)
+        }
+    }
+    let hint = truncate("Enter jump · R replay · L loop · Esc close", th.small_size * u, l.study_footer.w)
+    emit_text(mut out, s, fade, l.study_footer.x, l.study_footer.y + l.study_footer.h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, hint)
+}
+
+priv fn draw_prompt(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64) {
+    if !(l.prompt_panel.w > 0.0 && l.prompt_panel.h > 0.0) { return }
+    let p = l.prompt_panel
+    let ppad = th.panel_padding * u
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let header_h = th.panel_header * u
+    emit_text(mut out, s, fade, p.x + ppad, p.y + ppad + header_h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Open file, folder or URL")
+    let r = l.prompt_input
+    if r.w > 0.0 && r.h > 0.0 {
+        emit_shape(mut out, fade, th.surface, 0.65, "", ass.rounded_rect_path(r.x, r.y + 2.0 * u, r.w, std.f64.max(r.h - 4.0 * u, 0.0), 7.0 * u))
+        let size = th.text_size * u
+        let padx = 10.0 * u
+        let room = std.f64.max(r.w - 2.0 * padx, 0.0)
+        let label = if s.prompt_text == "" { "_" } else { fit_input_text(s.prompt_text, size, room) }
+        emit_text(mut out, s, fade, r.x + padx, r.y + r.h / 2.0, 4, size, th.text, 1.0, false, false, label)
+    }
+    let hint_h = th.panel_row * u * 0.75
+    let hint = truncate("Enter open · Esc cancel", th.small_size * u, std.f64.max(p.w - 2.0 * ppad, 0.0))
+    emit_text(mut out, s, fade, p.x + ppad, p.y + p.h - ppad - hint_h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, hint)
+}
+
+priv fn draw_idle(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    if !(l.idle_panel.w > 0.0 && l.idle_panel.h > 0.0) { return }
+    let p = l.idle_panel
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let pad = 22.0 * u
+    let inner = std.f64.max(p.w - 2.0 * pad, 0.0)
+    let title_size = th.title_size * 1.4 * u
+    let title_h = title_size * 1.3
+    let title_label = truncate("Blood Media Player", title_size, inner)
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, p.y + pad + title_h / 2.0, 5, title_size, th.text, 1.0, true, false, title_label)
+    let hint_size = th.text_size * u
+    let hint_h = hint_size * 1.5
+    let gap = 12.0 * u
+    let y1 = p.y + pad + title_h + gap + hint_h / 2.0
+    let hint1 = truncate("Drop a video, audio file or folder here", hint_size, inner)
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, y1, 5, hint_size, th.text, 0.95, false, false, hint1)
+    let y2 = y1 + hint_h / 2.0 + 4.0 * u + hint_h / 2.0
+    let hint2 = truncate("or press O to open a file, folder or URL", hint_size, inner)
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, y2, 5, hint_size, th.dim, 0.95, false, false, hint2)
+    let small_size = th.small_size * u
+    let small_h = small_size * 1.5
+    let y3 = y2 + hint_h / 2.0 + gap + small_h / 2.0
+    let shortcuts = truncate("Space pause · F fullscreen · Tab playlist · F2 settings", small_size, inner)
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, y3, 5, small_size, th.dim, 0.9, false, false, shortcuts)
+    let b = l.idle_open
+    if b.w > 0.0 && b.h > 0.0 {
+        let hot = over == Target.Open
+        if hot {
+            emit_shape(mut out, fade, th.accent, 0.36, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, 9.0 * u))
+        } else {
+            emit_shape(mut out, fade, th.surface, 0.96, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, 9.0 * u))
+        }
+        let label = truncate("Open…", th.text_size * u, std.f64.max(b.w - 20.0 * u, 0.0))
+        emit_text(mut out, s, fade, b.x + b.w / 2.0, b.y + b.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, label)
+    }
+}
+
+priv fn draw_resume(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    if !(l.resume_panel.w > 0.0 && l.resume_panel.h > 0.0) { return }
+    let p = l.resume_panel
+    let pad = 16.0 * u
+    let radius = th.panel_radius * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let inner = std.f64.max(p.w - 2.0 * pad, 0.0)
+    let title_size = th.title_size * u
+    let title_h = if s.title != "" { title_size * 1.2 } else { 0.0 }
+    let head_h = title_size * 1.3
+    let has_dur = s.resume_duration.is_finite() && s.resume_duration > 0.0
+    let dur_h = if has_dur { th.text_size * u * 1.5 } else { 0.0 }
+    let y = p.y + pad
+    if title_h > 0.0 {
+        let label = truncate(s.title, title_size, inner)
+        emit_text(mut out, s, fade, p.x + p.w / 2.0, y + title_h / 2.0, 5, title_size, th.text, 0.95, false, false, label)
+        y += title_h + 4.0 * u
+    }
+    let headline = "Continue from ${clock(s.resume_position)}?"
+    let head_label = truncate(headline, title_size, inner)
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, y + head_h / 2.0, 5, title_size, th.text, 1.0, true, false, head_label)
+    y += head_h
+    if dur_h > 0.0 {
+        y += 4.0 * u
+        let dur_text = "Duration ${clock(s.resume_duration)}"
+        let label = truncate(dur_text, th.text_size * u, inner)
+        emit_text(mut out, s, fade, p.x + p.w / 2.0, y + dur_h / 2.0, 5, th.text_size * u, th.dim, 0.95, false, true, label)
+    }
+    let acc = l.resume_accept
+    if acc.w > 0.0 && acc.h > 0.0 {
+        let hot = over == Target.ResumeAccept || s.pressed == Target.ResumeAccept
+        emit_shape(mut out, fade, th.accent, if hot { 0.46 } else { 0.32 }, "", ass.rounded_rect_path(acc.x, acc.y, acc.w, acc.h, 9.0 * u))
+        let label = truncate("Resume", th.text_size * u, std.f64.max(acc.w - 16.0 * u, 0.0))
+        emit_text(mut out, s, fade, acc.x + acc.w / 2.0, acc.y + acc.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, label)
+    }
+    let dis = l.resume_dismiss
+    if dis.w > 0.0 && dis.h > 0.0 {
+        let hot = over == Target.ResumeDismiss || s.pressed == Target.ResumeDismiss
+        emit_shape(mut out, fade, if hot { th.accent } else { th.surface }, if hot { 0.30 } else { 0.92 }, "", ass.rounded_rect_path(dis.x, dis.y, dis.w, dis.h, 9.0 * u))
+        let label = truncate("Start over", th.text_size * u, std.f64.max(dis.w - 16.0 * u, 0.0))
+        emit_text(mut out, s, fade, dis.x + dis.w / 2.0, dis.y + dis.h / 2.0, 5, th.text_size * u, th.text, 1.0, false, false, label)
+    }
+}
+
+priv fn draw_badges(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64) {
+    let badges = status_badges(s)
+    if badges.len() == 0 { return }
+    let anchor_y = if s.audio_only { l.audio_panel.y } else { l.bar.y }
+    let size = th.small_size * u
+    let bh = th.badge_height * u
+    if !(l.w > 2.0 * margin) || !(bh > 0.0) || !(l.h > bh) { return }
+    for i in 0..badges.len() {
+        let label = badges[i]
+        let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
+        let bx = l.w - margin - bw
+        let by = margin + i.to_f64() * (bh + 6.0 * u)
+        let r = Rect { x: bx, y: by, w: bw, h: bh }
+        if bw > 0.0 && bx > margin && by + bh < anchor_y && !overlaps_any_panel(l, r) {
+            let rad = bh / 2.0
+            emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(bx - 1.0 * u, by - 1.0 * u, bw + 2.0 * u, bh + 2.0 * u, rad + 1.0 * u))
+            emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
+            emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, size, th.text, 0.95, true, true, label)
+        }
+    }
+}
+
+priv fn draw_buffering(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64) {
+    if !s.buffering || s.idle { return }
+    let pct = if s.buffering_percent.is_finite() { std.f64.clamp(s.buffering_percent, 0.0, 100.0) } else { 0.0 }
+    let label = if pct > 0.0 { "Buffering ${pct.round().to_u64()}%" } else { "Buffering" }
+    let bsize = (th.text_size + 2.0) * u
+    let max_w = std.f64.max(l.w - 2.0 * margin, 0.0)
+    let bh = th.buffering_height * u
+    let raw_w = text_width(label, bsize) + 2.0 * th.buffering_padding * u
+    let bw = std.f64.min(raw_w, max_w)
+    if bw <= 2.0 * u || bh <= 0.0 || bh > l.h { return }
+    let anchor_top = if s.audio_only { l.audio_panel.y } else { l.bar.y }
+    let top_limit = anchor_top - th.title_gap * u
+    if !s.audio_only && l.title.w > 0.0 {
+        top_limit = std.f64.min(top_limit, l.title.y - 2.0 * u)
+    }
+    let max_by = top_limit - bh
+    if max_by < margin { return }
+    let by = std.f64.min((l.h - bh) / 2.0, max_by)
+    if by < margin { return }
+    let shown = truncate(label, bsize, std.f64.max(bw - 2.0 * th.buffering_padding * u, 0.0))
+    let bx = (l.w - bw) / 2.0
+    let rad = bh / 2.0
+    emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(bx, by + 3.0 * u, bw, bh, rad))
+    emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
+    emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, bsize, th.text, 1.0, false, false, shown)
+}
+
 // ---- Drawing -----------------------------------------------------------------------
 
 /// ASS events for the whole controller, or "" when hidden/nothing fits. Pure: output
@@ -980,7 +2695,7 @@ priv fn icon_menu(cx: f64, cy: f64, u: f64) -> str {
 pub fn State.draw(s: State) -> str {
     if !s.shown() { return "" }
     let l = s.layout()
-    if !(l.scale > 0.0) || !(l.bar.w > 0.0) || !(l.bar.h > 0.0) { return "" }
+    if !(l.scale > 0.0) { return "" }
     let u = l.scale
     let th = s.theme.clone()
     sanitize_theme(mut th)
@@ -989,17 +2704,30 @@ pub fn State.draw(s: State) -> str {
     let over = if s.hovered { hit_layout(l, s.x, s.y) } else { Target.None }
     let out = ""
 
-    // Title chip.
-    if l.title.w > 0.0 {
+    if s.idle {
+        if l.idle_panel.w > 0.0 && l.idle_panel.h > 0.0 {
+            draw_idle(mut out, s, l, th, u, fade, over)
+        }
+        if l.prompt_panel.w > 0.0 && l.prompt_panel.h > 0.0 {
+            draw_prompt(mut out, s, l, th, u, fade)
+        }
+        return out
+    }
+
+    if s.audio_only {
+        if !(l.audio_panel.w > 0.0 && l.audio_panel.h > 0.0) { return "" }
+    } else {
+        if !(l.bar.w > 0.0 && l.bar.h > 0.0) { return "" }
+    }
+
+    // Title chip (normal mode): plain bold title on the chip, no decorative marker.
+    if !s.audio_only && l.title.w > 0.0 && l.title.h > 0.0 {
         let r = l.title
         let radius = std.f64.min(th.bar_radius * u * 0.72, r.h / 2.0)
         emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(6.0 * u), ass.rounded_rect_path(r.x, r.y + 2.0 * u, r.w, r.h, radius))
         emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(r.x - 1.0 * u, r.y - 1.0 * u, r.w + 2.0 * u, r.h + 2.0 * u, radius + 1.0 * u))
         emit_shape(mut out, fade, th.panel, 0.94, "", ass.rounded_rect_path(r.x, r.y, r.w, r.h, radius))
-        let dot_x = r.x + th.title_pad_left * u
-        let dot_h = std.f64.max(std.f64.min(16.0 * u, r.h - 10.0 * u), 0.0)
-        emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(dot_x, r.y + (r.h - dot_h) / 2.0, th.title_dot * u, dot_h, th.title_dot * u / 2.0))
-        let tx = dot_x + th.title_dot * u + th.title_dot_gap * u
+        let tx = r.x + th.title_pad_left * u
         emit_text(mut out, s, fade, tx, r.y + r.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
     }
 
@@ -1013,105 +2741,65 @@ pub fn State.draw(s: State) -> str {
         emit_text(mut out, s, fade, r.x + r.w / 2.0, r.y + r.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, l.error_text)
     }
 
-    // Top-right status badges, stacked: speed (when not 1x), zoom (when not 100%).
-    let badges: Vec<str> = []
-    if !speed_is_normal(s.speed) { badges.push(speed_label(s.speed)) }
-    if !zoom_is_normal(s.zoom) { badges.push(zoom_label(s.zoom)) }
-    if badges.len() > 0 && l.w > 2.0 * margin && l.h > th.badge_height * u {
-        let size = th.small_size * u
-        let bh = th.badge_height * u
-        for i in 0..badges.len() {
-            let label = badges[i]
-            let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
-            let bx = l.w - margin - bw
-            let by = margin + i.to_f64() * (bh + 6.0 * u)
-            if bx > margin && by + bh < l.bar.y {
-                let rad = bh / 2.0
-                emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(bx - 1.0 * u, by - 1.0 * u, bw + 2.0 * u, bh + 2.0 * u, rad + 1.0 * u))
-                emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
-                emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, size, th.text, 0.95, true, true, label)
-            }
-        }
-    }
+    // Top-right status badges (speed, zoom, subtitles, delay).
+    draw_badges(mut out, s, l, th, u, fade, margin)
 
-    // Playlist panel.
-    if l.panel.w > 0.0 && l.panel.h > 0.0 {
-        let p = l.panel
-        let ppad = th.panel_padding * u
+    // Panels above the dock.
+    if s.menu_open { draw_playlist(mut out, s, l, th, u, fade, over) }
+    if s.settings_open { draw_settings(mut out, s, l, th, u, fade, over) }
+    if s.tracks_open { draw_tracks(mut out, s, l, th, u, fade, over) }
+    if s.study_open { draw_study(mut out, s, l, th, u, fade, over) }
+    if s.resume_prompt { draw_resume(mut out, s, l, th, u, fade, over) }
+
+    // Dock surface: compact audio card or bottom bar.
+    if s.audio_only {
+        let ap = l.audio_panel
         let radius = th.panel_radius * u
-        emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(p.x, p.y + 3.0 * u, p.w, p.h, radius))
-        emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(p.x - 1.0 * u, p.y - 1.0 * u, p.w + 2.0 * u, p.h + 2.0 * u, radius + 1.0 * u))
-        emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(p.x, p.y, p.w, p.h, radius))
-        let hdr = l.panel_header
-        emit_text(mut out, s, fade, hdr.x, hdr.y + hdr.h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Playlist")
-        if s.playlist_count > 0 {
-            let last = s.playlist_count - 1
-            let idx = if s.playlist_index > last { last } else { s.playlist_index }
-            emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx.saturating_add(1)} / ${s.playlist_count}")
+        emit_panel_surface(mut out, ap, th, u, fade, radius)
+        if l.title_text != "" && l.audio_title.w > 0.0 {
+            emit_text(mut out, s, fade, l.audio_title.x + l.audio_title.w / 2.0, l.audio_title.y + l.audio_title.h / 2.0, 5, th.title_size * u, th.text, 1.0, true, false, l.title_text)
         }
-        let div_y = hdr.y + hdr.h - 1.0 * u
-        emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
-        if l.row_count == 0 {
-            let cy = hdr.y + hdr.h + ppad + th.panel_row * u / 2.0
-            emit_text(mut out, s, fade, p.x + p.w / 2.0, cy, 5, th.text_size * u, th.dim, 0.95, false, false, "Playlist is empty")
-        } else {
-            for i in 0..l.rows.len() {
-                let spot = l.rows[i]
-                let r = spot.rect
-                let index = l.row_first.saturating_add(i)
-                let current = index == s.playlist_index
-                let hover = over == spot.target
-                if current {
-                    emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
-                } else if hover {
-                    emit_shape(mut out, fade, th.surface, 0.92, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
-                }
-                if current {
-                    emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(r.x + 4.0 * u, r.y + 8.0 * u, 3.0 * u, std.f64.max(r.h - 16.0 * u, 0.0), 1.5 * u))
-                }
-                let label_size = th.text_size * u
-                let room = std.f64.max(r.w - 26.0 * u, 0.0)
-                let label = row_label_fit(s, index, label_size, room)
-                let op = if current || hover { 1.0 } else { 0.82 }
-                emit_text(mut out, s, fade, r.x + 16.0 * u, r.y + r.h / 2.0, 4, label_size, th.text, op, current, false, label)
-            }
+        if l.time_text != "" && l.audio_time.w > 0.0 {
+            emit_text(mut out, s, fade, l.audio_time.x + l.audio_time.w / 2.0, l.audio_time.y + l.audio_time.h / 2.0, 5, th.title_size * 1.4 * u, th.text, 0.95, true, true, l.time_text)
         }
+    } else {
+        let b = l.bar
+        let radius = th.bar_radius * u
+        emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(b.x, b.y + 3.0 * u, b.w, b.h, radius))
+        emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u))
+        emit_shape(mut out, fade, th.bar, 1.0, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, radius))
     }
-
-    // Bottom bar: shadow, border, fill.
-    let b = l.bar
-    let radius = th.bar_radius * u
-    emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(b.x, b.y + 3.0 * u, b.w, b.h, radius))
-    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u))
-    emit_shape(mut out, fade, th.bar, 1.0, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, radius))
 
     // Seek bar.
     let has_duration = s.duration.is_finite() && s.duration > 0.0
     let frac = if has_duration { look.clamp01(s.time_pos / s.duration) } else { 0.0 }
     let seek = l.seek
-    let cy = seek.y + seek.h / 2.0
-    let track_h = th.seek_track * u
-    emit_shape(mut out, fade, th.track, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, seek.w, track_h, track_h / 2.0))
-    let seek_active = (over == Target.Seek || s.pressed == Target.Seek) && has_duration && seek.w > 0.0
-    let seek_dragging = s.pressed == Target.Seek && has_duration && seek.w > 0.0
-    let hover_frac = if seek_active { look.clamp01((s.x - seek.x) / seek.w) } else { frac }
-    // While dragging, the knob and fill follow the pointer; playback seeks on release.
-    let knob_frac = if seek_dragging { hover_frac } else { frac }
-    if seek_active && !seek_dragging {
-        let lo = std.f64.min(frac, hover_frac)
-        let hi = std.f64.max(frac, hover_frac)
-        let dw = (hi - lo) * seek.w
-        if dw > 0.25 * u {
-            emit_shape(mut out, fade, th.accent, 0.35, "", ass.rounded_rect_path(seek.x + lo * seek.w, cy - track_h / 2.0, dw, track_h, track_h / 2.0))
+    let seek_visible = seek.w > 0.0 && seek.h > 0.0
+    if seek_visible {
+        let cy = seek.y + seek.h / 2.0
+        let track_h = th.seek_track * u
+        emit_shape(mut out, fade, th.track, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, seek.w, track_h, track_h / 2.0))
+        let seek_active = (over == Target.Seek || s.pressed == Target.Seek) && has_duration && seek.w > 0.0
+        let seek_dragging = s.pressed == Target.Seek && has_duration && seek.w > 0.0
+        let hover_frac = if seek_active { look.clamp01((s.x - seek.x) / seek.w) } else { frac }
+        // While dragging, the knob and fill follow the pointer; playback seeks on release.
+        let knob_frac = if seek_dragging { hover_frac } else { frac }
+        if seek_active && !seek_dragging {
+            let lo = std.f64.min(frac, hover_frac)
+            let hi = std.f64.max(frac, hover_frac)
+            let dw = (hi - lo) * seek.w
+            if dw > 0.25 * u {
+                emit_shape(mut out, fade, th.accent, 0.35, "", ass.rounded_rect_path(seek.x + lo * seek.w, cy - track_h / 2.0, dw, track_h, track_h / 2.0))
+            }
         }
-    }
-    if has_duration && knob_frac > 0.0 {
-        let pw = std.f64.max(seek.w * knob_frac, track_h)
-        emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, pw, track_h, track_h / 2.0))
-    }
-    if has_duration && seek.w > 0.0 {
-        let kr = th.seek_knob * u * (if seek_active { 1.15 } else { 1.0 })
-        emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(seek.x + knob_frac * seek.w, cy, kr))
+        if has_duration && knob_frac > 0.0 {
+            let pw = std.f64.max(seek.w * knob_frac, track_h)
+            emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, pw, track_h, track_h / 2.0))
+        }
+        if has_duration && seek.w > 0.0 {
+            let kr = th.seek_knob * u * (if seek_active { 1.15 } else { 1.0 })
+            emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(seek.x + knob_frac * seek.w, cy, kr))
+        }
     }
 
     // Volume slider.
@@ -1146,15 +2834,18 @@ pub fn State.draw(s: State) -> str {
         (Target.Next, l.next),
         (Target.Mute, l.mute),
         (Target.Menu, l.menu),
+        (Target.Settings, l.settings),
         (Target.Fullscreen, l.fullscreen),
     ]
     for entry in buttons {
         let target = entry.0
         let r = entry.1
         if r.w <= 0.0 || r.h <= 0.0 { continue }
+        // Disabled navigation buttons never show a hover affordance.
+        if (target == Target.Previous || target == Target.Next) && !s.enabled(target) { continue }
         let held = s.pressed == target
         let hot = over == target
-        let open = target == Target.Menu && s.menu_open
+        let open = (target == Target.Menu && s.menu_open) || (target == Target.Settings && s.settings_open)
         if held || (open && !hot) {
             let op = if held { 0.34 } else { 0.24 }
             emit_shape(mut out, fade, th.accent, op, "", ass.rounded_rect_path(r.x + 2.0 * u, r.y + 2.0 * u, r.w - 4.0 * u, r.h - 4.0 * u, 9.0 * u))
@@ -1164,71 +2855,111 @@ pub fn State.draw(s: State) -> str {
     }
 
     // Icons.
-    let (px, py) = center(l.play)
-    emit_shape(mut out, fade, th.text, 1.0, "", icon_play(px, py, u, s.paused))
-    if l.previous.w > 0.0 {
+    if l.play.w > 0.0 && l.play.h > 0.0 {
+        let (px, py) = center(l.play)
+        emit_shape(mut out, fade, th.text, 1.0, "", icon_play(px, py, u, s.paused))
+    }
+    if l.previous.w > 0.0 && l.previous.h > 0.0 {
         let (x0, y0) = center(l.previous)
         let op = if s.enabled(Target.Previous) { 1.0 } else { 0.35 }
         emit_shape(mut out, fade, th.text, op, "", icon_skip(x0, y0, u, -1.0))
     }
-    if l.next.w > 0.0 {
+    if l.next.w > 0.0 && l.next.h > 0.0 {
         let (x0, y0) = center(l.next)
         let op = if s.enabled(Target.Next) { 1.0 } else { 0.35 }
         emit_shape(mut out, fade, th.text, op, "", icon_skip(x0, y0, u, 1.0))
     }
-    let (mx, my) = center(l.mute)
-    emit_shape(mut out, fade, th.text, 1.0, "", icon_speaker(mx, my, u, s.muted))
-    let (fx, fy) = center(l.fullscreen)
-    emit_shape(mut out, fade, th.text, 1.0, "", icon_fullscreen(fx, fy, u, s.fullscreen))
-    let (nx, ny) = center(l.menu)
-    emit_shape(mut out, fade, th.text, 1.0, "", icon_menu(nx, ny, u))
+    if l.mute.w > 0.0 && l.mute.h > 0.0 {
+        let (mx, my) = center(l.mute)
+        emit_shape(mut out, fade, th.text, 1.0, "", icon_speaker(mx, my, u, s.muted))
+    }
+    if l.fullscreen.w > 0.0 && l.fullscreen.h > 0.0 {
+        let (fx, fy) = center(l.fullscreen)
+        emit_shape(mut out, fade, th.text, 1.0, "", icon_fullscreen(fx, fy, u, s.fullscreen))
+    }
+    if l.menu.w > 0.0 && l.menu.h > 0.0 {
+        let (nx, ny) = center(l.menu)
+        emit_shape(mut out, fade, th.text, 1.0, "", icon_menu(nx, ny, u))
+    }
+    if l.settings.w > 0.0 && l.settings.h > 0.0 {
+        let (sx, sy) = center(l.settings)
+        emit_shape(mut out, fade, th.text, 1.0, "", icon_settings(sx, sy, u))
+    }
 
-    // Time display.
-    if l.time_text != "" {
+    // Time display (bottom bar; audio card draws its big time above).
+    if !s.audio_only && l.time_text != "" {
         emit_text(mut out, s, fade, l.time.x + l.time.w, l.time.y + l.time.h / 2.0, 6, th.text_size * u, th.text, 0.9, false, true, l.time_text)
     }
 
     // Seek hover/drag tooltip.
-    if seek_active {
-        let label = clock(hover_frac * s.duration)
-        let tsize = th.small_size * u
-        let tht = th.tooltip_height * u
-        let raw_w = mono_width(label, tsize) + 2.0 * th.tooltip_padding * u
-        let max_w = std.f64.max(l.w - 2.0 * margin, 0.0)
-        let tw = std.f64.min(raw_w, max_w)
-        if tw > 0.0 && tht <= l.h {
-            let cx = seek.x + hover_frac * seek.w
-            let hi_x = std.f64.max(l.w - margin - tw, margin)
-            let tx = std.f64.clamp(cx - tw / 2.0, margin, hi_x)
-            let hi_y = std.f64.max(l.h - tht - margin, margin)
-            let ty = std.f64.clamp(l.bar.y - th.tooltip_gap * u - tht, margin, hi_y)
-            let trad = 7.0 * u
-            emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), ass.rounded_rect_path(tx, ty + 2.0 * u, tw, tht, trad))
-            emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u))
-            emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(tx, ty, tw, tht, trad))
-            emit_text(mut out, s, fade, tx + tw / 2.0, ty + tht / 2.0, 5, tsize, th.text, 1.0, true, true, label)
+    let above_y = if s.audio_only { l.audio_panel.y } else { l.bar.y }
+    if seek_visible {
+        let seek_active = (over == Target.Seek || s.pressed == Target.Seek) && has_duration && seek.w > 0.0
+        if seek_active {
+            let hover_frac = look.clamp01((s.x - seek.x) / seek.w)
+            let label = clock(hover_frac * s.duration)
+            let tsize = th.small_size * u
+            let tht = th.tooltip_height * u
+            let raw_w = mono_width(label, tsize) + 2.0 * th.tooltip_padding * u
+            let max_w = std.f64.max(l.w - 2.0 * margin, 0.0)
+            let tw = std.f64.min(raw_w, max_w)
+            if tw > 0.0 && tht <= l.h {
+                let cx = seek.x + hover_frac * seek.w
+                let hi_x = std.f64.max(l.w - margin - tw, margin)
+                let tx = std.f64.clamp(cx - tw / 2.0, margin, hi_x)
+                let hi_y = std.f64.max(l.h - tht - margin, margin)
+                let ty = std.f64.clamp(above_y - th.tooltip_gap * u - tht, margin, hi_y)
+                let trad = 7.0 * u
+                emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), ass.rounded_rect_path(tx, ty + 2.0 * u, tw, tht, trad))
+                emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u))
+                emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(tx, ty, tw, tht, trad))
+                emit_text(mut out, s, fade, tx + tw / 2.0, ty + tht / 2.0, 5, tsize, th.text, 1.0, true, true, label)
+            }
         }
     }
 
-    // Buffering pill.
-    if s.buffering {
-        let pct = if s.buffering_percent.is_finite() { std.f64.clamp(s.buffering_percent, 0.0, 100.0) } else { 0.0 }
-        let label = if pct > 0.0 { "Buffering ${pct.round().to_u64()}%" } else { "Buffering" }
-        let bsize = (th.text_size + 2.0) * u
-        let max_w = std.f64.max(l.w - 2.0 * margin, 0.0)
-        let bh = th.buffering_height * u
-        let raw_w = text_width(label, bsize) + 2.0 * th.buffering_padding * u
-        let bw = std.f64.min(raw_w, max_w)
-        if bw > 2.0 * u && bh <= l.h {
-            let shown = truncate(label, bsize, std.f64.max(bw - 2.0 * th.buffering_padding * u, 0.0))
-            let bx = (l.w - bw) / 2.0
-            let by = (l.h - bh) / 2.0
-            let rad = bh / 2.0
-            emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(bx, by + 3.0 * u, bw, bh, rad))
-            emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
-            emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, bsize, th.text, 1.0, false, false, shown)
+    // Volume tooltip ("72%") while hovering or dragging the slider.
+    if l.show_volume && l.volume.w > 0.0 {
+        let v_active = over == Target.Volume || s.pressed == Target.Volume
+        if v_active {
+            let vr = l.volume
+            let knob_r = th.volume_knob * u
+            let vx0 = vr.x + knob_r
+            let vw = std.f64.max(vr.w - 2.0 * knob_r, 0.0)
+            let frac = if s.pressed == Target.Volume && vw > 0.0 {
+                look.clamp01((s.x - vx0) / vw)
+            } else {
+                look.clamp01(s.volume / 100.0)
+            }
+            let pct = (frac * 100.0).round().to_u64()
+            let label = "$pct%"
+            let tsize = th.small_size * u
+            let tht = th.tooltip_height * u
+            let raw_w = mono_width(label, tsize) + 2.0 * th.tooltip_padding * u
+            let max_w = std.f64.max(l.w - 2.0 * margin, 0.0)
+            let tw = std.f64.min(raw_w, max_w)
+            if tw > 0.0 && tht <= l.h {
+                let cx = vx0 + vw * frac
+                let hi_x = std.f64.max(l.w - margin - tw, margin)
+                let tx = std.f64.clamp(cx - tw / 2.0, margin, hi_x)
+                let hi_y = std.f64.max(l.h - tht - margin, margin)
+                let ty = std.f64.clamp(above_y - th.tooltip_gap * u - tht, margin, hi_y)
+                let trad = 7.0 * u
+                emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), ass.rounded_rect_path(tx, ty + 2.0 * u, tw, tht, trad))
+                emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u))
+                emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(tx, ty, tw, tht, trad))
+                emit_text(mut out, s, fade, tx + tw / 2.0, ty + tht / 2.0, 5, tsize, th.text, 1.0, true, true, label)
+            }
         }
     }
+
+    // Open prompt (topmost modal over panels/controls).
+    if l.prompt_panel.w > 0.0 && l.prompt_panel.h > 0.0 {
+        draw_prompt(mut out, s, l, th, u, fade)
+    }
+
+    // Buffering pill.
+    draw_buffering(mut out, s, l, th, u, fade, margin)
 
     out
 }

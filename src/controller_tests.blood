@@ -16,6 +16,43 @@ priv fn is_none(a: Action) -> bool {
     }
 }
 
+priv fn is_setting(a: Action, key: str, value: str) -> bool {
+    match a {
+        .ApplySetting(k, v) => k == key && v == value
+        _ => false
+    }
+}
+
+priv fn is_track_pick(a: Action, tab: u64, id: i64) -> bool {
+    match a {
+        .TrackPick(t, i) => t == tab && i == id
+        _ => false
+    }
+}
+
+priv fn tracks_vec3() -> Vec<TrackItem> {
+    [
+        TrackItem { id: 1, label: "English", selected: true },
+        TrackItem { id: 2, label: "Commentary", selected: false },
+        TrackItem { id: -1, label: "Off", selected: false },
+    ]
+}
+
+priv fn subs_vec2() -> Vec<TrackItem> {
+    [
+        TrackItem { id: 3, label: "English", selected: true },
+        TrackItem { id: 4, label: "Spanish", selected: false },
+    ]
+}
+
+priv fn study_vec3() -> Vec<StudyRow> {
+    [
+        StudyRow { start: 12.5, end: 14.0, text: "Hello there" },
+        StudyRow { start: 25.0, end: 27.0, text: "General Kenobi" },
+        StudyRow { start: 65.0, end: 68.0, text: "You are a bold one" },
+    ]
+}
+
 priv fn sample(w: f64, h: f64) -> State {
     let titles: Vec<str> = ["Opening", "Main Feature", "Credits"]
     State {
@@ -117,7 +154,7 @@ test "layout at 1280x720 has the expected geometry" {
     assert near(l.play.x, 26.0) && near(l.play.y, 666.0) && near(l.play.w, 34.0)
     assert near(l.previous.x, 62.0) && near(l.next.x, 98.0) && near(l.mute.x, 134.0)
     assert near(l.volume.x, 172.0) && near(l.volume.w, 72.0)
-    assert near(l.menu.x, 1184.0) && near(l.fullscreen.x, 1220.0)
+    assert near(l.menu.x, 1148.0) && near(l.settings.x, 1184.0) && near(l.fullscreen.x, 1220.0)
     assert near(l.play.w, l.fullscreen.w) && l.fullscreen.x + l.fullscreen.w <= l.bar.x + l.bar.w
     assert l.show_previous && l.show_next && l.show_volume && !l.compact
     assert l.time_text == "2:05 / 10:00"
@@ -769,6 +806,7 @@ test "long playlist panel scrolls around the current entry" {
     s.menu_open = true
     s.playlist_count = 20
     s.playlist_index = 10
+    s.playlist_selected = 10
     s.playlist = []
     let l = s.layout()
     assert l.row_count > 0 && l.row_count <= s.theme.panel_rows_max
@@ -790,6 +828,7 @@ test "long playlist panel scrolls around the current entry" {
     assert out.contains("Item 11")
     // Last entry keeps the window at the end of the list.
     s.playlist_index = 19
+    s.playlist_selected = 19
     let l2 = s.layout()
     assert l2.row_first + l2.row_count == 20
     assert l2.rows[l2.rows.len() - 1].target == Target.Row(19)
@@ -988,6 +1027,7 @@ test "degenerate viewports, state and pointer values do not trap" {
     s2.menu_open = true
     s2.playlist_count = 1_000_000
     s2.playlist_index = 999_999
+    s2.playlist_selected = 999_999
     let l2 = s2.layout()
     assert l2.row_first + l2.row_count == 1_000_000
     assert s2.draw().len() > 0
@@ -1459,4 +1499,1352 @@ test "fade duration zero snaps instantly and invalid durations keep default" {
         b.advance(0.09, true)
         assert near(b.fade, 1.0)
     }
+}
+
+test "settings metadata, keys, labels and values" {
+    assert THEME_PRESETS.len() == 5
+    assert THEME_PRESETS[0] == "blood"
+    assert THEME_PRESETS[1] == "clean"
+    assert THEME_PRESETS[2] == "minimal"
+    assert THEME_PRESETS[3] == "contrast"
+    assert THEME_PRESETS[4] == "crimson"
+    assert VISIBILITY_MODES.len() == 3
+    assert VISIBILITY_MODES[0] == "auto" && VISIBILITY_MODES[1] == "always" && VISIBILITY_MODES[2] == "never"
+    assert settings_row_count() == 12
+    let keys = ["ui-style", "ui-visibility", "ui-scale", "ui-hide-delay", "ui-fade",
+        "ui-hide-previous", "ui-hide-next", "ui-hide-volume", "sub-font-size",
+        "sub-background", "sub-secondary", "sub-delay"]
+    for i in 0..12u64 {
+        assert settings_key(i) == keys[i]
+        assert settings_label(i) != ""
+    }
+    assert settings_key(12) == "" && settings_label(12) == ""
+
+    let s = sample(1280.0, 720.0)
+    assert settings_value(s, 0) == "blood"
+    assert settings_value(s, 1) == "auto"
+    assert settings_value(s, 2) == "1.00"
+    assert settings_value(s, 3).contains("2.5")
+    assert settings_value(s, 4).contains("0.18")
+    assert settings_value(s, 5) == "no"
+    assert settings_value(s, 6) == "no"
+    assert settings_value(s, 7) == "no"
+    assert settings_value(s, 8) == "Default"
+    assert settings_value(s, 9) == "no"
+    assert settings_value(s, 10) == "no"
+    assert settings_value(s, 11).contains("0")
+    assert settings_value(s, 99) == ""
+
+    s.look_name = "crimson"
+    s.visibility = "always"
+    s.theme.scale = 1.1
+    s.theme.hide_delay = 4.0
+    s.theme.fade_seconds = 0.5
+    s.hide_previous = true
+    s.hide_next = true
+    s.hide_volume = true
+    s.sub_font_size = 18.0
+    s.sub_background = true
+    s.sub_secondary = true
+    s.sub_delay = -0.3
+    assert settings_value(s, 0) == "crimson"
+    assert settings_value(s, 1) == "always"
+    assert settings_value(s, 2) == "1.10"
+    assert settings_value(s, 3).contains("4")
+    assert settings_value(s, 4).contains("0.5")
+    assert settings_value(s, 5) == "yes" && settings_value(s, 6) == "yes" && settings_value(s, 7) == "yes"
+    assert settings_value(s, 8) == "18"
+    assert settings_value(s, 9) == "yes" && settings_value(s, 10) == "yes"
+    assert settings_value(s, 11).contains("-0.3")
+}
+
+test "settings_adjust cycles, steps and clamps values" {
+    let s = sample(1280.0, 720.0)
+    assert is_setting(settings_adjust(s, 0, 1), "ui-style", "clean")
+    assert is_setting(settings_adjust(s, 0, -1), "ui-style", "crimson")
+    s.look_name = "crimson"
+    assert is_setting(settings_adjust(s, 0, 1), "ui-style", "blood")
+    s.look_name = "minimal"
+    assert is_setting(settings_adjust(s, 0, 1), "ui-style", "contrast")
+    assert is_setting(settings_adjust(s, 0, -1), "ui-style", "clean")
+
+    s.visibility = "auto"
+    assert is_setting(settings_adjust(s, 1, 1), "ui-visibility", "always")
+    s.visibility = "always"
+    assert is_setting(settings_adjust(s, 1, 1), "ui-visibility", "never")
+    assert is_setting(settings_adjust(s, 1, -1), "ui-visibility", "auto")
+    s.visibility = "never"
+    assert is_setting(settings_adjust(s, 1, 1), "ui-visibility", "auto")
+
+    s.theme.scale = 1.0
+    assert is_setting(settings_adjust(s, 2, 1), "ui-scale", "1.05")
+    assert is_setting(settings_adjust(s, 2, -1), "ui-scale", "0.95")
+    s.theme.scale = 3.0
+    assert is_setting(settings_adjust(s, 2, 1), "ui-scale", "3.00")
+    s.theme.scale = 0.5
+    assert is_setting(settings_adjust(s, 2, -1), "ui-scale", "0.50")
+
+    s.theme.hide_delay = 2.5
+    assert is_setting(settings_adjust(s, 3, 1), "ui-hide-delay", "2.75")
+    assert is_setting(settings_adjust(s, 3, -1), "ui-hide-delay", "2.25")
+    s.theme.hide_delay = 10.0
+    assert is_setting(settings_adjust(s, 3, 1), "ui-hide-delay", "10")
+    s.theme.hide_delay = 0.0
+    assert is_setting(settings_adjust(s, 3, -1), "ui-hide-delay", "0")
+
+    s.theme.fade_seconds = 0.18
+    assert is_setting(settings_adjust(s, 4, 1), "ui-fade", "0.2")
+    assert is_setting(settings_adjust(s, 4, -1), "ui-fade", "0.16")
+    s.theme.fade_seconds = 0.0
+    assert is_setting(settings_adjust(s, 4, -1), "ui-fade", "0")
+    s.theme.fade_seconds = 1.0
+    assert is_setting(settings_adjust(s, 4, 1), "ui-fade", "1")
+
+    s.hide_previous = false
+    assert is_setting(settings_adjust(s, 5, 1), "ui-hide-previous", "yes")
+    assert is_setting(settings_adjust(s, 5, -1), "ui-hide-previous", "yes")
+    s.hide_previous = true
+    assert is_setting(settings_adjust(s, 5, 1), "ui-hide-previous", "no")
+    s.hide_next = false
+    assert is_setting(settings_adjust(s, 6, 1), "ui-hide-next", "yes")
+    s.hide_next = true
+    assert is_setting(settings_adjust(s, 6, 1), "ui-hide-next", "no")
+    s.hide_volume = false
+    assert is_setting(settings_adjust(s, 7, 1), "ui-hide-volume", "yes")
+
+    s.sub_font_size = 0.0
+    assert is_setting(settings_adjust(s, 8, 1), "sub-font-size", "1")
+    assert is_setting(settings_adjust(s, 8, -1), "sub-font-size", "0")
+    s.sub_font_size = 18.0
+    assert is_setting(settings_adjust(s, 8, 1), "sub-font-size", "19")
+    assert is_setting(settings_adjust(s, 8, -1), "sub-font-size", "17")
+    s.sub_font_size = 200.0
+    assert is_setting(settings_adjust(s, 8, 1), "sub-font-size", "200")
+
+    s.sub_background = false
+    assert is_setting(settings_adjust(s, 9, 1), "sub-background", "yes")
+    s.sub_background = true
+    assert is_setting(settings_adjust(s, 9, 1), "sub-background", "no")
+    s.sub_secondary = false
+    assert is_setting(settings_adjust(s, 10, 1), "sub-secondary", "yes")
+    s.sub_secondary = true
+    assert is_setting(settings_adjust(s, 10, 1), "sub-secondary", "no")
+
+    s.sub_delay = 0.0
+    assert is_setting(settings_adjust(s, 11, 1), "sub-delay", "+0.1")
+    assert is_setting(settings_adjust(s, 11, -1), "sub-delay", "-0.1")
+    s.sub_delay = -0.3
+    assert is_setting(settings_adjust(s, 11, 1), "sub-delay", "-0.2")
+    s.sub_delay = 10.0
+    assert is_setting(settings_adjust(s, 11, 1), "sub-delay", "+10")
+    s.sub_delay = -10.0
+    assert is_setting(settings_adjust(s, 11, -1), "sub-delay", "-10")
+
+    assert is_none(settings_adjust(s, 0, 0))
+    assert is_none(settings_adjust(s, 12, 1))
+}
+
+test "apply setting updates state optimistically and settings_move clamps" {
+    let s = sample(1280.0, 720.0)
+    s.apply(.ApplySetting("ui-style", "crimson"))
+    assert s.look_name == "crimson"
+    s.apply(.ApplySetting("ui-style", "bogus"))
+    assert s.look_name == "crimson"
+    s.apply(.ApplySetting("ui-visibility", "always"))
+    assert s.visibility == "always"
+    s.apply(.ApplySetting("ui-visibility", "never"))
+    assert s.visibility == "never"
+    s.apply(.ApplySetting("ui-visibility", "sometimes"))
+    assert s.visibility == "never"
+    s.apply(.ApplySetting("ui-scale", "1.10"))
+    assert near(s.theme.scale, 1.10)
+    s.apply(.ApplySetting("ui-scale", "99"))
+    assert near(s.theme.scale, 3.0)
+    s.apply(.ApplySetting("ui-scale", "0.01"))
+    assert near(s.theme.scale, 0.5)
+    s.apply(.ApplySetting("ui-hide-delay", "4.5"))
+    assert near(s.theme.hide_delay, 4.5)
+    s.apply(.ApplySetting("ui-hide-delay", "-2"))
+    assert s.theme.hide_delay == 0.0
+    s.apply(.ApplySetting("ui-hide-delay", "99"))
+    assert near(s.theme.hide_delay, 10.0)
+    s.apply(.ApplySetting("ui-fade", "0.25"))
+    assert near(s.theme.fade_seconds, 0.25)
+    s.apply(.ApplySetting("ui-fade", "5"))
+    assert near(s.theme.fade_seconds, 1.0)
+    s.apply(.ApplySetting("ui-fade", "0"))
+    assert s.theme.fade_seconds == 0.0
+
+    s.apply(.ApplySetting("ui-hide-previous", "yes"))
+    s.apply(.ApplySetting("ui-hide-next", "true"))
+    s.apply(.ApplySetting("ui-hide-volume", "1"))
+    assert s.hide_previous && s.hide_next && s.hide_volume
+    s.apply(.ApplySetting("ui-hide-previous", "no"))
+    assert !s.hide_previous
+    s.apply(.ApplySetting("ui-hide-next", "maybe"))
+    assert s.hide_next
+
+    s.apply(.ApplySetting("sub-font-size", "18"))
+    assert near(s.sub_font_size, 18.0)
+    s.apply(.ApplySetting("sub-font-size", "-5"))
+    assert s.sub_font_size == 0.0
+    s.apply(.ApplySetting("sub-font-size", "500"))
+    assert near(s.sub_font_size, 200.0)
+    s.apply(.ApplySetting("sub-background", "yes"))
+    s.apply(.ApplySetting("sub-secondary", "yes"))
+    assert s.sub_background && s.sub_secondary
+    s.apply(.ApplySetting("sub-background", "no"))
+    assert !s.sub_background
+    s.apply(.ApplySetting("sub-delay", "-0.3"))
+    assert near(s.sub_delay, -0.3)
+    s.apply(.ApplySetting("sub-delay", "+50"))
+    assert near(s.sub_delay, 10.0)
+    s.apply(.ApplySetting("sub-delay", "-50"))
+    assert near(s.sub_delay, -10.0)
+    s.apply(.ApplySetting("sub-delay", "oops"))
+    assert near(s.sub_delay, -10.0)
+    s.apply(.ApplySetting("unknown-key", "1"))
+
+    s.settings_index = 0
+    s.apply(.SettingsMove(3))
+    assert s.settings_index == 3
+    s.apply(.SettingsMove(-99))
+    assert s.settings_index == 0
+    s.apply(.SettingsMove(1_000_000))
+    assert s.settings_index == settings_row_count() - 1
+}
+
+test "settings panel layout, drawing, hit rows and clicks" {
+    let s = sample(1280.0, 720.0)
+    let l0 = s.layout()
+    assert l0.settings_panel.w == 0.0 && l0.settings_rows.len() == 0
+
+    s.settings_open = true
+    let l = s.layout()
+    assert l.settings_panel.w > 0.0 && l.settings_panel.h > 0.0
+    assert inside(l.settings_panel, 1280.0, 720.0)
+    assert l.settings_panel.y + l.settings_panel.h < l.bar.y
+    assert l.settings_row_count == 12 && l.settings_rows.len() == 12
+    assert l.settings_row_first == 0
+    assert l.settings_row_height > 0.0
+    for i in 0..l.settings_rows.len() {
+        let spot = l.settings_rows[i]
+        assert spot.target == Target.SettingRow(i)
+        let (cx, cy) = center_of(spot.rect)
+        assert hit(s, cx, cy) == Target.SettingRow(i)
+    }
+    let (hx, hy) = center_of(l.settings_header)
+    assert hit(s, hx, hy) == Target.Panel
+    let (fx, fy) = center_of(l.settings_footer)
+    assert hit(s, fx, fy) == Target.Panel
+    assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .ApplySetting("ui-style", "clean")
+    if action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
+        assert k == "ui-scale" && v == "1.05"
+    } else { assert false }
+    assert action_for(s, Target.SettingRow(12), 0.0, 0.0, s.duration) is .None
+
+    let out = s.draw()
+    assert out.contains("Settings") && out.contains("Style") && out.contains("blood")
+    assert out.contains("UI scale") && out.contains("1.00")
+    assert out.contains("↑↓ select · ←→ change · Enter toggle · Esc close")
+    // Hover and selected row change drawing.
+    let (rx, ry) = center_of(l.settings_rows[4].rect)
+    s.pointer(rx, ry)
+    s.set_hovered(true)
+    let hovered = s.draw()
+    assert hovered != out
+    s.leave()
+    s.settings_index = 5
+    let moved = s.draw()
+    assert moved != out
+    assert moved.contains("Hide previous") && moved.contains("no")
+
+    // Clicking a row cycles/increments it.
+    let s2 = sample(1280.0, 720.0)
+    s2.settings_open = true
+    let (cx, cy) = center_of(s2.layout().settings_rows[0].rect)
+    let action = press(mut s2, cx, cy)
+    assert is_setting(action, "ui-style", "clean")
+    s2.apply(action)
+    assert s2.look_name == "clean"
+    // Settings button toggles via OpenMenu/CloseMenu actions.
+    assert action_for(s2, Target.Settings, 0.0, 0.0, s2.duration) is .CloseMenu
+    let s3 = sample(1280.0, 720.0)
+    assert action_for(s3, Target.Settings, 0.0, 0.0, s3.duration) is .OpenMenu(Target.Settings)
+}
+
+test "settings panel scrolls around the selected row on small viewports" {
+    let s = sample(320.0, 180.0)
+    s.settings_open = true
+    s.settings_index = 11
+    let l = s.layout()
+    assert l.settings_panel.w > 0.0
+    assert inside(l.settings_panel, 320.0, 180.0)
+    assert l.settings_panel.y + l.settings_panel.h <= l.bar.y
+    assert l.settings_row_count > 0 && l.settings_row_count < 12
+    assert l.settings_rows.len() == l.settings_row_count
+    assert l.settings_row_first > 0
+    assert l.settings_rows[l.settings_rows.len() - 1].target == Target.SettingRow(11)
+    for i in 0..l.settings_rows.len() {
+        let spot = l.settings_rows[i]
+        assert inside(spot.rect, 320.0, 180.0)
+        let (cx, cy) = center_of(spot.rect)
+        assert hit(s, cx, cy) == spot.target
+    }
+    let out = s.draw()
+    assert out.contains("Settings") && out.contains("↑↓ select")
+    // Degenerate sizes hide the panel instead of trapping.
+    for wh in [(240.0f64, 140.0f64), (100.0, 60.0), (1.0, 1.0)] {
+        let d = sample(wh.0, wh.1)
+        d.settings_open = true
+        d.settings_index = 11
+        let ld = d.layout()
+        assert inside(ld.settings_panel, wh.0, wh.1)
+        let outd = d.draw()
+        assert outd == "" || outd.starts_with("{")
+    }
+}
+
+test "tracks panel tabs, layout, pick actions and drawing" {
+    let s = sample(1280.0, 720.0)
+    s.audio_tracks = tracks_vec3()
+    s.sub_tracks = subs_vec2()
+    s.tracks_open = true
+    let l = s.layout()
+    assert l.tracks_panel.w > 0.0 && l.tracks_panel.h > 0.0
+    assert inside(l.tracks_panel, 1280.0, 720.0)
+    assert l.tracks_panel.y + l.tracks_panel.h < l.bar.y
+    assert l.tracks_tab_audio.w > 0.0 && l.tracks_tab_subs.w > 0.0
+    assert disjoint(l.tracks_tab_audio, l.tracks_tab_subs)
+    let (ax, ay) = center_of(l.tracks_tab_audio)
+    assert hit(s, ax, ay) == Target.TrackTab(0)
+    let (sx, sy) = center_of(l.tracks_tab_subs)
+    assert hit(s, sx, sy) == Target.TrackTab(1)
+    assert l.tracks_row_count == 3 && l.tracks_rows.len() == 3
+    for i in 0..l.tracks_rows.len() {
+        let spot = l.tracks_rows[i]
+        assert spot.target == Target.TrackRow(i)
+        let (cx, cy) = center_of(spot.rect)
+        assert hit(s, cx, cy) == Target.TrackRow(i)
+    }
+    assert is_track_pick(action_for(s, Target.TrackRow(0), 0.0, 0.0, s.duration), 0, 1)
+    assert action_for(s, Target.TrackTab(1), 0.0, 0.0, s.duration) is .TracksTab(1)
+    assert action_for(s, Target.TrackTab(0), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.TrackRow(9), 0.0, 0.0, s.duration) is .None
+
+    let out = s.draw()
+    assert out.contains("Audio") && out.contains("Subtitles")
+    assert out.contains("English") && out.contains("Commentary") && out.contains("Off")
+    // Hover highlight changes drawing.
+    let (rx, ry) = center_of(l.tracks_rows[1].rect)
+    s.pointer(rx, ry)
+    s.set_hovered(true)
+    assert s.draw() != out
+    s.leave()
+
+    // Switch to subtitles tab; selection resets and rows change.
+    s.apply(.TracksTab(1))
+    assert s.tracks_tab == 1 && s.tracks_index == 0
+    let l2 = s.layout()
+    assert l2.tracks_row_count == 2 && l2.tracks_rows.len() == 2
+    assert is_track_pick(action_for(s, Target.TrackRow(1), 0.0, 0.0, s.duration), 1, 4)
+    if action_for(s, Target.TrackRow(0), 0.0, 0.0, s.duration) is .TrackPick(tab, id) {
+        assert tab == 1 && id == 3
+    } else { assert false }
+    let out2 = s.draw()
+    assert out2.contains("English") && out2.contains("Spanish")
+    assert !out2.contains("Commentary")
+    s.apply(.TracksTab(0))
+    assert s.tracks_tab == 0
+    s.apply(.TracksTab(-1))
+    assert s.tracks_tab == 0
+    s.apply(.TracksTab(1))
+    s.apply(.TracksTab(-1))
+    assert s.tracks_tab == 0
+
+    // TracksMove clamps to the active list.
+    s.tracks_index = 0
+    s.apply(.TracksMove(2))
+    assert s.tracks_index == 2
+    s.apply(.TracksMove(99))
+    assert s.tracks_index == 2
+    s.apply(.TracksMove(-99))
+    assert s.tracks_index == 0
+    s.apply(.TrackPick(0, 2))
+    assert s.tracks_tab == 0 && s.tracks_index == 0
+
+    // Clicking a row emits TrackPick; State.apply is a no-op.
+    let (cx, cy) = center_of(l.tracks_rows[1].rect)
+    assert press(mut s, cx, cy) is .TrackPick(0, 2)
+}
+
+test "tracks panel keyboard, empty state and scrolling" {
+    let s = sample(1280.0, 720.0)
+    s.audio_tracks = tracks_vec3()
+    s.sub_tracks = subs_vec2()
+    s.tracks_open = true
+    s.tracks_index = 1
+    assert key_action(s, "UP") is .TracksMove(-1)
+    assert key_action(s, "DOWN") is .TracksMove(1)
+    assert key_action(s, "LEFT") is .TracksTab(-1)
+    assert key_action(s, "RIGHT") is .TracksTab(1)
+    assert is_track_pick(key_action(s, "ENTER"), 0, 2)
+    assert key_action(s, "ESC") is .CloseMenu
+    assert key_action(s, "F3") is .CloseMenu
+
+    // Empty list: message, no row spots, ENTER returns None.
+    let e = sample(1280.0, 720.0)
+    e.tracks_open = true
+    let le = e.layout()
+    assert le.tracks_panel.w > 0.0
+    assert le.tracks_row_count == 0 && le.tracks_rows.len() == 0
+    assert le.spots.len() > 0
+    assert e.draw().contains("No tracks")
+    assert key_action(e, "ENTER") is .None
+    e.apply(.TracksMove(1))
+    assert e.tracks_index == 0
+
+    // Many tracks scroll around tracks_index and cap visible rows.
+    let m = sample(1280.0, 720.0)
+    let many: Vec<TrackItem> = []
+    for i in 0..24u64 {
+        many.push(TrackItem { id: i.to_i64(), label: "Track ${i + 1}", selected: i == 3 })
+    }
+    m.audio_tracks = many
+    m.tracks_open = true
+    m.tracks_index = 23
+    m.apply(.TracksMove(0))
+    let lm = m.layout()
+    assert lm.tracks_row_count > 0 && lm.tracks_row_count <= 12
+    assert lm.tracks_row_count < 24
+    assert lm.tracks_row_first > 0
+    assert lm.tracks_rows[lm.tracks_rows.len() - 1].target == Target.TrackRow(23)
+    for i in 0..lm.tracks_rows.len() {
+        let r = lm.tracks_rows[i].rect
+        assert inside(r, 1280.0, 720.0)
+        let (cx, cy) = center_of(r)
+        assert hit(m, cx, cy) == lm.tracks_rows[i].target
+    }
+    let outm = m.draw()
+    assert outm.contains("Track 24")
+    assert outm.len() < 50_000
+}
+
+test "subtitle status badges and delay labels" {
+    assert sub_delay_label(0.0) == ""
+    assert sub_delay_label(0.004) == ""
+    assert sub_delay_label(-0.004) == ""
+    assert sub_delay_label(nan()) == ""
+    assert sub_delay_label(inf()) == ""
+    assert sub_delay_label(0.3) == "+0.3s"
+    assert sub_delay_label(-0.3) == "-0.3s"
+    assert sub_delay_label(0.01) == "+0.01s"
+
+    let s = sample(1280.0, 720.0)
+    assert status_badges(s).len() == 0
+    s.sub_tracks = subs_vec2()
+    let b0 = status_badges(s)
+    assert b0.len() == 1 && b0[0] == "CC"
+    assert s.draw().contains("CC")
+    s.sub_visible = false
+    let b1 = status_badges(s)
+    assert b1.len() == 1 && b1[0] == "CC off"
+    let off = s.draw()
+    assert off.contains("CC off")
+    s.sub_tracks = []
+    let b1 = status_badges(s)
+    assert b1.len() == 1 && b1[0] == "CC off"
+    s.sub_visible = true
+    assert status_badges(s).len() == 0
+    s.sub_secondary = true
+    let b2 = status_badges(s)
+    assert b2[0] == "CC2"
+    assert s.draw().contains("CC2")
+    s.sub_delay = -0.4
+    let b = status_badges(s)
+    assert b.len() == 2 && b[1] == "-0.4s"
+    assert s.draw().contains("-0.4s")
+    s.speed = 1.5
+    s.zoom = 1.0
+    let all = status_badges(s)
+    assert all.len() == 4
+    assert all[0] == "1.5x" && all[1] == "200%" && all[2] == "CC2" && all[3] == "-0.4s"
+    let drawn = s.draw()
+    assert drawn.contains("1.5x") && drawn.contains("200%") && drawn.contains("CC2") && drawn.contains("-0.4s")
+}
+
+test "study panel layout, drawing, clicks and keyboard" {
+    let s = sample(1280.0, 720.0)
+    s.study_results = study_vec3()
+    s.study_open = true
+    let l = s.layout()
+    assert l.study_panel.w > 0.0 && l.study_panel.h > 0.0
+    assert inside(l.study_panel, 1280.0, 720.0)
+    assert l.study_panel.y + l.study_panel.h < l.bar.y
+    assert near(l.study_panel.x + l.study_panel.w / 2.0, 640.0)
+    assert l.study_input.w > 0.0 && l.study_footer.w > 0.0
+    assert l.study_row_count == 3 && l.study_rows.len() == 3
+    for i in 0..l.study_rows.len() {
+        let spot = l.study_rows[i]
+        assert spot.target == Target.StudyRow(i)
+        let (cx, cy) = center_of(spot.rect)
+        assert hit(s, cx, cy) == Target.StudyRow(i)
+    }
+    let (px, py) = center_of(l.study_header)
+    assert hit(s, px, py) == Target.Panel
+    if action_for(s, Target.StudyRow(1), 0.0, 0.0, s.duration) is .StudyJump(t) {
+        assert near(t, 25.0)
+    } else { assert false }
+    assert action_for(s, Target.StudyRow(9), 0.0, 0.0, s.duration) is .None
+
+    let out = s.draw()
+    assert out.contains("Dialogue search")
+    assert out.contains("Type to search subtitles…")
+    assert out.contains("_")
+    assert out.contains("Enter jump · R replay · L loop · Esc close")
+    assert out.contains("Hello there") && out.contains("General Kenobi")
+    assert out.contains("0:12")
+    assert !out.contains("Loop line")
+
+    // Query + status + loop indicator drawing.
+    s.study_query = "hello"
+    s.study_status = "3 matches"
+    s.study_loop_line = true
+    let lq = s.layout()
+    assert lq.study_status_rect.h > 0.0
+    let outq = s.draw()
+    assert outq.contains("hello_")
+    assert outq.contains("3 matches")
+    assert outq.contains("Loop line")
+
+    // Clicking a row jumps there; State.apply updates the optimistic time.
+    let s2 = sample(1280.0, 720.0)
+    s2.study_results = study_vec3()
+    s2.study_open = true
+    let (cx, cy) = center_of(s2.layout().study_rows[1].rect)
+    let action = press(mut s2, cx, cy)
+    if action is .StudyJump(t) { assert near(t, 25.0) } else { assert false }
+    s2.apply(action)
+    assert near(s2.time_pos, 25.0)
+    assert s2.study_open
+
+    // Keyboard while open.
+    s.study_index = 1
+    assert key_action(s, "UP") is .StudyMove(-1)
+    assert key_action(s, "DOWN") is .StudyMove(1)
+    if key_action(s, "ENTER") is .StudyJump(t) { assert near(t, 25.0) } else { assert false }
+    assert key_action(s, "r") is .StudyReplay
+    assert key_action(s, "R") is .StudyReplay
+    assert key_action(s, "l") is .StudyToggleLoop
+    assert key_action(s, "L") is .StudyToggleLoop
+    assert key_action(s, "ESC") is .CloseMenu
+    assert key_action(s, "F4") is .CloseMenu
+    assert key_action(s, "q") is .None
+    assert key_action(s, "SPACE") is .None
+    s.study_loop_line = false
+    s.apply(.StudyToggleLoop)
+    assert s.study_loop_line
+    s.apply(.StudyToggleLoop)
+    assert !s.study_loop_line
+    s.apply(.StudyReplay)
+    s.apply(.StudyMove(10))
+    assert s.study_index == 2
+    s.apply(.StudyMove(-10))
+    assert s.study_index == 0
+    s.apply(.StudyJump(10000.0))
+    assert near(s.time_pos, 600.0)
+}
+
+test "study empty state, scrolling, long text and degenerate results" {
+    let s = sample(1280.0, 720.0)
+    s.study_open = true
+    let l = s.layout()
+    assert l.study_panel.w > 0.0
+    assert l.study_row_count == 0 && l.study_rows.len() == 0
+    assert s.draw().contains("No matching dialogue")
+    assert key_action(s, "ENTER") is .None
+    s.apply(.StudyMove(1))
+    assert s.study_index == 0
+
+    // Long query/status/result text is truncated and escaped.
+    let huge = std.text.repeat("A", 4096)
+    s.study_query = huge.clone()
+    s.study_status = "Status ${huge}"
+    s.study_results = [StudyRow { start: 1.0, end: 2.0, text: "Line {\\an8} ${huge}" }]
+    let lh = s.layout()
+    assert lh.study_row_count == 1
+    let outh = s.draw()
+    assert outh.len() < 50_000
+    assert outh.contains("…")
+    assert !outh.contains(std.text.repeat("A", 200))
+    assert !outh.contains("{\\an8}")
+
+    // Many results scroll around study_index.
+    let m = sample(640.0, 360.0)
+    let many: Vec<StudyRow> = []
+    for i in 0..40u64 {
+        many.push(StudyRow { start: i.to_f64(), end: i.to_f64() + 1.0, text: "Line ${i + 1}" })
+    }
+    m.study_results = many
+    m.study_open = true
+    m.study_index = 39
+    let lm = m.layout()
+    assert lm.study_panel.w > 0.0
+    assert inside(lm.study_panel, 640.0, 360.0)
+    assert lm.study_row_count > 0 && lm.study_row_count <= 12
+    assert lm.study_row_first > 0
+    assert lm.study_rows[lm.study_rows.len() - 1].target == Target.StudyRow(39)
+    for i in 0..lm.study_rows.len() {
+        let r = lm.study_rows[i].rect
+        assert inside(r, 640.0, 360.0)
+        let (cx, cy) = center_of(r)
+        assert hit(m, cx, cy) == lm.study_rows[i].target
+    }
+    assert m.draw().contains("Line 40")
+    assert m.draw().len() < 50_000
+
+    // Non-finite result starts are ignored by action_for and never trap.
+    let bad = sample(1280.0, 720.0)
+    bad.study_results = [StudyRow { start: nan(), end: inf(), text: "bad" }]
+    bad.study_open = true
+    assert action_for(bad, Target.StudyRow(0), 0.0, 0.0, bad.duration) is .None
+    assert bad.draw().len() > 0
+}
+
+test "prompt open, text editing, submit, cancel and drawing" {
+    let s = sample(1280.0, 720.0)
+    assert !s.text_active()
+    assert key_action(s, "o") is .PromptOpen
+    assert key_action(s, "O") is .PromptOpen
+    s.menu_open = true
+    s.settings_open = true
+    s.tracks_open = true
+    s.study_open = true
+    s.resume_prompt = true
+    s.apply(.PromptOpen)
+    assert s.prompt_kind == PromptKind.Open
+    assert s.prompt_text == ""
+    assert !s.menu_open && !s.settings_open && !s.tracks_open && !s.study_open && !s.resume_prompt
+    assert s.text_active()
+
+    let l = s.layout()
+    assert l.prompt_panel.w > 0.0 && l.prompt_panel.h > 0.0
+    assert inside(l.prompt_panel, 1280.0, 720.0)
+    assert l.prompt_panel.y + l.prompt_panel.h <= l.bar.y
+    assert l.prompt_input.w > 0.0 && l.prompt_input.h > 0.0
+    assert inside(l.prompt_input, 1280.0, 720.0)
+    let empty = s.draw()
+    assert empty.contains("Open file, folder or URL")
+    assert empty.contains("Enter open · Esc cancel")
+    assert empty.contains("_")
+
+    // Text append/backspace including UTF-8 codepoints.
+    s.text_append("a")
+    s.text_append("é")
+    s.text_append("日")
+    assert s.prompt_text == "aé日"
+    s.text_backspace()
+    assert s.prompt_text == "aé"
+    s.text_backspace()
+    assert s.prompt_text == "a"
+    s.text_backspace()
+    assert s.prompt_text == ""
+    s.text_backspace()
+    assert s.prompt_text == ""
+    s.text_append(" film.mkv ")
+    let out = s.draw()
+    assert out.contains(" film.mkv _") || out.contains(" film.mkv_")
+    assert key_action(s, "q") is .None
+    assert key_action(s, "r") is .None
+    assert key_action(s, "LEFT") is .None
+    assert key_action(s, "ENTER") is .PromptSubmit(" film.mkv ")
+    assert key_action(s, "ESC") is .PromptCancel
+
+    // Whitespace-only submission is rejected.
+    let w = sample(1280.0, 720.0)
+    w.apply(.PromptOpen)
+    w.text_append("   ")
+    assert key_action(w, "ENTER") is .None
+    w.text_append("x")
+    if key_action(w, "ENTER") is .PromptSubmit(text) { assert text == "   x" } else { assert false }
+    w.apply(.PromptSubmit("x"))
+    assert w.prompt_kind == PromptKind.None && w.prompt_text == ""
+    w.apply(.PromptOpen)
+    w.text_append("abc")
+    w.apply(.PromptCancel)
+    assert w.prompt_kind == PromptKind.None && w.prompt_text == ""
+
+    // Long prompt text is truncated in drawing.
+    let huge = sample(1280.0, 720.0)
+    huge.apply(.PromptOpen)
+    huge.prompt_text = std.text.repeat("Z", 5000)
+    let hout = huge.draw()
+    assert hout.len() < 50_000
+    assert hout.contains("…")
+    assert !hout.contains(std.text.repeat("Z", 200))
+}
+
+test "prompt panel is usable in idle mode and has no clickable controls" {
+    let s = State { w: 1280.0, h: 720.0, idle: true }
+    s.apply(.PromptOpen)
+    let l = s.layout()
+    assert l.idle_panel.w > 0.0
+    assert l.prompt_panel.w > 0.0
+    assert inside(l.prompt_panel, 1280.0, 720.0)
+    let out = s.draw()
+    assert out.contains("Blood Media Player")
+    assert out.contains("Open file, folder or URL")
+    // Every prompt hit returns the non-interactive panel background.
+    let (px, py) = center_of(l.prompt_panel)
+    assert hit(s, px, py) == Target.Panel
+    assert is_none(action_for(s, Target.Panel, px, py, 0.0))
+}
+
+test "playlist keyboard selection, page moves and wheel" {
+    let s = sample(1280.0, 720.0)
+    s.menu_open = true
+    s.playlist_count = 20
+    s.playlist = []
+    s.playlist_index = 0
+    s.playlist_selected = 0
+    let l = s.layout()
+    assert l.row_first == 0
+    assert key_action(s, "DOWN") is .PlaylistMove(1)
+    assert key_action(s, "UP") is .PlaylistMove(-1)
+    assert key_action(s, "PGDWN") is .PlaylistPage(1)
+    assert key_action(s, "PGUP") is .PlaylistPage(-1)
+    if key_action(s, "ENTER") is .PlaylistPlay(i) { assert i == 0 } else { assert false }
+
+    s.apply(.PlaylistMove(5))
+    assert s.playlist_selected == 5
+    let l5 = s.layout()
+    assert l5.row_first > 0 && l5.row_first <= 5 && 5 < l5.row_first + l5.row_count
+    assert l5.rows.len() == l5.row_count
+    for i in 0..l5.rows.len() {
+        let spot = l5.rows[i]
+        assert spot.target == Target.Row(l5.row_first + i)
+        let (cx, cy) = center_of(spot.rect)
+        assert hit(s, cx, cy) == spot.target
+    }
+    s.apply(.PlaylistMove(-999))
+    assert s.playlist_selected == 0
+    s.apply(.PlaylistMove(9999))
+    assert s.playlist_selected == 19
+    let lend = s.layout()
+    assert lend.row_first + lend.row_count == 20
+    let page = s.theme.panel_rows_max
+    s.apply(.PlaylistPage(-1))
+    assert s.playlist_selected == 19 - page
+    s.apply(.PlaylistPage(1))
+    assert s.playlist_selected == 19
+
+    // Empty playlist keeps selection at zero and ignores ENTER.
+    let e = sample(1280.0, 720.0)
+    e.menu_open = true
+    e.playlist_count = 0
+    e.apply(.PlaylistMove(1))
+    assert e.playlist_selected == 0
+    e.apply(.PlaylistPage(1))
+    assert e.playlist_selected == 0
+    assert key_action(e, "ENTER") is .None
+
+    // PlaylistPlay sets both the playing and selected indices.
+    s.apply(.PlaylistPlay(7))
+    assert s.playlist_index == 7 && s.playlist_selected == 7 && !s.menu_open
+    s.apply(.PlaylistPlay(1))
+    assert s.playlist_selected == 1
+
+    // Wheel over playlist rows/panel moves the selection, not volume.
+    let w = sample(1280.0, 720.0)
+    w.menu_open = true
+    w.playlist_count = 20
+    w.playlist_selected = 5
+    let lw = w.layout()
+    let (cx, cy) = center_of(lw.rows[0].rect)
+    if wheel(w, cx, cy, 1.0) is .PlaylistMove(d) { assert d == -1 } else { assert false }
+    if wheel(w, cx, cy, -1.0) is .PlaylistMove(d) { assert d == 1 } else { assert false }
+    let (hx, hy) = center_of(lw.panel_header)
+    if wheel(w, hx, hy, 1.0) is .PlaylistMove(d) { assert d == -1 } else { assert false }
+    let (mx, my) = center_of(lw.mute)
+    if wheel(w, mx, my, 1.0) is .VolumeBy(d) { assert near(d, 5.0) } else { assert false }
+}
+
+test "playlist selected row draws distinctly and click selects row" {
+    let a = sample(1280.0, 720.0)
+    a.menu_open = true
+    a.playlist_index = 0
+    a.playlist_selected = 0
+    let out_a = a.draw()
+    let b = sample(1280.0, 720.0)
+    b.menu_open = true
+    b.playlist_index = 0
+    b.playlist_selected = 1
+    let out_b = b.draw()
+    assert out_a != out_b
+    assert out_a.contains("Playlist") && out_b.contains("Playlist")
+    // Clicking a row emits PlaylistPlay and applying it moves the selection.
+    let c = sample(1280.0, 720.0)
+    c.menu_open = true
+    let l = c.layout()
+    let (cx, cy) = center_of(l.rows[2].rect)
+    let action = press(mut c, cx, cy)
+    if action is .PlaylistPlay(i) { assert i == 2 } else { assert false }
+    c.apply(action)
+    assert c.playlist_index == 2 && c.playlist_selected == 2 && !c.menu_open
+}
+
+test "idle screen layout, copy, open button and no bar controls" {
+    let s = sample(1280.0, 720.0)
+    s.idle = true
+    let l = s.layout()
+    assert l.idle_panel.w > 0.0 && l.idle_panel.h > 0.0
+    assert inside(l.idle_panel, 1280.0, 720.0)
+    assert l.idle_open.w > 0.0 && l.idle_open.h > 0.0
+    assert inside(l.idle_open, 1280.0, 720.0)
+    assert l.bar.w == 0.0 && l.bar.h == 0.0
+    assert l.play.w == 0.0 && l.seek.w == 0.0 && l.menu.w == 0.0 && l.settings.w == 0.0
+    assert l.time.w == 0.0 && l.time_text == "" && l.title.w == 0.0
+    let (ox, oy) = center_of(l.idle_open)
+    assert hit(s, ox, oy) == Target.Open
+    assert action_for(s, Target.Open, ox, oy, 0.0) is .PromptOpen
+
+    let out = s.draw()
+    assert out.contains("Blood Media Player")
+    assert out.contains("Drop a video, audio file or folder here")
+    assert out.contains("or press O to open a file, folder or URL")
+    assert out.contains("Space pause · F fullscreen · Tab playlist · F2 settings")
+    assert out.contains("Open…")
+    assert !out.contains("2:05 / 10:00")
+    assert !out.contains("Buffering")
+
+    let clicked = sample(1280.0, 720.0)
+    clicked.idle = true
+    let (cx, cy) = center_of(clicked.layout().idle_open)
+    assert press(mut clicked, cx, cy) is .PromptOpen
+
+    // Empty video in idle mode does not arm click-to-pause.
+    let blank = sample(1280.0, 720.0)
+    blank.idle = true
+    assert is_none(press(mut blank, 10.0, 10.0))
+    assert !blank.press_video
+    assert is_none(release(mut blank, 10.0, 10.0))
+
+    // Hovering the open button changes the plate.
+    let hov = sample(1280.0, 720.0)
+    hov.idle = true
+    let base = hov.draw()
+    let lh = hov.layout()
+    let (hx, hy) = center_of(lh.idle_open)
+    hov.pointer(hx, hy)
+    hov.set_hovered(true)
+    assert hov.hover_target() == Target.Open
+    assert hov.draw() != base
+
+    for size in [(1920.0f64, 1080.0f64), (640.0, 360.0), (320.0, 180.0)] {
+        let q = sample(size.0, size.1)
+        q.idle = true
+        let lq = q.layout()
+        assert lq.idle_panel.w > 0.0 && inside(lq.idle_panel, size.0, size.1)
+        assert lq.idle_open.w > 0.0 && inside(lq.idle_open, size.0, size.1)
+        assert disjoint(lq.idle_open, lq.idle_panel) || inside(lq.idle_open, size.0, size.1)
+        let qout = q.draw()
+        assert qout.contains("Blood Media Player") && qout.contains("Drop a video")
+        let (qx, qy) = center_of(lq.idle_open)
+        assert hit(q, qx, qy) == Target.Open
+    }
+    for wh in [(240.0f64, 140.0f64), (100.0, 60.0), (1.0, 1.0)] {
+        let d = sample(wh.0, wh.1)
+        d.idle = true
+        let ld = d.layout()
+        assert inside(ld.idle_panel, wh.0, wh.1)
+        let od = d.draw()
+        assert od == "" || od.starts_with("{")
+    }
+}
+
+test "resume prompt layout, actions, keys and drawing" {
+    let s = sample(1280.0, 720.0)
+    s.resume_position = 75.0
+    s.resume_duration = 600.0
+    s.resume_prompt = true
+    let l = s.layout()
+    assert l.resume_panel.w > 0.0 && l.resume_panel.h > 0.0
+    assert inside(l.resume_panel, 1280.0, 720.0)
+    assert l.resume_panel.y + l.resume_panel.h <= l.bar.y
+    assert l.resume_accept.w > 0.0 && l.resume_dismiss.w > 0.0
+    assert disjoint(l.resume_accept, l.resume_dismiss)
+    assert inside(l.resume_accept, 1280.0, 720.0) && inside(l.resume_dismiss, 1280.0, 720.0)
+    let (ax, ay) = center_of(l.resume_accept)
+    assert hit(s, ax, ay) == Target.ResumeAccept
+    let (dx, dy) = center_of(l.resume_dismiss)
+    assert hit(s, dx, dy) == Target.ResumeDismiss
+    if action_for(s, Target.ResumeAccept, ax, ay, s.duration) is .ResumeAccept(t) {
+        assert near(t, 75.0)
+    } else { assert false }
+    assert action_for(s, Target.ResumeDismiss, dx, dy, s.duration) is .ResumeDismiss
+
+    let out = s.draw()
+    assert out.contains("Continue from 1:15?")
+    assert out.contains("Duration 10:00")
+    assert out.contains("Film Night")
+    assert out.contains("Resume") && out.contains("Start over")
+
+    if key_action(s, "ENTER") is .ResumeAccept(t) { assert near(t, 75.0) } else { assert false }
+    assert key_action(s, "ESC") is .ResumeDismiss
+
+    // Accept closes and sets time_pos clamped; dismiss only closes.
+    let a = sample(1280.0, 720.0)
+    a.resume_position = 75.0
+    a.resume_prompt = true
+    let action = press(mut a, center_of(a.layout().resume_accept).0, center_of(a.layout().resume_accept).1)
+    if action is .ResumeAccept(t) { assert near(t, 75.0) } else { assert false }
+    a.apply(action)
+    assert !a.resume_prompt && near(a.time_pos, 75.0)
+    a.resume_prompt = true
+    a.apply(.ResumeAccept(5000.0))
+    assert !a.resume_prompt && near(a.time_pos, 600.0)
+    a.resume_prompt = true
+    a.apply(.ResumeAccept(-5.0))
+    assert !a.resume_prompt && a.time_pos == 0.0
+    a.resume_prompt = true
+    a.time_pos = 20.0
+    a.apply(.ResumeDismiss)
+    assert !a.resume_prompt && near(a.time_pos, 20.0)
+
+    // Unknown duration hides the duration line; long title truncates.
+    let q = sample(1280.0, 720.0)
+    q.resume_prompt = true
+    q.resume_position = 10.0
+    q.resume_duration = 0.0
+    let qout = q.draw()
+    assert qout.contains("Continue from 0:10?")
+    assert !qout.contains("Duration")
+    let t = sample(1280.0, 720.0)
+    t.resume_prompt = true
+    t.resume_position = nan()
+    t.resume_duration = inf()
+    t.title = std.text.repeat("T", 5000)
+    let tout = t.draw()
+    assert tout.contains("Continue from 0:00?")
+    assert tout.contains("…")
+    assert tout.len() < 50_000
+
+    let z = sample(1280.0, 720.0)
+    assert !z.enabled(Target.ResumeAccept) && !z.enabled(Target.ResumeDismiss)
+    assert action_for(z, Target.ResumeAccept, 0.0, 0.0, z.duration) is .None
+    assert action_for(z, Target.ResumeDismiss, 0.0, 0.0, z.duration) is .None
+    assert key_action(z, "ENTER") is .None
+}
+
+test "compact audio mode layout and hit testing at 1280x720 and 640x360" {
+    for size in [(1280.0f64, 720.0f64), (640.0, 360.0)] {
+        let s = sample(size.0, size.1)
+        s.audio_only = true
+        s.title = "A very long audio track title that should be truncated in the compact card layout"
+        let l = s.layout()
+        assert l.audio_panel.w > 0.0 && l.audio_panel.h > 0.0
+        assert inside(l.audio_panel, size.0, size.1)
+        assert near(l.audio_panel.w, 560.0 * l.scale)
+        assert near(l.audio_panel.x + l.audio_panel.w / 2.0, size.0 / 2.0)
+        assert l.bar.w == 0.0 && l.bar.h == 0.0
+        assert l.audio_title.w > 0.0 && l.audio_time.w > 0.0
+        assert l.time_text == "2:05 / 10:00"
+        assert l.title_text.ends_with("…")
+        assert text_width(l.title_text, s.theme.title_size * l.scale) <= l.audio_title.w + 0.001
+        assert l.seek.w > 0.0 && inside(l.seek, size.0, size.1)
+        for target in [Target.Play, Target.Previous, Target.Next, Target.Mute, Target.Volume,
+                Target.Menu, Target.Settings, Target.Fullscreen, Target.Seek] {
+            let r = find_spot(l, target)
+            assert r.w > 0.0 && r.h > 0.0
+            assert inside(r, size.0, size.1)
+            let (cx, cy) = center_of(r)
+            assert hit(s, cx, cy) == target
+        }
+        for r in [l.play, l.previous, l.next, l.mute, l.volume, l.menu, l.settings, l.fullscreen] {
+            let (cx, cy) = center_of(r)
+            assert l.audio_panel.has(cx, cy)
+        }
+        assert hit(s, l.audio_panel.x + 1.0, l.audio_panel.y + 1.0) == Target.Bar
+        let out = s.draw()
+        assert out.contains("A very long audio track title")
+        assert out.contains("2:05 / 10:00")
+        assert out.contains("…")
+        assert out.len() < 50_000
+
+        // Volume tooltip still works in audio mode.
+        let (vx, vy) = center_of(l.volume)
+        s.volume = 72.0
+        s.pointer(vx, vy)
+        s.set_hovered(true)
+        assert s.draw().contains("72%")
+        s.leave()
+        s.pointer(vx, vy)
+        s.set_hovered(false)
+
+        // Seek drag maps within the audio card.
+        let (sx, sy) = center_of(l.seek)
+        assert is_none(press(mut s, sx, sy))
+        if release(mut s, l.seek.x + l.seek.w * 0.5, sy) is .SeekTo(t) {
+            assert near(t, 300.0)
+        } else { assert false }
+    }
+
+    // Unknown duration shows current time only.
+    let u = sample(1280.0, 720.0)
+    u.audio_only = true
+    u.duration = 0.0
+    assert u.layout().time_text == "2:05"
+    assert u.draw().contains("2:05")
+    assert !u.draw().contains(" / ")
+}
+
+test "compact audio mode handles narrow and degenerate sizes without traps" {
+    for size in [(320.0f64, 180.0f64), (240.0, 140.0), (160.0, 90.0), (100.0, 60.0), (1.0, 1.0)] {
+        let s = sample(size.0, size.1)
+        s.audio_only = true
+        let l = s.layout()
+        let out = s.draw()
+        assert out == "" || out.starts_with("{")
+        assert out.len() < 100_000
+        assert l.audio_panel.x.is_finite() && l.audio_panel.y.is_finite()
+        assert l.audio_panel.w.is_finite() && l.audio_panel.h.is_finite()
+        for spot in l.spots {
+            assert spot.rect.x >= -0.001 && spot.rect.y >= -0.001
+            if spot.rect.w > 0.0 && spot.rect.h > 0.0 {
+                assert inside(spot.rect, size.0, size.1)
+            }
+        }
+        let _ = hit(s, 5.0, 5.0)
+        let _ = press(mut s, 5.0, 5.0)
+        let _ = release(mut s, 5.0, 5.0)
+        let _ = wheel(s, 5.0, 5.0, 1.0)
+    }
+}
+
+test "contextual keys for panels, prompt, resume, tabs and delay" {
+    let s = sample(1280.0, 720.0)
+    assert key_action(s, "F2") is .OpenMenu(Target.Settings)
+    assert key_action(s, "F3") is .OpenMenu(Target.Tracks)
+    assert key_action(s, "F4") is .OpenMenu(Target.Study)
+    s.menu_open = true
+    s.apply(key_action(s, "F2"))
+    assert s.settings_open && !s.menu_open
+    assert key_action(s, "F2") is .CloseMenu
+    s.apply(key_action(s, "F2"))
+    assert !s.settings_open
+    s.apply(key_action(s, "F3"))
+    assert s.tracks_open
+    assert key_action(s, "F3") is .CloseMenu
+    s.apply(.OpenMenu(Target.Study))
+    assert s.study_open && !s.tracks_open
+
+    // r/R, l/L, o/O and BS.
+    let k = sample(1280.0, 720.0)
+    assert key_action(k, "r") is .StudyReplay
+    assert key_action(k, "R") is .StudyReplay
+    assert key_action(k, "o") is .PromptOpen
+    assert key_action(k, "O") is .PromptOpen
+    assert key_action(k, "BS") is .None
+    assert key_action(k, "l") is .OpenMenu(Target.Menu)
+    k.menu_open = true
+    assert key_action(k, "l") is .CloseMenu
+    k.menu_open = false
+    k.study_open = true
+    assert key_action(k, "l") is .StudyToggleLoop
+    assert key_action(k, "L") is .StudyToggleLoop
+    assert key_action(k, "TAB") is .None
+    k.study_open = false
+    k.menu_open = true
+    assert key_action(k, "TAB") is .CloseMenu
+
+    // ESC topmost priority.
+    let e = sample(1280.0, 720.0)
+    e.prompt_kind = PromptKind.Open
+    e.study_open = true
+    e.settings_open = true
+    e.tracks_open = true
+    e.menu_open = true
+    e.resume_prompt = true
+    assert key_action(e, "ESC") is .PromptCancel
+    e.prompt_kind = PromptKind.None
+    assert key_action(e, "ESC") is .CloseMenu
+    e.study_open = false
+    assert key_action(e, "ESC") is .CloseMenu
+    e.settings_open = false
+    assert key_action(e, "ESC") is .CloseMenu
+    e.tracks_open = false
+    assert key_action(e, "ESC") is .CloseMenu
+    e.menu_open = false
+    assert key_action(e, "ESC") is .ResumeDismiss
+    e.resume_prompt = false
+    assert key_action(e, "ESC") is .None
+
+    // ENTER priority: prompt -> resume -> study -> settings -> tracks -> playlist -> None.
+    let p = sample(1280.0, 720.0)
+    p.prompt_kind = PromptKind.Open
+    p.prompt_text = "film.mkv"
+    if key_action(p, "ENTER") is .PromptSubmit(t) { assert t == "film.mkv" } else { assert false }
+    let en = sample(1280.0, 720.0)
+    en.resume_prompt = true
+    en.resume_position = 42.0
+    en.study_open = true
+    en.study_results = study_vec3()
+    en.study_index = 1
+    en.settings_open = true
+    en.settings_index = 8
+    en.tracks_open = true
+    en.audio_tracks = tracks_vec3()
+    en.tracks_index = 1
+    en.menu_open = true
+    en.playlist_count = 3
+    en.playlist_selected = 2
+    if key_action(en, "ENTER") is .ResumeAccept(t) { assert near(t, 42.0) } else { assert false }
+    en.resume_prompt = false
+    if key_action(en, "ENTER") is .StudyJump(t) { assert near(t, 25.0) } else { assert false }
+    en.study_open = false
+    assert is_setting(key_action(en, "ENTER"), "sub-font-size", "1")
+    en.settings_open = false
+    assert is_track_pick(key_action(en, "ENTER"), 0, 2)
+    en.tracks_open = false
+    if key_action(en, "ENTER") is .PlaylistPlay(i) { assert i == 2 } else { assert false }
+    en.menu_open = false
+    assert key_action(en, "ENTER") is .None
+
+    // LEFT/RIGHT and UP/DOWN per panel.
+    let a = sample(1280.0, 720.0)
+    a.settings_open = true
+    a.settings_index = 0
+    assert is_setting(key_action(a, "RIGHT"), "ui-style", "clean")
+    assert is_setting(key_action(a, "LEFT"), "ui-style", "crimson")
+    assert key_action(a, "UP") is .SettingsMove(-1)
+    assert key_action(a, "DOWN") is .SettingsMove(1)
+    a.settings_open = false
+    a.tracks_open = true
+    a.audio_tracks = tracks_vec3()
+    assert key_action(a, "LEFT") is .TracksTab(-1)
+    assert key_action(a, "RIGHT") is .TracksTab(1)
+    assert key_action(a, "UP") is .TracksMove(-1)
+    assert key_action(a, "DOWN") is .TracksMove(1)
+    a.tracks_open = false
+    a.menu_open = true
+    a.playlist_count = 3
+    a.playlist_selected = 1
+    assert key_action(a, "UP") is .PlaylistMove(-1)
+    assert key_action(a, "DOWN") is .PlaylistMove(1)
+    assert key_action(a, "PGUP") is .PlaylistPage(-1)
+    assert key_action(a, "PGDWN") is .PlaylistPage(1)
+    if key_action(a, "ENTER") is .PlaylistPlay(i) { assert i == 1 } else { assert false }
+    a.menu_open = false
+    if key_action(a, "UP") is .VolumeBy(d) { assert near(d, 5.0) } else { assert false }
+    if key_action(a, "DOWN") is .VolumeBy(d) { assert near(d, -5.0) } else { assert false }
+    if key_action(a, "LEFT") is .SeekBy(d) { assert near(d, -5.0) } else { assert false }
+    if key_action(a, "RIGHT") is .SeekBy(d) { assert near(d, 5.0) } else { assert false }
+    assert key_action(a, "PGUP") is .None
+    assert key_action(a, "PGDWN") is .None
+
+    let st = sample(1280.0, 720.0)
+    st.study_open = true
+    st.study_results = study_vec3()
+    st.study_index = 1
+    assert key_action(st, "UP") is .StudyMove(-1)
+    assert key_action(st, "DOWN") is .StudyMove(1)
+    if key_action(st, "ENTER") is .StudyJump(t) { assert near(t, 25.0) } else { assert false }
+    assert key_action(st, "LEFT") is .None
+    assert key_action(st, "RIGHT") is .None
+
+    // Alt+LEFT/RIGHT step sub-delay by 0.1 with signed formatting.
+    let d = sample(1280.0, 720.0)
+    d.sub_delay = 0.2
+    assert is_setting(key_action(d, "Alt+LEFT"), "sub-delay", "+0.1")
+    assert is_setting(key_action(d, "Alt+RIGHT"), "sub-delay", "+0.3")
+    d.sub_delay = -0.3
+    assert is_setting(key_action(d, "Alt+RIGHT"), "sub-delay", "-0.2")
+    assert is_setting(key_action(d, "Alt+LEFT"), "sub-delay", "-0.4")
+    d.sub_delay = 10.0
+    assert is_setting(key_action(d, "Alt+RIGHT"), "sub-delay", "+10")
+    d.sub_delay = -10.0
+    assert is_setting(key_action(d, "Alt+LEFT"), "sub-delay", "-10")
+
+    // Text-active prompt swallows printable shortcuts.
+    let pr = sample(1280.0, 720.0)
+    pr.apply(.PromptOpen)
+    assert pr.text_active()
+    assert key_action(pr, "o") is .None
+    assert key_action(pr, "r") is .None
+    assert key_action(pr, "BS") is .None
+    assert key_action(pr, "LEFT") is .None
+    assert key_action(pr, "SPACE") is .None
+}
+
+test "audit fixes: plain title chip, seek hit band, disabled hover, volume tooltip, buffering clamp" {
+    // Title chip has no decorative marker: width is text + horizontal padding only.
+    let s = sample(1280.0, 720.0)
+    let l = s.layout()
+    let expect_w = text_width("Film Night", 18.0) + s.theme.title_pad_left + s.theme.title_pad_right
+    assert near(l.title.w, expect_w)
+    assert l.title.x + l.title.w / 2.0 == 640.0
+
+    // Seek hit band is at least 24 px tall while the drawn seek geometry is unchanged.
+    for size in [(1280.0f64, 720.0f64), (640.0, 360.0), (400.0, 800.0), (320.0, 180.0), (240.0, 140.0)] {
+        let q = sample(size.0, size.1)
+        let lq = q.layout()
+        let band = find_spot(lq, Target.Seek)
+        assert band.h >= 24.0 - 0.001
+        assert band.h >= lq.seek.h - 0.001
+        assert inside(band, size.0, size.1)
+    }
+    assert l.seek.h == 22.0
+
+    // Disabled previous/next get no hover plate.
+    let d = sample(1280.0, 720.0)
+    d.playlist_count = 1
+    d.playlist_index = 0
+    let base = d.draw()
+    let ld = d.layout()
+    let (px, py) = center_of(ld.previous)
+    d.pointer(px, py)
+    d.set_hovered(true)
+    assert hit(d, px, py) == Target.Previous
+    assert d.draw() == base
+    let en = sample(1280.0, 720.0)
+    en.playlist_count = 3
+    en.playlist_index = 1
+    let with_neighbors = en.draw()
+    let le = en.layout()
+    let (ex, ey) = center_of(le.previous)
+    en.pointer(ex, ey)
+    en.set_hovered(true)
+    assert hit(en, ex, ey) == Target.Previous
+    assert en.draw() != with_neighbors
+
+    // Numeric volume tooltip on hover and during drag.
+    let v = sample(1280.0, 720.0)
+    v.volume = 72.0
+    let lv = v.layout()
+    let (vx, vy) = center_of(lv.volume)
+    v.pointer(vx, vy)
+    v.set_hovered(true)
+    assert v.hover_target() == Target.Volume
+    assert v.draw().contains("72%")
+    let v2 = sample(1280.0, 720.0)
+    let l2 = v2.layout()
+    let knob = v2.theme.volume_knob * l2.scale
+    let x0 = l2.volume.x + knob
+    let vw = l2.volume.w - 2.0 * knob
+    let y = l2.volume.y + l2.volume.h / 2.0
+    assert is_none(press(mut v2, x0 + vw * 0.2, y))
+    assert v2.pressed == Target.Volume
+    v2.pointer(x0 + vw * 0.72, y)
+    assert v2.draw().contains("72%")
+
+    // Buffering pill draws at 720p and is omitted rather than overlapping the bar/title when
+    // there is no room above them.
+    let b1 = sample(1280.0, 720.0)
+    b1.buffering = true
+    assert b1.draw().contains("Buffering")
+    for size in [(160.0f64, 90.0f64), (96.0, 60.0)] {
+        let b = sample(size.0, size.1)
+        b.buffering = true
+        let out = b.draw()
+        assert !out.contains("Buffering")
+        assert out == "" || out.starts_with("{")
+    }
+}
+
+test "new panels and overlays survive degenerate values and huge text" {
+    let huge = std.text.repeat("X", 10_000)
+    let results: Vec<StudyRow> = [
+        StudyRow { start: nan(), end: inf(), text: huge.clone() },
+        StudyRow { start: -inf(), end: -inf(), text: "" },
+    ]
+    let tracks: Vec<TrackItem> = [
+        TrackItem { id: std.i64.MIN, label: huge.clone(), selected: true },
+        TrackItem { id: std.i64.MAX, label: "", selected: false },
+    ]
+    for size in [(1280.0f64, 720.0f64), (640.0, 360.0), (320.0, 180.0), (100.0, 60.0), (1.0, 1.0)] {
+        let s = sample(size.0, size.1)
+        s.settings_open = true
+        s.settings_index = std.u64.MAX
+        s.tracks_open = true
+        s.tracks_tab = std.u64.MAX
+        s.tracks_index = std.u64.MAX
+        s.audio_tracks = tracks.clone()
+        s.sub_tracks = tracks.clone()
+        s.study_open = true
+        s.study_index = std.u64.MAX
+        s.study_results = results.clone()
+        s.study_query = huge.clone()
+        s.study_status = huge.clone()
+        s.study_loop_line = true
+        s.prompt_kind = PromptKind.Open
+        s.prompt_text = huge.clone()
+        s.resume_prompt = true
+        s.resume_position = nan()
+        s.resume_duration = inf()
+        s.sub_delay = nan()
+        s.volume = nan()
+        s.speed = nan()
+        s.zoom = nan()
+        s.sub_font_size = nan()
+        s.title = huge.clone()
+        s.error = "Error ${huge}"
+        s.buffering = true
+        s.buffering_percent = nan()
+        let l = s.layout()
+        let out = s.draw()
+        assert out == "" || out.starts_with("{")
+        assert out.len() < 1_000_000
+        for spot in l.spots {
+            assert spot.rect.x >= -0.001 && spot.rect.y >= -0.001
+        }
+        let _ = hit(s, 5.0, 5.0)
+        let _ = press(mut s, 5.0, 5.0)
+        let _ = release(mut s, 5.0, 5.0)
+        let _ = wheel(s, 5.0, 5.0, 1.0)
+        s.apply(.SettingsMove(std.i64.MIN))
+        s.apply(.SettingsMove(std.i64.MAX))
+        s.apply(.TracksMove(std.i64.MIN))
+        s.apply(.TracksTab(std.i64.MIN))
+        s.apply(.StudyMove(std.i64.MAX))
+        s.apply(.PlaylistMove(std.i64.MIN))
+    }
+
+    // Audio mode with all panels open and huge strings.
+    let a = sample(1280.0, 720.0)
+    a.audio_only = true
+    a.settings_open = true
+    a.settings_index = std.u64.MAX
+    a.tracks_open = true
+    a.study_open = true
+    a.study_results = results.clone()
+    a.study_query = huge.clone()
+    a.study_status = huge.clone()
+    a.resume_prompt = true
+    a.resume_position = nan()
+    a.resume_duration = inf()
+    a.prompt_kind = PromptKind.Open
+    a.prompt_text = huge.clone()
+    a.title = huge.clone()
+    a.sub_tracks = tracks.clone()
+    a.sub_delay = -0.3
+    a.sub_secondary = true
+    a.sub_visible = false
+    let al = a.layout()
+    let ao = a.draw()
+    assert ao == "" || ao.starts_with("{")
+    assert ao.len() < 1_000_000
+    for spot in al.spots {
+        assert spot.rect.x >= -0.001 && spot.rect.y >= -0.001
+    }
+
+    // Idle with prompt and huge text.
+    let i = sample(1280.0, 720.0)
+    i.idle = true
+    i.audio_only = true
+    i.resume_prompt = true
+    i.prompt_kind = PromptKind.Open
+    i.prompt_text = huge
+    let io = i.draw()
+    assert io.starts_with("{")
+    assert io.len() < 1_000_000
 }
