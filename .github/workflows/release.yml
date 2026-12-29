@@ -1,0 +1,204 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build without leading v (defaults to package.blood). Manual runs are dry runs and do not publish a release.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-release:
+    name: Linux release (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_TIMEOUT_MS: "120000"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Resolve version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          pkg_version="$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' package.blood | head -n1)"
+          if [ -z "$pkg_version" ]; then
+            echo "could not read version from package.blood" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "push" ]; then
+            case "$REF_NAME" in
+              v*) version="${REF_NAME#v}" ;;
+              *)
+                echo "release tags must start with v: $REF_NAME" >&2
+                exit 1
+                ;;
+            esac
+          else
+            version="${INPUT_VERSION:-$pkg_version}"
+            version="${version#v}"
+          fi
+          if [ "$version" != "$pkg_version" ]; then
+            echo "version '$version' does not match package.blood version '$pkg_version'" >&2
+            exit 1
+          fi
+          if ! grep -Fq "## [$version]" CHANGELOG.md; then
+            echo "CHANGELOG.md has no '## [$version]' section" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release version: $version (tag v$version)"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld libmpv-dev ffmpeg pkg-config desktop-file-utils shellcheck squashfs-tools
+          clang --version
+          ld.lld --version
+          pkg-config --modversion mpv
+          ldconfig -p | grep 'libmpv\.so\.2'
+
+      - name: Install Blood
+        uses: anomalyco/blood/.github/actions/setup-blood@5e39bf1df33b6f948a10ad29dc8060682bf0233d # v0.0.26
+
+      - name: Show toolchain
+        run: blood --version
+
+      - name: Check
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: Test
+        run: |
+          set -o pipefail
+          blood test 2>&1 | tee blood-test.log
+          if ! grep -Eq 'picked=[1-9][0-9]*' blood-test.log \
+            || ! grep -Eq 'passed=[1-9][0-9]*' blood-test.log; then
+            echo "blood test did not pick and pass any tests" >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          mkdir -p build
+          blood build -o build/blood-mp
+          file build/blood-mp
+          ldd build/blood-mp
+
+      - name: Validate scripts and desktop entry
+        run: |
+          bash -n install.sh scripts/release
+          sh -n packaging/AppRun
+          shellcheck install.sh scripts/release packaging/AppRun
+          desktop-file-validate packaging/blood-mp.desktop
+
+      - name: Smoke run
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          timeout 15 ./build/blood-mp --version | grep -F "blood-mp $VERSION"
+          timeout 20 ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+
+      - name: Build release artifacts
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          scripts/release --binary build/blood-mp --version "$VERSION" --out dist --require-appimage
+          (cd dist && sha256sum -c SHA256SUMS)
+          ls -lh dist
+
+      - name: Test tarball and install.sh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          mkdir -p "$tmpdir/home"
+          HOME="$tmpdir/home" XDG_DATA_HOME="$tmpdir/data" BLOOD_MP_BASE_URL="file://$PWD/dist" \
+            ./install.sh --version "$VERSION" --prefix "$tmpdir/prefix"
+          "$tmpdir/prefix/bin/blood-mp" --version | grep -F "blood-mp $VERSION"
+          test -x "$tmpdir/prefix/bin/blood-mp"
+          desktop-file-validate "$tmpdir/data/applications/blood-mp.desktop"
+          test -f "$tmpdir/data/icons/hicolor/scalable/apps/blood-mp.svg"
+          timeout 20 "$tmpdir/prefix/bin/blood-mp" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          HOME="$tmpdir/home" XDG_DATA_HOME="$tmpdir/data" ./install.sh --uninstall --prefix "$tmpdir/prefix"
+          test ! -e "$tmpdir/prefix/bin/blood-mp"
+          test ! -e "$tmpdir/data/applications/blood-mp.desktop"
+          test ! -e "$tmpdir/data/icons/hicolor/scalable/apps/blood-mp.svg"
+
+      - name: Test AppImage
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          appimage="dist/blood-mp-${VERSION}-x86_64.AppImage"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 20 "$appimage" --version | grep -F "blood-mp $VERSION"
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 25 "$appimage" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          timeout 30 "$appimage" --appimage-extract-and-run --version | grep -F "blood-mp $VERSION"
+
+      - name: Prepare release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'Linux x86_64 release artifacts for blood-mp %s.\n\n' "$VERSION"
+            printf 'The tarball requires a system libmpv.so.2 at runtime; the AppImage bundles libmpv and its non-glibc dependencies.\n\n'
+            awk -v ver="$VERSION" '
+              index($0, "## [" ver "]") == 1 { found = 1; print; next }
+              found && (index($0, "## [") == 1 || index($0, "[") == 1) { exit }
+              found { print }
+            ' CHANGELOG.md
+          } > release-notes.md
+          test -s release-notes.md
+          cat release-notes.md
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-mp-${{ steps.version.outputs.version }}-x86_64-linux
+          path: |
+            dist/blood-mp-${{ steps.version.outputs.version }}-x86_64-linux.tar.gz
+            dist/blood-mp-${{ steps.version.outputs.version }}-x86_64.AppImage
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            "dist/blood-mp-${VERSION}-x86_64-linux.tar.gz" \
+            "dist/blood-mp-${VERSION}-x86_64.AppImage" \
+            dist/SHA256SUMS \
+            --title "blood-mp $TAG" \
+            --notes-file release-notes.md \
+            --verify-tag
