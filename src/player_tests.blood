@@ -305,7 +305,7 @@ test "player: parse_mpv_conf handles syntax, quotes, comments and profiles" {
 
 @timeout(ms: 8000)
 test "player: headless lavfi playback observes state and exits cleanly" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null"), ("volume", "37"), ("mute", "yes")])
         let p = open(opts, ["av://lavfi:sine=duration=0.2"])?
         defer mpv.Player.close(move p)
@@ -324,7 +324,7 @@ test "player: headless lavfi playback observes state and exits cleanly" {
 
 @timeout(ms: 8000)
 test "player: appends multiple inputs as a playlist" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["av://lavfi:sine=duration=0.15", "av://lavfi:sine=duration=0.15"])?
         defer mpv.Player.close(move p)
@@ -339,7 +339,7 @@ test "player: appends multiple inputs as a playlist" {
 
 @timeout(ms: 8000)
 test "player: missing file returns a playback failure" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["/definitely/no/such/file.mp4"])?
         defer mpv.Player.close(move p)
@@ -357,7 +357,7 @@ test "player: missing file returns a playback failure" {
 
 @timeout(ms: 8000)
 test "player: idle player accepts sections and quits from the keyboard binding" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -459,12 +459,13 @@ test "pinch zoom helper maps distance ratios and clamps jumps" {
 
 @timeout(ms: 8000)
 test "player: clicking empty video toggles pause, multi-touch cancels it" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
 
         let sess = Session.new(look.Theme {}, std.sys.Clock.now())
+        sess.state.idle = false
         sess.state.w = 1280.0
         sess.state.h = 720.0
         sess.state.show()
@@ -496,7 +497,7 @@ test "player: clicking empty video toggles pause, multi-touch cancels it" {
 
 @timeout(ms: 8000)
 test "player: mpv.conf and CLI option precedence with no config loading" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options(
             [("volume", "33"), ("osc", "yes"), ("vo", "null"), ("ao", "null")],
             [("volume", "77")],
@@ -511,7 +512,7 @@ test "player: mpv.conf and CLI option precedence with no config loading" {
 
 @timeout(ms: 8000)
 test "player: documented list option aliases apply and accumulate" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options(
             [("sub-file", "/tmp/blood-mp-a.srt")],
             [
@@ -548,7 +549,7 @@ test "player: documented list option aliases apply and accumulate" {
 
 @timeout(ms: 8000)
 test "player: playlist skips a failed entry and plays the remaining last entry" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["/definitely/no/such/file.mp4", "av://lavfi:sine=duration=0.15"])?
         defer mpv.Player.close(move p)
@@ -565,7 +566,7 @@ test "player: playlist skips a failed entry and plays the remaining last entry" 
 
 @timeout(ms: 8000)
 test "player: playlist skips a failed middle entry and plays the third" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [
             "av://lavfi:sine=duration=0.15",
@@ -583,7 +584,7 @@ test "player: playlist skips a failed middle entry and plays the third" {
 
 @timeout(ms: 8000)
 test "player: playlist of only missing entries still fails" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["/definitely/no/such/a.mp4", "/definitely/no/such/b.mp4"])?
         defer mpv.Player.close(move p)
@@ -599,12 +600,13 @@ test "player: playlist of only missing entries still fails" {
 
 @timeout(ms: 8000)
 test "player: mouse wake, explicit hide and first click/wheel on hidden controls" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
         let now = std.sys.Clock.now()
         let sess = Session.new(look.Theme {}, now)
+        sess.state.idle = false
         sess.state.w = 1280.0
         sess.state.h = 720.0
         sess.state.show()
@@ -654,7 +656,7 @@ test "player: mouse wake, explicit hide and first click/wheel on hidden controls
 
 @timeout(ms: 8000)
 test "player: command errors are recorded and cleared on success" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -824,6 +826,7 @@ test "player: session dirty tracking and time-only throttle" {
 
 test "player: pointer moves dirty only when hovered output can change" {
     let sess = Session.new(look.Theme {}, 0)
+    sess.state.idle = false
     sess.state.w = 1280.0
     sess.state.h = 720.0
     sess.state.show()
@@ -874,6 +877,7 @@ test "player: pointer moves dirty only when hovered output can change" {
 
 test "player: wait timeout follows fade, hide deadline and throttle" {
     let sess = Session.new(look.Theme {}, 0)
+    sess.state.idle = false
     sess.state.w = 1280.0
     sess.state.h = 720.0
     sess.state.show()
@@ -912,6 +916,7 @@ test "player: wait timeout follows fade, hide deadline and throttle" {
 
     // Pending time-only render shortens the wait to its throttle deadline.
     let s2 = Session.new(look.Theme {}, 0)
+    s2.state.idle = false
     s2.state.w = 1280.0
     s2.state.h = 720.0
     s2.state.show()
@@ -926,12 +931,13 @@ test "player: wait timeout follows fade, hide deadline and throttle" {
 
 @timeout(ms: 8000)
 test "player: actions, hide/show and load events mark overlay dirty" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
         let now = std.sys.Clock.now()
         let sess = Session.new(look.Theme {}, now)
+        sess.state.idle = false
         sess.state.w = 1280.0
         sess.state.h = 720.0
         sess.state.show()
@@ -969,5 +975,1109 @@ test "player: actions, hide/show and load events mark overlay dirty" {
         sess.handle_number(TOK_TIME_POS, 2.0)
         sess.handle_number(TOK_DURATION, 30.0)
         assert sess.render_dirty && !sess.render_urgent
+    }
+}
+
+// ---- Wave 2 runtime tests ---------------------------------------------------------
+
+priv fn prop_value(props: Vec<(str, str)>, key: str) -> Option<str> {
+    for p in props {
+        if p.0 == key { return .Some(p.1.clone()) }
+    }
+    .None
+}
+
+test "player: track list parsing and controller track rows" {
+    let json = "[{\"id\":1,\"type\":\"audio\",\"title\":\"Director Commentary\",\"lang\":\"eng\",\"codec\":\"aac\",\"selected\":true},{\"id\":2,\"type\":\"audio\",\"lang\":\"jpn\",\"codec\":\"opus\",\"selected\":false},{\"id\":3,\"type\":\"sub\",\"type\":\"sub\",\"lang\":\"eng\",\"codec\":\"subrip\",\"selected\":true},{\"id\":4,\"type\":\"sub\",\"title\":\"Forced\",\"selected\":false},{\"id\":5,\"type\":\"video\",\"codec\":\"h264\",\"selected\":true},{\"id\":6,\"type\":\"video\",\"albumart\":true,\"codec\":\"mjpeg\",\"selected\":false}]"
+    let .Some(tl) = parse_track_list(json) else { assert false; return }
+    assert tl.tracks.len() == 6
+    assert tl.has_audio && tl.has_sub && tl.has_video
+    assert !is_audio_only_list(tl)
+    let audio = audio_track_items(tl)
+    assert audio.len() == 2
+    assert audio[0].id == 1 && audio[0].label == "Director Commentary" && audio[0].selected
+    assert audio[1].id == 2 && audio[1].label == "jpn (opus)" && !audio[1].selected
+    let subs = subtitle_track_items(tl, true)
+    assert subs.len() == 3
+    assert subs[0].id == -1 && subs[0].label == "Off" && !subs[0].selected
+    assert subs[1].id == 3 && subs[1].label == "eng (subrip)" && subs[1].selected
+    assert subs[2].id == 4 && subs[2].label == "Forced"
+    let hidden = subtitle_track_items(tl, false)
+    assert hidden[0].selected
+    assert audio_track_count(tl) == 2 && subtitle_track_count(tl) == 2
+
+    // Malformed and trailing-garbage JSON are rejected.
+    assert parse_track_list("not json") is .None
+    assert parse_track_list("[] trailing") is .None
+    assert parse_track_list("[{\"id\":\"bad\"}]") is .None
+    assert parse_track_list("[{\"id\":1,\"type\":\"audio\",\"selected\":false}]") is .Some(_)
+
+    // Album art does not count as a real video track: compact audio mode.
+    let art = "[{\"id\":1,\"type\":\"audio\",\"codec\":\"flac\",\"selected\":true},{\"id\":2,\"type\":\"video\",\"albumart\":true,\"codec\":\"mjpeg\"}]"
+    let .Some(at) = parse_track_list(art) else { assert false; return }
+    assert !at.has_video && is_audio_only_list(at)
+    assert audio_track_items(at)[0].label == "flac"
+
+    // Controller state updates from the observed track-list property.
+    let s = controller.State {}
+    assert apply_text(mut s, TOK_TRACK_LIST, json)
+    assert !s.audio_only
+    assert s.audio_tracks.len() == 2 && s.sub_tracks.len() == 3
+    assert !apply_text(mut s, TOK_TRACK_LIST, json)
+    assert apply_text(mut s, TOK_TRACK_LIST, art) && s.audio_only
+    assert s.audio_tracks.len() == 1 && s.sub_tracks.len() == 0
+    assert apply_text(mut s, TOK_TRACK_LIST, "[]") && !s.audio_only
+    assert s.audio_tracks.len() == 0 && s.sub_tracks.len() == 0
+    assert !apply_text(mut s, TOK_TRACK_LIST, "broken")
+    assert apply_unset(mut s, TOK_TRACK_LIST) == false
+    assert apply_text(mut s, TOK_TRACK_LIST, json)
+    assert apply_unset(mut s, TOK_TRACK_LIST) && !s.audio_only && s.audio_tracks.len() == 0
+
+    // Tracks index is clamped to the new list length.
+    let t = controller.State { tracks_tab: 1, tracks_index: 99 }
+    assert apply_text(mut t, TOK_TRACK_LIST, json)
+    assert t.tracks_index == 2
+}
+
+test "player: config property mapping and setting normalization" {
+    let cfg = blood_mp.Config.parse("sub-background=yes\nsub-font-size=64\nsub-delay=+0.5\nsub-secondary=yes\nosd-font=Inter\nsub-bogus=no\n")?
+    let props = config_properties(cfg)
+    assert prop_value(props, "sub-back-color") == .Some("#000000B8")
+    assert prop_value(props, "sub-border-style") == .Some("background-box")
+    assert prop_value(props, "sub-font-size") == .Some("64")
+    assert prop_value(props, "sub-delay") == .Some("0.5")
+    assert prop_value(props, "osd-font") == .Some("Inter")
+    assert prop_value(props, "sub-bogus") == .Some("no")
+    assert prop_value(props, "sub-secondary") is .None
+
+    let off = setting_properties("sub-background", "no")
+    assert prop_value(off, "sub-back-color") == .Some("#00000000")
+    assert prop_value(off, "sub-border-style") == .Some("outline-and-shadow")
+    assert setting_properties("sub-background", "maybe").len() == 0
+    assert prop_value(setting_properties("sub-font-size", "0"), "sub-font-size") == .Some("38")
+    assert prop_value(setting_properties("sub-font-size", "999"), "sub-font-size") == .Some("200")
+    assert setting_properties("sub-font-size", "bad").len() == 0
+    assert prop_value(setting_properties("sub-delay", "-99"), "sub-delay") == .Some("-10")
+    assert setting_properties("sub-secondary", "yes").len() == 0
+    assert setting_properties("ui-style", "clean").len() == 0
+
+    assert canonical_setting("ui-style", "crimson") == .Some("crimson")
+    assert canonical_setting("ui-style", "bogus") is .None
+    assert canonical_setting("ui-visibility", "always") == .Some("always")
+    assert canonical_setting("ui-visibility", "sometimes") is .None
+    assert canonical_setting("ui-scale", "99") == .Some("3")
+    assert canonical_setting("ui-scale", "0.01") == .Some("0.5")
+    assert canonical_setting("ui-scale", "nope") is .None
+    assert canonical_setting("ui-hide-delay", "-3") == .Some("0")
+    assert canonical_setting("ui-hide-delay", "99") == .Some("10")
+    assert canonical_setting("ui-fade", "0") == .Some("0")
+    assert canonical_setting("ui-fade", "0.25") == .Some("0.25")
+    assert canonical_setting("ui-fade", "9") == .Some("1")
+    assert canonical_setting("ui-font", "  Inter  ") == .Some("Inter")
+    assert canonical_setting("ui-font", "   ") is .None
+    assert canonical_setting("ui-accent", "#00ff88") == .Some("00FF88")
+    assert canonical_setting("ui-accent", "nope") is .None
+    assert canonical_setting("ui-hide-previous", "on") == .Some("yes")
+    assert canonical_setting("ui-hide-next", "false") == .Some("no")
+    assert canonical_setting("ui-hide-volume", "1") == .Some("yes")
+    assert canonical_setting("ui-hide-next", "maybe") is .None
+    assert canonical_setting("sub-font-size", "500") == .Some("200")
+    assert canonical_setting("sub-font-size", "-5") == .Some("0")
+    assert canonical_setting("sub-background", "true") == .Some("yes")
+    assert canonical_setting("sub-secondary", "0") == .Some("no")
+    assert canonical_setting("sub-delay", "+0.1") == .Some("0.1")
+    assert canonical_setting("sub-delay", "-50") == .Some("-10")
+    assert canonical_setting("other", "x") is .None
+}
+
+test "player: window title sanitization and resume/loop pure helpers" {
+    assert window_title("") == "blood-mp"
+    assert window_title("   ") == "blood-mp"
+    assert window_title("Film.mkv") == "Film.mkv — blood-mp"
+    assert window_title("Film\tName\nPart\r") == "Film Name Part — blood-mp"
+    assert window_title("A\x1bB\x7fC") == "A B C — blood-mp"
+    let long = std.text.repeat("x", 400)
+    let capped = window_title(long)
+    assert capped.len() == 200 + " — blood-mp".len()
+    assert capped.ends_with(" — blood-mp")
+    let utf8 = std.text.repeat("é", 200)
+    assert window_title(utf8).ends_with(" — blood-mp")
+
+    assert should_prompt_resume(42.0, 600.0)
+    assert should_prompt_resume(42.0, 0.0)
+    assert !should_prompt_resume(5.0, 600.0)
+    assert !should_prompt_resume(4.9, 600.0)
+    assert !should_prompt_resume(595.0, 600.0)
+    assert !should_prompt_resume(42.0, 46.0)
+    assert !should_prompt_resume(-1.0, 600.0)
+    assert !should_prompt_resume(std.f64.NAN, 600.0)
+
+    assert resume_progress(100.0, 600.0) is .Save
+    assert resume_progress(100.0, 0.0) is .Save
+    assert resume_progress(5.0, 600.0) is .Save
+    assert resume_progress(3.0, 600.0) is .Skip
+    assert resume_progress(598.0, 600.0) is .Clear
+    assert resume_progress(100.0, 102.0) is .Clear
+    assert resume_progress(std.f64.NAN, 600.0) is .Skip
+    assert resume_progress(100.0, std.f64.INFINITY) is .Skip
+
+    assert is_resumable_path("/movies/a.mkv")
+    assert !is_resumable_path("")
+    assert !is_resumable_path("-")
+    assert !is_resumable_path("https://example.com/a.mkv")
+    assert !is_resumable_path("av://lavfi:sine=duration=2")
+    assert !is_resumable_path("file:///tmp/a.mkv")
+
+    let cue = subtitles.Cue { start: 10.0, end: 12.0, text: "line" }
+    assert loop_restart_time(cue) == 9.75
+    assert !loop_should_restart(cue, 11.0)
+    assert !loop_should_restart(cue, 12.2)
+    assert loop_should_restart(cue, 12.3)
+    assert loop_should_restart(cue, 8.5)
+    assert !loop_should_restart(cue, 9.5)
+    assert !loop_should_restart(cue, std.f64.NAN)
+    let early = subtitles.Cue { start: 0.1, end: 1.0, text: "early" }
+    assert loop_restart_time(early) == 0.0
+}
+
+test "player: secondary subtitle selection and study cue selection" {
+    let none: Vec<controller.TrackItem> = []
+    assert secondary_subtitle_id(none) == -1
+    let off_only = [controller.TrackItem { id: -1, label: "Off", selected: true }]
+    assert secondary_subtitle_id(off_only) == -1
+    let one = [
+        controller.TrackItem { id: -1, label: "Off", selected: false },
+        controller.TrackItem { id: 2, label: "English", selected: true },
+    ]
+    assert secondary_subtitle_id(one) == -1
+    let two = [
+        controller.TrackItem { id: -1, label: "Off", selected: false },
+        controller.TrackItem { id: 2, label: "English", selected: true },
+        controller.TrackItem { id: 3, label: "French", selected: false },
+    ]
+    assert secondary_subtitle_id(two) == 3
+    let no_primary = [
+        controller.TrackItem { id: -1, label: "Off", selected: true },
+        controller.TrackItem { id: 4, label: "German", selected: false },
+    ]
+    assert secondary_subtitle_id(no_primary) == 4
+
+    let s = Session {}
+    let c1 = subtitles.Cue { start: 1.0, end: 3.0, text: "first" }
+    let c2 = subtitles.Cue { start: 10.0, end: 12.0, text: "second" }
+    s.cues = [c1, c2]
+    s.state.time_pos = 11.0
+    if current_study_cue(s) is .Some(c) { assert c.text == "second" } else { assert false }
+    // Falls back to the last cue that started before time_pos.
+    s.state.time_pos = 20.0
+    if current_study_cue(s) is .Some(c) { assert c.text == "second" } else { assert false }
+    // Study panel selected result takes priority.
+    s.state.study_open = true
+    s.state.study_results = [controller.StudyRow { start: 1.0, end: 3.0, text: "first" }]
+    s.state.study_index = 0
+    if current_study_cue(s) is .Some(c) { assert c.text == "first" } else { assert false }
+    // Live active cue when there is no stored cue.
+    let live = Session {}
+    live.live_active = true
+    live.live_start = 5.0
+    live.live_end = 6.0
+    live.live_text = "live"
+    if current_study_cue(live) is .Some(c) { assert c.text == "live" } else { assert false }
+    let last = Session {}
+    last.last_live_cue = .Some(subtitles.Cue { start: 7.0, end: 8.0, text: "last" })
+    if current_study_cue(last) is .Some(c) { assert c.text == "last" } else { assert false }
+}
+
+test "player: auto-hide visibility modes" {
+    let base = Session.new(look.Theme {}, 0)
+    base.state.idle = false
+    base.state.show()
+    base.mark_synced(0)
+    let late = 60_000_000_000
+    // auto: hides after the delay, remains visible while paused/buffering/error.
+    assert !base.want_visible(late)
+    assert base.want_visible(1_000_000_000)
+    base.state.paused = true
+    assert base.want_visible(late)
+    base.state.paused = false
+    base.state.error = "oops"
+    assert base.want_visible(late)
+    base.state.error = ""
+
+    // always: ignores the hide timer; explicit user hide still wins until activity.
+    base.state.visibility = "always"
+    assert base.want_visible(late)
+    base.hidden_by_user = true
+    assert !base.want_visible(late)
+    base.touch(late)
+    assert base.want_visible(late)
+
+    // never: activity/pause never auto-shows, but modal UI does.
+    let never = Session.new(look.Theme {}, 0)
+    never.state.idle = false
+    never.state.visibility = "never"
+    never.state.show()
+    assert !never.want_visible(0)
+    assert !never.want_visible(1_000_000_000)
+    never.state.paused = true
+    assert !never.want_visible(1_000_000_000)
+    never.state.paused = false
+    never.state.menu_open = true
+    assert never.want_visible(late)
+    never.state.menu_open = false
+    never.state.settings_open = true
+    assert never.want_visible(late)
+    never.state.settings_open = false
+    never.state.tracks_open = true
+    assert never.want_visible(late)
+    never.state.tracks_open = false
+    never.state.study_open = true
+    assert never.want_visible(late)
+    never.state.study_open = false
+    never.state.prompt_kind = controller.PromptKind.Open
+    assert never.want_visible(late)
+    never.state.prompt_kind = controller.PromptKind.None
+    never.state.resume_prompt = true
+    assert never.want_visible(late)
+    never.state.resume_prompt = false
+    never.state.error = "bad"
+    assert never.want_visible(late)
+    never.state.error = ""
+    assert !never.want_visible(late)
+    never.state.idle = true
+    assert never.want_visible(late)
+    never.hidden_by_user = true
+    assert !never.want_visible(late)
+
+    // Idle screen stays visible even with auto mode after the hide delay.
+    let idle = Session.new(look.Theme {}, 0)
+    idle.state.idle = true
+    assert idle.want_visible(late)
+    // Unknown visibility strings behave like auto.
+    let weird = Session.new(look.Theme {}, 0)
+    weird.state.idle = false
+    weird.state.visibility = "weird"
+    assert !weird.want_visible(late)
+    assert weird.want_visible(1_000_000_000)
+}
+
+test "player: live subtitle capture and cue store" {
+    let s = Session {}
+    s.state.time_pos = 4.0
+    s.handle_number(TOK_SUB_START, 1.5)
+    s.handle_text(TOK_SUB_TEXT, "{\\i1}Hello\\Nworld", 0)
+    assert s.live_active && s.live_text == "Hello world"
+    assert s.cues.len() == 1
+    assert s.cues[0].start == 1.5 && s.cues[0].text == "Hello world"
+    assert s.state.study_status == "Captured 1 live lines"
+    s.handle_number(TOK_SUB_END, 3.25)
+    assert s.cues[0].end == 3.25
+    if s.last_live_cue is .Some(c) { assert c.end == 3.25 && c.text == "Hello world" } else { assert false }
+    // Same text does not append a duplicate; unset finalizes.
+    s.handle_text(TOK_SUB_TEXT, "Hello world", 0)
+    assert s.cues.len() == 1
+    s.handle_unset(TOK_SUB_TEXT)
+    assert !s.live_active && s.live_text == ""
+    // Re-emitting the same line at the same start is deduplicated.
+    s.handle_number(TOK_SUB_START, 1.5)
+    s.handle_text(TOK_SUB_TEXT, "Hello world", 0)
+    assert s.cues.len() == 1
+    // New text at a different start appends and updates status.
+    s.handle_unset(TOK_SUB_TEXT)
+    s.handle_number(TOK_SUB_START, 4.0)
+    s.handle_text(TOK_SUB_TEXT, "Second line", 0)
+    assert s.cues.len() == 2 && s.cues[1].text == "Second line"
+    assert s.state.study_status == "Captured 2 live lines"
+    s.handle_unset(TOK_SUB_TEXT)
+
+    // Sidecar cues disable live capture but still track the current text.
+    let side = Session {}
+    side.cues_from_sidecar = true
+    side.cues = [subtitles.Cue { start: 1.0, end: 2.0, text: "file line" }]
+    side.handle_text(TOK_SUB_TEXT, "Live line", 0)
+    assert side.cues.len() == 1 && side.cues[0].text == "file line"
+    assert side.live_text == "Live line"
+    side.handle_unset(TOK_SUB_TEXT)
+
+    // Sub-delay observations clamp and sync to controller state.
+    let d = Session {}
+    d.handle_number(TOK_SUB_DELAY, 0.4)
+    assert close(d.state.sub_delay, 0.4)
+    d.handle_number(TOK_SUB_DELAY, 99.0)
+    assert d.state.sub_delay == 10.0
+    d.handle_unset(TOK_SUB_DELAY)
+    assert d.state.sub_delay == 0.0
+}
+
+test "player: study refresh searches cues and formats status" {
+    let s = Session {}
+    s.cues = [
+        subtitles.Cue { start: 1.0, end: 2.0, text: "Alpha one" },
+        subtitles.Cue { start: 3.0, end: 4.0, text: "Beta" },
+        subtitles.Cue { start: 5.0, end: 6.0, text: "Alpha two" },
+    ]
+    s.state.study_query = ""
+    s.refresh_study()
+    assert s.state.study_results.len() == 3
+    assert s.state.study_index == 0
+    assert s.state.study_status == "Captured 3 live lines"
+    s.state.study_query = "alpha"
+    s.state.study_index = 2
+    s.refresh_study()
+    assert s.state.study_results.len() == 2
+    assert s.state.study_index == 0
+    assert s.state.study_results[0].text == "Alpha one"
+    assert s.state.study_results[1].start == 5.0
+    assert s.state.study_status == "2 matches"
+    s.state.study_query = "zzz"
+    s.refresh_study()
+    assert s.state.study_results.len() == 0
+    assert s.state.study_status.starts_with("No matches")
+    s.state.study_query = "3"
+    s.refresh_study()
+    assert s.state.study_results.len() == 1 && s.state.study_results[0].text == "Beta"
+
+    let empty = Session {}
+    empty.refresh_study()
+    assert empty.state.study_results.len() == 0
+    assert empty.state.study_status == "No subtitle lines available"
+
+    let side = Session {}
+    side.cues_from_sidecar = true
+    side.sidecar_name = "Movie.srt"
+    side.cues = [subtitles.Cue { start: 0.0, end: 1.0, text: "hi" }]
+    side.refresh_study()
+    assert side.state.study_status == "Loaded 1 lines from Movie.srt"
+}
+
+@timeout(ms: 8000)
+test "player: apply setting persists config and updates theme state and mpv" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        std.sys.Fs.make_dir_all("/cfg")?
+        let initial = "# keep\nui-style=blood\nui-scale=1.4\nui-accent=DC1F3A\n"
+        std.sys.write_text("/cfg/config.conf", initial)?
+        let cfg = blood_mp.Config.parse(initial)?
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.configure(cfg, initial, .Some("/cfg/config.conf"), .None, "/home/u")
+        assert sess.state.look_name == "blood"
+        assert close(sess.state.theme.scale, 1.4)
+        assert sess.state.theme.accent.rgb == "DC1F3A"
+
+        // Style switch keeps config overrides (scale + accent) and persists.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-style", "crimson"))
+        assert sess.state.look_name == "crimson"
+        assert sess.state.theme.accent.rgb == "DC1F3A"
+        assert close(sess.state.theme.scale, 1.4)
+        assert sess.state.theme.bar.rgb == "0F1720"
+        let text1 = std.sys.Fs.read_text("/cfg/config.conf")?
+        assert text1.contains("# keep")
+        assert text1.contains("ui-style=crimson")
+        assert text1.contains("ui-scale=1.4")
+
+        // Accent and scale changes update the theme and the file.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-accent", "#00ff88"))
+        assert sess.state.theme.accent.rgb == "00FF88"
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.25"))
+        assert close(sess.state.theme.scale, 1.25)
+        let text2 = std.sys.Fs.read_text("/cfg/config.conf")?
+        assert text2.contains("ui-accent=00FF88")
+        assert text2.contains("ui-scale=1.25")
+        // Switching style again keeps the newly persisted accent override.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-style", "clean"))
+        assert sess.state.look_name == "clean"
+        assert sess.state.theme.bar.rgb == "F3F5F8"
+        assert sess.state.theme.accent.rgb == "00FF88"
+        assert close(sess.state.theme.scale, 1.25)
+
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-hide-delay", "4"))
+        assert close(sess.state.theme.hide_delay, 4.0)
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-fade", "0"))
+        assert sess.state.theme.fade_seconds == 0.0
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-font", "Inter"))
+        assert sess.state.theme.font == "Inter"
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-visibility", "always"))
+        assert sess.state.visibility == "always"
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-hide-previous", "yes"))
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-hide-next", "yes"))
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-hide-volume", "yes"))
+        assert sess.state.hide_previous && sess.state.hide_next && sess.state.hide_volume
+
+        // mpv-backed subtitle settings.
+        assert !sess.execute(p, controller.Action.ApplySetting("sub-delay", "-0.3"))
+        assert close(sess.state.sub_delay, -0.3)
+        assert close(prop_number(p, "sub-delay") ?? 99.0, -0.3)
+        assert !sess.execute(p, controller.Action.ApplySetting("sub-font-size", "64"))
+        assert sess.state.sub_font_size == 64.0
+        assert close(prop_number(p, "sub-font-size") ?? 0.0, 64.0)
+        assert !sess.execute(p, controller.Action.ApplySetting("sub-background", "yes"))
+        assert sess.state.sub_background
+        assert p.get_property("sub-border-style") == .Some("background-box")
+        assert p.get_property("sub-back-color") == .Some("#000000B8")
+        assert !sess.execute(p, controller.Action.ApplySetting("sub-background", "no"))
+        assert !sess.state.sub_background
+        assert p.get_property("sub-border-style") == .Some("outline-and-shadow")
+
+        // Dual subtitles with no second track keeps the flag and warns.
+        assert !sess.execute(p, controller.Action.ApplySetting("sub-secondary", "yes"))
+        assert sess.state.sub_secondary
+        assert sess.last_error == "No second subtitle track"
+        assert sess.state.error == "No second subtitle track"
+        assert !sess.execute(p, controller.Action.ApplySetting("sub-secondary", "no"))
+        assert !sess.state.sub_secondary && sess.last_error == "" && sess.state.error == ""
+
+        // Invalid values are ignored and never written.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "nope"))
+        assert close(sess.state.theme.scale, 1.25)
+        let final_text = std.sys.Fs.read_text("/cfg/config.conf")?
+        assert final_text.contains("ui-fade=0")
+        assert final_text.contains("ui-font=Inter")
+        assert final_text.contains("ui-visibility=always")
+        assert final_text.contains("ui-hide-previous=yes")
+        assert final_text.contains("sub-delay=-0.3")
+        assert final_text.contains("sub-font-size=64")
+        assert final_text.contains("sub-secondary=no")
+
+        // Parent directories are created when the config file did not exist.
+        let s2 = Session.new(look.Theme {}, 0)
+        s2.state.idle = false
+        s2.configure(blood_mp.Config {}, "", .Some("/newcfg/sub/config.conf"), .None, "")
+        assert !s2.execute(p, controller.Action.ApplySetting("ui-visibility", "never"))
+        assert s2.state.visibility == "never"
+        let created = std.sys.Fs.read_text("/newcfg/sub/config.conf")?
+        assert created == "ui-visibility=never\n"
+
+        // Without a config path settings still apply live but write nothing.
+        let s3 = Session.new(look.Theme {}, 0)
+        s3.state.idle = false
+        s3.configure(blood_mp.Config {}, "", .None, .None, "")
+        assert !s3.execute(p, controller.Action.ApplySetting("ui-scale", "1.5"))
+        assert close(s3.state.theme.scale, 1.5)
+    }
+}
+
+@timeout(ms: 8000)
+test "player: live config reload applies valid changes and keeps old on parse errors" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        std.sys.Fs.make_dir_all("/cfg")?
+        let initial = "ui-style=blood\nui-visibility=auto\n"
+        std.sys.write_text("/cfg/config.conf", initial)?
+        let cfg = blood_mp.Config.parse(initial)?
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.configure(cfg, initial, .Some("/cfg/config.conf"), .None, "")
+        sess.last_config_check_ns = 1
+
+        std.sys.write_text("/cfg/config.conf", "ui-style=clean\nui-scale=1.5\nui-visibility=always\nsub-delay=0.5\nsub-font-size=50\nsub-background=yes\n")?
+        // Before the poll interval nothing happens.
+        sess.maybe_reload_config(p, 500_000_000)
+        assert sess.state.look_name == "blood"
+        // Once due, the new config is applied to state, theme and mpv.
+        sess.maybe_reload_config(p, 1_000_000_000)
+        assert sess.state.look_name == "clean"
+        assert sess.state.theme.accent.rgb == "1D4ED8"
+        assert close(sess.state.theme.scale, 1.5)
+        assert sess.state.visibility == "always"
+        assert close(sess.state.sub_delay, 0.5)
+        assert sess.state.sub_font_size == 50.0
+        assert sess.state.sub_background
+        assert close(prop_number(p, "sub-delay") ?? 0.0, 0.5)
+        assert close(prop_number(p, "sub-font-size") ?? 0.0, 50.0)
+        assert p.get_property("sub-border-style") == .Some("background-box")
+        assert sess.last_error == ""
+        assert sess.config_text.contains("ui-style=clean")
+
+        // Malformed external edit keeps the old config and records a warning.
+        std.sys.write_text("/cfg/config.conf", "this is not valid\n")?
+        sess.maybe_reload_config(p, 2_000_000_000)
+        assert sess.state.look_name == "clean"
+        assert close(sess.state.theme.scale, 1.5)
+        assert sess.state.visibility == "always"
+        assert sess.last_error.contains("Config reload failed")
+        assert sess.state.error.contains("Config error")
+        assert sess.config_text.contains("ui-style=clean")
+
+        // Same broken text is not re-reported every poll.
+        sess.last_error = "keep-me"
+        sess.maybe_reload_config(p, 3_000_000_000)
+        assert sess.last_error == "keep-me"
+
+        // Fixing the file reloads and clears the config error.
+        std.sys.write_text("/cfg/config.conf", "ui-style=minimal\n")?
+        sess.maybe_reload_config(p, 4_000_000_000)
+        assert sess.state.look_name == "minimal"
+        assert sess.state.theme.accent.rgb == "93A4B3"
+        assert sess.state.visibility == "auto"
+        assert sess.state.sub_font_size == 0.0
+        assert sess.state.sub_delay == 0.0
+        assert !sess.state.sub_background
+        assert close(prop_number(p, "sub-delay") ?? 99.0, 0.0)
+        assert close(prop_number(p, "sub-font-size") ?? 0.0, 38.0)
+        assert p.get_property("sub-border-style") == .Some("outline-and-shadow")
+        assert sess.last_error == "keep-me"
+        sess.last_error = "Config reload failed: old"
+        sess.state.error = "Config error: old"
+        std.sys.write_text("/cfg/config.conf", "ui-style=crimson\n")?
+        sess.maybe_reload_config(p, 5_000_000_000)
+        assert sess.state.look_name == "crimson"
+        assert sess.last_error == "" && sess.state.error == ""
+    }
+}
+
+@timeout(ms: 8000)
+test "player: resume store prompt accept dismiss and progress saving" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs, std.sys.Clock.Live } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let path = "/state/blood-mp/resume.tsv"
+        let entries = [
+            library.ResumeEntry { key: "/movies/film.mkv", position: 42.0, duration: 600.0, updated: 5 },
+            library.ResumeEntry { key: "/movies/other.mkv", position: 100.0, duration: 600.0, updated: 4 },
+        ]
+        std.sys.Fs.make_dir_all("/state/blood-mp")?
+        assert library.save_resume(path, entries)
+
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.configure(blood_mp.Config {}, "", .None, .Some(path.clone()), "")
+        sess.media_path = "/movies/film.mkv"
+        let now = std.sys.Clock.now()
+        sess.maybe_prompt_resume(p, now)
+        assert sess.state.resume_prompt
+        assert sess.state.resume_position == 42.0 && sess.state.resume_duration == 600.0
+        assert sess.state.paused
+        assert p.get_property("pause") == .Some("yes")
+        // A second trigger for the same path does not prompt again.
+        sess.state.resume_prompt = false
+        sess.maybe_prompt_resume(p, now)
+        assert !sess.state.resume_prompt
+        sess.state.resume_prompt = true
+
+        // Dismiss starts over, unpauses and removes the saved entry.
+        assert !sess.execute(p, controller.Action.ResumeDismiss)
+        assert !sess.state.resume_prompt
+        assert !sess.state.paused
+        let after_dismiss = library.load_resume(path)
+        assert after_dismiss.len() == 1
+        assert library.find_resume(after_dismiss, "/movies/film.mkv") is .None
+        assert library.find_resume(after_dismiss, "/movies/other.mkv") is .Some(_)
+
+        // Accept seeks/pauses via mpv (idle player rejects seek, but unpauses)
+        // and keeps the prompt closed.
+        let other = library.ResumeEntry { key: "/movies/third.mkv", position: 30.0, duration: 300.0, updated: 9 }
+        assert library.save_resume(path, library.upsert_resume(after_dismiss, other, 10))
+        sess.resume_loaded = false
+        sess.resume_prompted_key = ""
+        sess.media_path = "/movies/third.mkv"
+        sess.maybe_prompt_resume(p, now)
+        assert sess.state.resume_prompt && sess.state.resume_position == 30.0
+        assert !sess.execute(p, controller.Action.ResumeAccept(30.0))
+        assert !sess.state.resume_prompt
+        assert !sess.state.paused
+        assert sess.state.time_pos == 30.0
+
+        // Non-local media never prompts.
+        sess.resume_prompted_key = ""
+        sess.state.resume_prompt = false
+        sess.media_path = "https://example.com/stream.mkv"
+        sess.maybe_prompt_resume(p, now)
+        assert !sess.state.resume_prompt
+
+        // Periodic progress saving, throttling, and end-of-file clearing.
+        let s2 = Session.new(look.Theme {}, 0)
+        s2.state.idle = false
+        s2.state.paused = false
+        s2.configure(blood_mp.Config {}, "", .None, .Some("/fresh/state/resume.tsv"), "")
+        s2.media_path = "/movies/b.mkv"
+        s2.state.time_pos = 100.0
+        s2.state.duration = 600.0
+        s2.save_resume(now, true)
+        let saved = library.load_resume("/fresh/state/resume.tsv")
+        if library.find_resume(saved, "/movies/b.mkv") is .Some(e) {
+            assert e.position == 100.0 && e.duration == 600.0
+        } else {
+            assert false
+        }
+        // Throttled within 5 seconds.
+        s2.state.time_pos = 110.0
+        s2.save_resume(now + 1_000_000_000, false)
+        let still = library.load_resume("/fresh/state/resume.tsv")
+        if library.find_resume(still, "/movies/b.mkv") is .Some(e) {
+            assert e.position == 100.0
+        } else {
+            assert false
+        }
+        // After the interval it saves the new position.
+        s2.save_resume(now + 6_000_000_000, false)
+        let later = library.load_resume("/fresh/state/resume.tsv")
+        if library.find_resume(later, "/movies/b.mkv") is .Some(e) {
+            assert e.position == 110.0
+        } else {
+            assert false
+        }
+        // Near the end the entry is cleared instead of saved.
+        s2.state.time_pos = 598.0
+        s2.save_resume(now + 12_000_000_000, true)
+        let cleared = library.load_resume("/fresh/state/resume.tsv")
+        assert library.find_resume(cleared, "/movies/b.mkv") is .None
+        // Too-early positions are not saved.
+        s2.state.time_pos = 2.0
+        s2.save_resume(now + 20_000_000_000, true)
+        let early = library.load_resume("/fresh/state/resume.tsv")
+        assert library.find_resume(early, "/movies/b.mkv") is .None
+    }
+}
+
+@timeout(ms: 8000)
+test "player: prompt submit resolves errors, folders and playlists" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        std.sys.Fs.make_dir_all("/media")?
+        std.sys.Fs.make_dir_all("/empty")?
+        std.sys.Fs.make_dir_all("/lists")?
+        std.sys.write_text("/media/a.mkv", "x")?
+        std.sys.write_text("/media/b.mkv", "x")?
+        std.sys.write_text("/lists/empty.m3u", "")?
+        std.sys.write_text("/lists/ok.m3u", "#EXTM3U\n/media/a.mkv\n/media/b.mkv\n")?
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.configure(blood_mp.Config {}, "", .None, .None, "/home/u")
+
+        assert !sess.execute(p, controller.Action.PromptSubmit("   "))
+        assert sess.last_error == ""
+        assert !sess.execute(p, controller.Action.PromptSubmit("/missing.mkv"))
+        assert sess.state.error == "Not found: /missing.mkv"
+        assert sess.last_error == "Not found: /missing.mkv"
+        assert !sess.execute(p, controller.Action.PromptSubmit("~/missing.mkv"))
+        assert sess.state.error == "Not found: /home/u/missing.mkv"
+        assert !sess.execute(p, controller.Action.PromptSubmit("/empty"))
+        assert sess.state.error == "No media files in folder"
+        assert !sess.execute(p, controller.Action.PromptSubmit("/lists/empty.m3u"))
+        assert sess.state.error == "No media files in playlist"
+        // Existing file, folder and playlist issue loadfile commands successfully.
+        assert !sess.execute(p, controller.Action.PromptSubmit("/media/b.mkv"))
+        assert sess.last_error == "" && sess.state.error == ""
+        assert !sess.execute(p, controller.Action.PromptSubmit("/media"))
+        assert sess.last_error == "" && sess.state.error == ""
+        assert !sess.execute(p, controller.Action.PromptSubmit("/lists/ok.m3u"))
+        assert sess.last_error == "" && sess.state.error == ""
+    }
+}
+
+@timeout(ms: 8000)
+test "player: window title and config properties apply to mpv" {
+    provide { mpv.Lib, std.Unsafe } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.title = "Film\tName\nPart"
+        sess.apply_window_title(p)
+        assert sess.window_title == "Film Name Part — blood-mp"
+        assert p.get_property("title") == .Some("Film Name Part — blood-mp")
+        sess.state.title = ""
+        sess.apply_window_title(p)
+        assert sess.window_title == "blood-mp"
+        assert p.get_property("title") == .Some("blood-mp")
+
+        let cfg = blood_mp.Config.parse("sub-background=yes\nsub-font-size=48\nsub-delay=-0.4\nosd-font=Inter\nsub-secondary=yes\nsub-unknown-option=x\n")?
+        let applied = apply_config_props(p, cfg)
+        assert applied >= 5
+        assert close(prop_number(p, "sub-font-size") ?? 0.0, 48.0)
+        assert close(prop_number(p, "sub-delay") ?? 0.0, -0.4)
+        assert p.get_property("sub-border-style") == .Some("background-box")
+        assert p.get_property("sub-back-color") == .Some("#000000B8")
+        assert p.get_property("osd-font") == .Some("Inter")
+    }
+}
+
+@timeout(ms: 8000)
+test "player: text prompt and study input routing through key-binding messages" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.state.show()
+        sess.configure(blood_mp.Config {}, "", .None, .None, "/home/u")
+
+        // 'o' opens the prompt and switches to the text input section.
+        let key_o = ["key-binding", "key", "p-", "o", "o", "1"]
+        assert !sess.handle_message(p, key_o, 0)
+        assert sess.state.prompt_kind == controller.PromptKind.Open
+        assert sess.state.text_active()
+        assert sess.text_section_on
+
+        // Printable keys, space, '#' and backspace edit the prompt text.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "h", "h", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "i", "i", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "SPACE", " ", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "SHARP", "#", "1"], 0)
+        assert sess.state.prompt_text == "hi #"
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "BS", "", "1"], 0)
+        assert sess.state.prompt_text == "hi "
+        // ENTER submits the trimmed text ("hi") which is missing on MemFs.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "ENTER", "", "1"], 0)
+        assert sess.state.prompt_kind == controller.PromptKind.None
+        assert !sess.state.text_active() && !sess.text_section_on
+        assert sess.last_error == "Not found: hi"
+        assert sess.state.error == "Not found: hi"
+
+        // ESC cancels an open prompt instead of hiding the controls.
+        assert !sess.execute(p, controller.Action.PromptOpen)
+        assert sess.text_section_on
+        sess.state.prompt_text = "abc"
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 0)
+        assert sess.state.prompt_kind == controller.PromptKind.None
+        assert !sess.text_section_on
+        assert !sess.hidden_by_user && sess.state.shown()
+
+        // Study panel: F4 opens it, browse results populate, typing filters.
+        sess.cues = [
+            subtitles.Cue { start: 10.0, end: 12.0, text: "alpha one" },
+            subtitles.Cue { start: 20.0, end: 22.0, text: "alpha two" },
+            subtitles.Cue { start: 30.0, end: 31.0, text: "beta" },
+        ]
+        assert !sess.handle_message(p, ["key-binding", "key", "p-", "F4", "", "1"], 0)
+        assert sess.state.study_open && sess.state.text_active() && sess.text_section_on
+        assert sess.state.study_results.len() == 3
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "a", "a", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "l", "l", "1"], 0)
+        assert sess.state.study_query == "al"
+        assert sess.state.study_results.len() == 2
+        assert sess.state.study_status == "2 matches"
+        // UP/DOWN navigate the results while the text section is active.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "DOWN", "", "1"], 0)
+        assert sess.state.study_index == 1
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "UP", "", "1"], 0)
+        assert sess.state.study_index == 0
+        // Backspace and typing update the search.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "BS", "", "1"], 0)
+        assert sess.state.study_query == "a" && sess.state.study_results.len() == 3
+
+        // Loop toggle captures the selected result; loop flag persists on close.
+        sess.state.study_query = "beta"
+        sess.refresh_study()
+        assert sess.state.study_results.len() == 1
+        assert !sess.execute(p, controller.Action.StudyToggleLoop)
+        assert sess.state.study_loop_line
+        if sess.loop_cue is .Some(c) { assert c.start == 30.0 && c.text == "beta" } else { assert false }
+        sess.state.time_pos = 32.0
+        assert sess.loop_needs_restart()
+        sess.state.time_pos = 30.5
+        assert !sess.loop_needs_restart()
+
+        // F4 in the text section closes the study panel and restores keys.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "F4", "", "1"], 0)
+        assert !sess.state.study_open && !sess.text_section_on
+        assert !sess.state.text_active()
+        // ENTER in the study panel jumps to the selected line and closes it.
+        assert !sess.execute(p, controller.Action.OpenMenu(controller.Target.Study))
+        assert sess.state.study_open && sess.text_section_on
+        sess.state.study_results = [controller.StudyRow { start: 20.0, end: 22.0, text: "alpha two" }]
+        sess.state.study_index = 0
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "ENTER", "", "1"], 0)
+        assert !sess.state.study_open && !sess.text_section_on
+        assert sess.state.time_pos == 20.0
+        sess.state.study_loop_line = false
+        sess.loop_cue = .None
+    }
+}
+
+@timeout(ms: 8000)
+test "player: playlist selection sync and keyboard moves" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.configure(blood_mp.Config {}, "", .None, .None, "")
+        sess.handle_number(TOK_PLAYLIST_COUNT, 3.0)
+        sess.handle_number(TOK_PLAYLIST_POS, 1.0)
+        assert sess.state.playlist_index == 1 && sess.state.playlist_selected == 1
+        // While the playlist panel is open, observation updates do not move
+        // the user's keyboard selection.
+        sess.state.menu_open = true
+        sess.handle_number(TOK_PLAYLIST_POS, 2.0)
+        assert sess.state.playlist_index == 2 && sess.state.playlist_selected == 1
+        sess.state.menu_open = false
+
+        // Opening the menu syncs the selection to the playing entry.
+        assert !sess.execute(p, controller.Action.OpenMenu(controller.Target.Menu))
+        assert sess.state.menu_open && sess.state.playlist_selected == 2
+        assert !sess.execute(p, controller.Action.PlaylistMove(-1))
+        assert sess.state.playlist_selected == 1
+        assert !sess.execute(p, controller.Action.PlaylistMove(99))
+        assert sess.state.playlist_selected == 2
+        sess.state.theme.panel_rows_max = 2
+        assert !sess.execute(p, controller.Action.PlaylistPage(-1))
+        assert sess.state.playlist_selected == 0
+        assert !sess.execute(p, controller.Action.PlaylistPage(1))
+        assert sess.state.playlist_selected == 2
+        assert !sess.execute(p, controller.Action.PlaylistMove(1))
+        assert sess.state.playlist_selected == 2
+        assert sess.last_error == ""
+    }
+}
+
+@timeout(ms: 8000)
+test "player: headless run observes track-list audio_only and window title" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, ["av://lavfi:sine=duration=0.25"])?
+        defer mpv.Player.close(move p)
+        let session = Session.new(look.Theme {}, std.sys.Clock.now())
+        let outcome = run(p, mut session)
+        assert outcome == .Ok
+        assert session.loaded_any
+        assert session.state.title.contains("lavfi")
+        assert session.window_title.ends_with(" — blood-mp")
+        assert session.state.idle
+    }
+}
+
+@timeout(ms: 8000)
+test "player: study replay, jump and resume accept seek on loaded media" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs, std.sys.Clock.Live } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, ["av://lavfi:sine=duration=2.0"])?
+        defer mpv.Player.close(move p)
+        // Wait until mpv has loaded the file so seek commands succeed; capture
+        // the observed track-list property event along the way.
+        let loaded = false
+        let tries: u64 = 0
+        let track_json = ""
+        let saw_tracks = false
+        while tries < 100 && !loaded {
+            match mpv.Player.wait(p, 0.05) {
+                .Loaded => { loaded = true }
+                .Text(token, value) => {
+                    if token == TOK_TRACK_LIST {
+                        track_json = value.clone()
+                        saw_tracks = true
+                    }
+                }
+                .Ended(_) => { break }
+                _ => {}
+            }
+            tries += 1
+        }
+        assert loaded
+        assert saw_tracks
+        let sess = Session.new(look.Theme {}, std.sys.Clock.now())
+        sess.state.idle = false
+        sess.configure(blood_mp.Config {}, "", .None, .Some("/state/resume.tsv"), "")
+        sess.handle_text(TOK_TRACK_LIST, track_json, 0)
+        assert sess.state.audio_only
+        sess.cues = [subtitles.Cue { start: 0.4, end: 1.2, text: "line one" }]
+        sess.state.time_pos = 0.8
+        assert !sess.execute(p, controller.Action.StudyReplay)
+        assert sess.last_error == ""
+        assert close(sess.state.time_pos, 0.15)
+        assert !sess.state.paused
+
+        // StudyJump seeks to the selected result start.
+        sess.state.study_open = true
+        sess.state.study_results = [controller.StudyRow { start: 0.6, end: 1.0, text: "line one" }]
+        sess.state.study_index = 0
+        assert !sess.execute(p, controller.Action.StudyJump(0.6))
+        assert sess.last_error == ""
+        assert !sess.state.study_open
+        assert close(sess.state.time_pos, 0.6)
+
+        // ResumeAccept seeks the stored position and unpauses.
+        std.sys.Fs.make_dir_all("/state")?
+        assert library.save_resume("/state/resume.tsv", [library.ResumeEntry { key: "/movies/film.mkv", position: 0.5, duration: 2.0, updated: 1 }])
+        sess.media_path = "/movies/film.mkv"
+        sess.ensure_resume_loaded()
+        sess.state.resume_prompt = true
+        sess.state.resume_position = 0.5
+        sess.state.resume_duration = 2.0
+        assert !sess.execute(p, controller.Action.ResumeAccept(0.5))
+        assert sess.last_error == ""
+        assert !sess.state.resume_prompt && !sess.state.paused
+        assert close(sess.state.time_pos, 0.5)
+    }
+}
+
+test "player: new runtime actions map to mpv commands" {
+    assert check_cmd(controller.Action.TrackPick(0, 2), ["set", "aid", "2"])
+    assert check_cmd(controller.Action.TrackPick(0, -1), ["set", "aid", "no"])
+    assert check_cmd(controller.Action.TrackPick(1, 3), ["set", "sid", "3"])
+    assert check_cmd(controller.Action.TrackPick(1, -1), ["set", "sid", "no"])
+    assert check_cmd(controller.Action.StudyJump(12.5), ["seek", "12.5", "absolute+exact"])
+    assert check_cmd(controller.Action.StudyJump(-4.0), ["seek", "0", "absolute+exact"])
+    assert command_for(controller.Action.StudyJump(std.f64.NAN)) is .None
+    assert command_for(controller.Action.ApplySetting("ui-scale", "1.2")) is .None
+    assert command_for(controller.Action.SettingsMove(1)) is .None
+    assert command_for(controller.Action.PlaylistMove(1)) is .None
+    assert command_for(controller.Action.ResumeAccept(5.0)) is .None
+    assert command_for(controller.Action.ResumeDismiss) is .None
+    assert command_for(controller.Action.PromptSubmit("x")) is .None
+}
+
+test "player: controller layout honors hide previous/next/volume" {
+    let s = controller.State { w: 1280.0, h: 720.0, duration: 100.0 }
+    s.show()
+    let l0 = s.layout()
+    assert l0.show_previous && l0.show_next && l0.show_volume
+    assert l0.previous.w > 0.0 && l0.next.w > 0.0 && l0.volume.w > 0.0
+    let h = controller.State { w: 1280.0, h: 720.0, duration: 100.0 }
+    h.show()
+    h.hide_previous = true
+    let lp = h.layout()
+    assert !lp.show_previous && lp.previous.w == 0.0
+    assert lp.show_next && lp.next.w > 0.0 && lp.show_volume
+    assert controller.hit(h, lp.next.x + lp.next.w / 2.0, lp.next.y + lp.next.h / 2.0) == controller.Target.Next
+    h.hide_next = true
+    let ln = h.layout()
+    assert !ln.show_next && ln.next.w == 0.0 && !ln.show_previous && ln.previous.w == 0.0 && ln.show_volume && ln.volume.w > 0.0
+    h.hide_volume = true
+    let lv = h.layout()
+    assert !lv.show_volume && lv.volume.w == 0.0 && !lv.show_previous && !lv.show_next
+    // Compact audio card also hides requested controls.
+    let a = controller.State { w: 1280.0, h: 720.0, duration: 100.0, audio_only: true, hide_volume: true }
+    a.show()
+    let la = a.layout()
+    assert !la.show_volume && la.volume.w == 0.0 && la.show_previous && la.show_next && la.mute.w > 0.0
+}
+
+@timeout(ms: 8000)
+test "player: media path loads sidecar cues and closes study panel" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/media")?
+        std.sys.write_text("/media/Movie.mkv", "x")?
+        std.sys.write_text("/media/Movie.srt", "1\n00:00:01,000 --> 00:00:02,000\nHello sidecar\n")?
+        std.sys.write_text("/media/NoSubs.mkv", "x")?
+        let s = Session.new(look.Theme {}, 0)
+        s.state.idle = false
+        s.state.study_open = true
+        s.state.study_query = "old"
+        s.state.study_results = [controller.StudyRow { start: 1.0, end: 2.0, text: "old" }]
+        s.state.study_loop_line = true
+        s.loop_cue = .Some(subtitles.Cue { start: 1.0, end: 2.0, text: "old" })
+        s.process_media_path("/media/Movie.mkv", 10)
+        assert s.media_path == "/media/Movie.mkv"
+        assert !s.state.study_open && s.state.study_query == "" && s.state.study_results.len() == 0
+        assert !s.state.study_loop_line && s.loop_cue is .None
+        assert s.cues_from_sidecar && s.cues.len() == 1
+        assert s.cues[0].text == "Hello sidecar"
+        assert s.sidecar_name == "Movie.srt"
+        assert s.state.study_status == "Loaded 1 lines from Movie.srt"
+
+        // No sidecar falls back to live capture.
+        s.process_media_path("/media/NoSubs.mkv", 11)
+        assert !s.cues_from_sidecar && s.cues.len() == 0
+        assert s.state.study_status.contains("No sidecar subtitles")
+        s.handle_number(TOK_SUB_START, 0.5)
+        s.handle_text(TOK_SUB_TEXT, "Live line", 0)
+        assert s.cues.len() == 1 && s.cues[0].text == "Live line"
+        assert s.state.study_status == "Captured 1 live lines"
+
+        // Streams skip sidecar discovery and live capture still works.
+        s.process_media_path("https://example.com/stream.mkv", 12)
+        assert s.cues.len() == 0 && !s.cues_from_sidecar
+        assert s.state.study_status.contains("No sidecar subtitles")
+    }
+}
+
+@timeout(ms: 8000)
+test "player: idle screen opens prompt and toggles subtitles optimistically" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.configure(blood_mp.Config {}, "", .None, .None, "/home/u")
+        assert sess.state.idle
+        sess.state.w = 1280.0
+        sess.state.h = 720.0
+        let l = sess.state.layout()
+        assert l.idle_panel.w > 0.0
+        let open_action = controller.action_for(sess.state, controller.Target.Open, 0.0, 0.0, 0.0)
+        assert open_action is .PromptOpen
+        assert !sess.execute(p, open_action)
+        assert sess.state.prompt_kind == controller.PromptKind.Open
+        assert sess.text_section_on
+        assert sess.state.idle
+        // Empty prompt text does not submit.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "ENTER", "", "1"], 0)
+        assert sess.state.prompt_kind == controller.PromptKind.Open
+        assert !sess.execute(p, controller.Action.PromptCancel)
+        assert sess.state.prompt_kind == controller.PromptKind.None
+        assert !sess.text_section_on
+
+        // Subtitle visibility toggle updates optimistic state and Off row.
+        sess.state.idle = false
+        sess.state.sub_tracks = [
+            controller.TrackItem { id: -1, label: "Off", selected: false },
+            controller.TrackItem { id: 2, label: "English", selected: true },
+        ]
+        sess.state.sub_visible = false
+        assert !sess.execute(p, controller.Action.ToggleSubtitles)
+        assert sess.state.sub_visible && sess.sub_visible
+        let off_after_on = sess.state.sub_tracks[0].selected
+        assert !off_after_on
+        assert !sess.execute(p, controller.Action.ToggleSubtitles)
+        assert !sess.state.sub_visible && !sess.sub_visible
+        assert sess.state.sub_tracks[0].selected
+
+        // Picking a track closes the tracks panel and updates selection.
+        sess.state.tracks_open = true
+        sess.state.audio_tracks = [
+            controller.TrackItem { id: 1, label: "A", selected: true },
+            controller.TrackItem { id: 2, label: "B", selected: false },
+        ]
+        assert !sess.execute(p, controller.Action.TrackPick(0, 2))
+        assert !sess.state.tracks_open
+        assert !sess.state.audio_tracks[0].selected && sess.state.audio_tracks[1].selected
+        sess.state.tracks_open = true
+        assert !sess.execute(p, controller.Action.TrackPick(1, -1))
+        assert !sess.state.tracks_open
+        assert sess.state.sub_tracks[0].selected && !sess.state.sub_tracks[1].selected
+    }
+}
+
+
+@timeout(ms: 8000)
+test "player: open_raw loads byte-encoded inputs and rejects missing raw paths" {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+        let raw = std.bytes.Bytes.new()
+        raw.push_str("av://lavfi:sine=duration=0.15")
+        let inputs: Vec<std.bytes.Bytes> = []
+        inputs.push(raw)
+        let p = open_raw(build_options([], [("vo", "null"), ("ao", "null")]), inputs)?
+        defer mpv.Player.close(move p)
+        let session = Session.new(look.Theme {}, std.sys.Clock.now())
+        let outcome = run(p, mut session)
+        assert outcome == .Ok
+        assert session.loaded_any
+
+        let bad = std.bytes.Bytes.new()
+        bad.push_str("/tmp/blood-mp-no-such-")
+        bad.push_byte(0xff)
+        bad.push_str(".mkv")
+        let bad_inputs: Vec<std.bytes.Bytes> = []
+        bad_inputs.push(move bad)
+        let p2 = open_raw(build_options([], [("vo", "null"), ("ao", "null")]), bad_inputs)?
+        defer mpv.Player.close(move p2)
+        let s2 = Session.new(look.Theme {}, std.sys.Clock.now())
+        let out2 = run(p2, mut s2)
+        assert Outcome.exit_code(out2) == 1
+        match out2 {
+            .Failed(msg) => assert msg.contains("loading failed"),
+            .Ok => assert false,
+        }
     }
 }

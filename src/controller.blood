@@ -1144,17 +1144,23 @@ pub fn State.layout(s: State) -> Layout {
             let row_y = band_y + seek_reserve + agap
             let gap = th.bar_gap * u
             let avail_u = iw / u
-            show_volume = avail_u >= 400.0 && iw > 0.0
-            show_previous = avail_u >= 300.0 && iw > 0.0
-            show_next = show_previous
-            compact = !show_previous || !show_volume
+            let can_volume = avail_u >= 400.0 && iw > 0.0
+            let can_prev = avail_u >= 300.0 && iw > 0.0
+            let can_next = avail_u >= 300.0 && iw > 0.0
+            show_volume = can_volume && !s.hide_volume
+            show_previous = can_prev && !s.hide_previous
+            show_next = can_next && !s.hide_next
+            compact = !can_prev || !can_volume
             let cursor = ix
             play = Rect { x: cursor, y: row_y, w: b, h: b }
             cursor += b
             if show_previous {
                 cursor += gap
                 previous = Rect { x: cursor, y: row_y, w: b, h: b }
-                cursor += b + gap
+                cursor += b
+            }
+            if show_next {
+                cursor += gap
                 next = Rect { x: cursor, y: row_y, w: b, h: b }
                 cursor += b
             }
@@ -1184,10 +1190,13 @@ pub fn State.layout(s: State) -> Layout {
         let ix = bar.x + pad
         let iw = std.f64.max(bar.w - 2.0 * pad, 0.0)
         let avail_u = iw / u
-        show_volume = avail_u >= 400.0 && iw > 0.0
-        show_previous = avail_u >= 300.0 && iw > 0.0
-        show_next = show_previous
-        compact = !show_previous || !show_volume
+        let can_volume = avail_u >= 400.0 && iw > 0.0
+        let can_prev = avail_u >= 300.0 && iw > 0.0
+        let can_next = avail_u >= 300.0 && iw > 0.0
+        show_volume = can_volume && !s.hide_volume
+        show_previous = can_prev && !s.hide_previous
+        show_next = can_next && !s.hide_next
+        compact = !can_prev || !can_volume
 
         let b = th.button * u
         let gap = th.bar_gap * u
@@ -1200,7 +1209,10 @@ pub fn State.layout(s: State) -> Layout {
         if show_previous {
             cursor += gap
             previous = Rect { x: cursor, y: row_y, w: b, h: b }
-            cursor += b + gap
+            cursor += b
+        }
+        if show_next {
+            cursor += gap
             next = Rect { x: cursor, y: row_y, w: b, h: b }
             cursor += b
         }

@@ -26,6 +26,9 @@ pub struct PassOption {
 pub struct Cli {
     /// Positional inputs: files, URLs, or "-" for stdin. More than one forms a playlist.
     pub inputs: Vec<str> = []
+    /// Raw bytes of every positional input, parallel to `inputs`. Preserves
+    /// Linux file names that are not valid UTF-8 for `player.open_raw`.
+    pub inputs_raw: Vec<std.bytes.Bytes> = []
     /// mpv pass-through options in the order they were written.
     pub options: Vec<PassOption> = []
     /// Directory from `--config-dir`, if given. The last one wins.
@@ -140,14 +143,52 @@ pub fn Cli.parse(args: [str]) -> Cli fails { CliError } {
     parse_cli(args)?
 }
 
+/// Like `Cli.parse`, but from raw argument bytes so non-UTF-8 positional
+/// paths survive in `inputs_raw`. Option tokens must be valid UTF-8.
+pub fn Cli.parse_bytes(args: [std.bytes.Bytes]) -> Cli fails { CliError } {
+    parse_cli_bytes(args)?
+}
+
 priv fn parse_cli(args: [str]) -> Cli fails { CliError } {
+    let raw: Vec<std.bytes.Bytes> = []
+    for a in args {
+        let b = std.bytes.Bytes.new()
+        b.push_str(a)
+        raw.push(move b)
+    }
+    parse_cli_bytes(raw)?
+}
+
+priv fn copy_bytes(raw: std.bytes.Bytes) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(raw.view_of())
+    move b
+}
+
+priv fn parse_cli_bytes(args: [std.bytes.Bytes]) -> Cli fails { CliError } {
     let out = Cli {}
     let literal = false
     let i: u64 = 0
     while i < args.len() {
-        let arg = args[i]
+        let raw = copy_bytes(args[i])
+        let view = raw.view_of()
         if literal {
+            out.inputs.push(std.text.from_utf8_lossy(view))
+            out.inputs_raw.push(move raw)
+            i += 1
+            continue
+        }
+        // Non-UTF-8 arguments can only be positional inputs, never options.
+        let valid_utf8 = try {
+            std.bytes.validate_utf8(view)?
+            true
+        } catch {
+            std.Malformed { .. } => false,
+        }
+        let arg = std.text.from_utf8_lossy(view)
+        if !valid_utf8 && (arg == "-" || !arg.starts_with("-")) {
             out.inputs.push(arg.clone())
+            out.inputs_raw.push(move raw)
             i += 1
             continue
         }
@@ -158,6 +199,7 @@ priv fn parse_cli(args: [str]) -> Cli fails { CliError } {
         }
         if arg == "-" || !arg.starts_with("-") {
             out.inputs.push(arg.clone())
+            out.inputs_raw.push(move raw)
             i += 1
             continue
         }
@@ -180,7 +222,8 @@ priv fn parse_cli(args: [str]) -> Cli fails { CliError } {
             if i + 1 >= args.len() {
                 fail CliError.MissingValue { option: "--config-dir" }
             }
-            let value = args[i + 1]
+            let next_view = args[i + 1].view_of()
+            let value = std.text.from_utf8_lossy(next_view)
             if value == "" {
                 fail CliError.EmptyValue { option: "--config-dir" }
             }

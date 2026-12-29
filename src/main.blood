@@ -1,12 +1,19 @@
 /// `blood-mp`: command entry, CLI handling, configuration wiring and exit codes.
 namespace blood_mp
 
-/// Build the controller theme from the `config.conf` keys that map directly
-/// onto `look.Theme`: `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade`,
-/// `ui-font`. Unknown keys and invalid values are ignored (documented in
-/// `docs/RUNTIME.md`).
-pub fn theme_from_config(cfg: Config) -> look.Theme {
-    let theme = look.Theme {}
+/// Canonical built-in style name from `ui-style` (unknown -> "blood").
+pub fn style_from_config(cfg: Config) -> str {
+    let raw = Config.get(cfg, "ui-style") ?? "blood"
+    let idx = look.theme_index(raw)
+    look.THEME_NAMES[idx].clone()
+}
+
+/// Build the controller theme from `config.conf`: the base palette selected
+/// by `ui-style`, then the scalar overrides `ui-scale`, `ui-accent`,
+/// `ui-hide-delay`, `ui-fade`, `ui-font`. Unknown keys and invalid values are
+/// ignored (documented in `docs/RUNTIME.md`).
+pub fn theme_from_config_with_style(cfg: Config, style: str) -> look.Theme {
+    let theme = look.theme_by_name(style)
     let scale = Config.get_f64(cfg, "ui-scale")
     if scale is .Some(v) && v.is_finite() && v > 0.0 {
         theme.scale = std.f64.clamp(v, 0.5, 3.0)
@@ -33,8 +40,90 @@ pub fn theme_from_config(cfg: Config) -> look.Theme {
     theme
 }
 
+/// Build the controller theme from `config.conf` (see
+/// `theme_from_config_with_style` with the configured `ui-style`).
+pub fn theme_from_config(cfg: Config) -> look.Theme {
+    let style = Config.get(cfg, "ui-style") ?? "blood"
+    theme_from_config_with_style(cfg, style)
+}
+
+/// Populate every config-driven `controller.State` field from `cfg`. Idempotent:
+/// used at startup and after an external config reload. Invalid values fall
+/// back to the documented defaults.
+pub fn apply_config_state(mut s: controller.State, cfg: Config) {
+    s.theme = theme_from_config(cfg)
+    s.look_name = style_from_config(cfg)
+
+    s.visibility = "auto"
+    match Config.get(cfg, "ui-visibility") {
+        .Some(raw) => {
+            let v = std.text.lower(std.text.trim(raw))
+            for mode in controller.VISIBILITY_MODES {
+                if mode == v { s.visibility = mode.clone() }
+            }
+        }
+        .None => {}
+    }
+
+    s.hide_previous = Config.get_bool(cfg, "ui-hide-previous") ?? false
+    s.hide_next = Config.get_bool(cfg, "ui-hide-next") ?? false
+    s.hide_volume = Config.get_bool(cfg, "ui-hide-volume") ?? false
+
+    s.sub_font_size = 0.0
+    match Config.get_f64(cfg, "sub-font-size") {
+        .Some(v) if v.is_finite() => {
+            s.sub_font_size = std.f64.clamp(v, 0.0, 200.0)
+        }
+        _ => {}
+    }
+    s.sub_background = Config.get_bool(cfg, "sub-background") ?? false
+    s.sub_secondary = Config.get_bool(cfg, "sub-secondary") ?? false
+    s.sub_delay = 0.0
+    match Config.get_f64(cfg, "sub-delay") {
+        .Some(v) if v.is_finite() => {
+            s.sub_delay = std.f64.clamp(v, -10.0, 10.0)
+        }
+        _ => {}
+    }
+}
+
+/// Pure copy of `cfg` with `key` set to `value` (replaces in place or appends).
+pub fn config_with(cfg: Config, key: str, value: str) -> Config {
+    let out = Config {}
+    let found = false
+    for e in cfg.entries {
+        if e.0 == key {
+            out.entries.push((e.0.clone(), value.clone()))
+            found = true
+        } else {
+            out.entries.push((e.0.clone(), e.1.clone()))
+        }
+    }
+    if !found {
+        out.entries.push((key.clone(), value.clone()))
+    }
+    out
+}
+
+/// Resume-store path: `${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv`.
+/// Returns None when neither an absolute `XDG_STATE_HOME` nor a non-empty
+/// `HOME` is available.
+pub fn resume_path_from(xdg_state_home: Option<str>, home: Option<str>) -> Option<str> {
+    let base: Option<str> = .None
+    if xdg_state_home is .Some(x) && x.len() > 0 && x.starts_with("/") {
+        base = .Some(std.path.join(x, "blood-mp"))
+    } else if home is .Some(h) && h.len() > 0 {
+        let state = std.path.join(std.path.join(h, ".local"), "state")
+        base = .Some(std.path.join(state, "blood-mp"))
+    }
+    match base {
+        .Some(dir) => .Some(std.path.join(dir, "resume.tsv")),
+        .None => .None,
+    }
+}
+
 /// Lower 24 bits of an `AARRGGBB`/`RRGGBB` color as uppercase `RRGGBB`.
-priv fn rgb_hex(n: u32) -> str {
+pub fn rgb_hex(n: u32) -> str {
     let hex = "0123456789ABCDEF"
     let v = n % 16777216
     let divs: [u32; 6] = [1048576, 65536, 4096, 256, 16, 1]
@@ -50,8 +139,8 @@ priv fn rgb_hex(n: u32) -> str {
 /// Parse CLI, load configuration, open libmpv and run the event loop.
 /// Exit codes: 0 ok/help/version, 1 playback or libmpv failure, 2 CLI/config.
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock } {
-    let args = std.os.args()
-    let cli = match try Cli.parse(args) {
+    let raw_args = std.os.args_bytes()
+    let cli = match try Cli.parse_bytes(raw_args) {
         .Ok(c) => c,
         .Err(err) => {
             std.sys.Stdio.eprintln(std.text.trim(err.report()))
@@ -71,19 +160,25 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     }
 
     let cfg = Config {}
+    let config_text = ""
+    let config_path: Option<str> = .None
     let mpv_conf_opts: Vec<(str, str)> = []
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let resume_path = resume_path_from(std.sys.Env.var_non_empty("XDG_STATE_HOME"), std.sys.Env.var_non_empty("HOME"))
     if !cli.no_config {
         let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME")
-        let home = std.sys.Env.var_non_empty("HOME")
-        match Config.dir_from(cli.config_dir, xdg, home) {
+        let home_env = std.sys.Env.var_non_empty("HOME")
+        match Config.dir_from(cli.config_dir, xdg, home_env) {
             .Some(dir) => {
                 let paths = ConfigPaths.at(dir)
+                config_path = .Some(paths.config.clone())
                 if Config.file_exists(paths.config) {
                     let maybe_text: Option<str> = try std.sys.Fs.read_text(paths.config)
                     let .Some(text) = maybe_text else {
                         std.sys.Stdio.eprintln("blood-mp: cannot read ${paths.config}")
                         return 2
                     }
+                    config_text = text.clone()
                     match try Config.parse(text) {
                         .Ok(loaded) => { cfg = loaded }
                         .Err(e) => {
@@ -118,7 +213,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     let passthrough = cli.option_pairs()
     let options = player.build_options(mpv_conf_opts, passthrough)
     provide { mpv.Lib, std.Unsafe } {
-        let p = match player.open(options, cli.inputs) {
+        let p = match player.open_raw(options, cli.inputs_raw) {
             .Ok(p) => p,
             .Err(err) => {
                 std.sys.Stdio.eprintln("blood-mp: libmpv error (${err.code}): ${err.text}")
@@ -126,7 +221,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
             }
         }
         defer mpv.Player.close(move p)
-        let session = player.Session.new(theme, std.sys.Clock.now())
+        let now = std.sys.Clock.now()
+        let session = player.Session.new(theme, now)
+        player.Session.configure(mut session, cfg, config_text, config_path, resume_path, home)
+        player.apply_config_props(p, cfg)
+        if config_path is .Some(_) {
+            session.last_config_check_ns = now
+        }
         let outcome = player.run(p, mut session)
         let msg = player.Outcome.message(outcome)
         if msg != "" {

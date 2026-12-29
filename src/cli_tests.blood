@@ -312,3 +312,76 @@ test "cli: error messages and exit-style report" {
     assert cli_error_report(denied).starts_with("blood-mp: option 'script' is not allowed")
     assert cli_error_exit_code(denied) == 2
 }
+
+priv fn raw_str(s: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str(s)
+    move b
+}
+
+priv fn raw_bad(prefix: str, tail: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str(prefix)
+    b.push_byte(0xff)
+    b.push_str(tail)
+    move b
+}
+
+priv fn raw_is(b: std.bytes.Bytes, text: str) -> bool {
+    if b.len() != text.len() { return false }
+    for i in 0..text.len() {
+        if b.byte(i) != text.byte(i) { return false }
+    }
+    true
+}
+
+test "cli: parse_bytes preserves non-UTF-8 positional input bytes" {
+    let args: Vec<std.bytes.Bytes> = []
+    args.push(raw_str("--volume=50"))
+    args.push(raw_bad("bad", ".mkv"))
+    args.push(raw_str("--"))
+    args.push(raw_str("--x"))
+    let fe = std.bytes.Bytes.new()
+    fe.push_byte(0x2d)
+    fe.push_byte(0xfe)
+    args.push(move fe)
+    let cli = parse_cli_bytes(args)?
+    assert cli.options.len() == 1 && cli.options[0].name == "volume" && cli.options[0].value == "50"
+    assert cli.inputs.len() == 3
+    assert cli.inputs_raw.len() == 3
+    assert cli.inputs_raw[0].len() == 8
+    assert cli.inputs_raw[0].byte(3) == 0xff
+    assert cli.inputs[0].contains("bad")
+    assert cli.inputs[1] == "--x"
+    assert raw_is(cli.inputs_raw[1], "--x")
+    assert cli.inputs_raw[2].byte(1) == 0xfe
+    assert !cli.help && cli_is_play(cli)
+}
+
+test "cli: parse_bytes handles literal separator and options after raw input" {
+    let args: Vec<std.bytes.Bytes> = []
+    args.push(raw_bad("f", ""))
+    args.push(raw_str("--no-osc"))
+    args.push(raw_str("--"))
+    args.push(raw_str("--help"))
+    let cli = parse_cli_bytes(args)?
+    assert cli.inputs_raw.len() == 2
+    assert cli.inputs_raw[0].byte(1) == 0xff
+    assert raw_is(cli.inputs_raw[1], "--help")
+    assert cli.options.len() == 1 && cli.options[0].name == "osc" && cli.options[0].negated
+    assert !cli.help
+}
+
+test "cli: parse populates raw inputs and rejects invalid option bytes" {
+    let cli = parse_cli(["one.mkv", "--", "two.mkv"])?
+    assert cli.inputs_raw.len() == 2
+    assert raw_is(cli.inputs_raw[0], "one.mkv")
+    assert raw_is(cli.inputs_raw[1], "two.mkv")
+
+    let args: Vec<std.bytes.Bytes> = []
+    args.push(raw_bad("--", ""))
+    match try parse_cli_bytes(args) {
+        .Err(_) => {}
+        .Ok(_) => assert false,
+    }
+}
