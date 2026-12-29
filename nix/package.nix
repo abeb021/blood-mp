@@ -5,6 +5,7 @@
   autoPatchelfHook,
   clang,
   lld,
+  desktop-file-utils,
   mpv,
 }:
 
@@ -27,6 +28,7 @@ stdenv.mkDerivation {
     root = ../.;
     fileset = lib.fileset.unions [
       ../src
+      ../packaging
       ../package.blood
       ../workspace.blood
       ../LICENSE
@@ -40,6 +42,7 @@ stdenv.mkDerivation {
     clang
     lld
     autoPatchelfHook
+    desktop-file-utils
   ];
 
   buildInputs = [ mpvLib ];
@@ -62,6 +65,9 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 build/blood-mp $out/bin/blood-mp
+    install -Dm644 packaging/blood-mp.desktop $out/share/applications/blood-mp.desktop
+    install -Dm644 packaging/blood-mp.svg $out/share/icons/hicolor/scalable/apps/blood-mp.svg
+    desktop-file-validate $out/share/applications/blood-mp.desktop
     runHook postInstall
   '';
 
@@ -70,9 +76,6 @@ stdenv.mkDerivation {
     homepage = "https://github.com/abeb021/blood-mp";
     license = lib.licenses.mit;
     mainProgram = "blood-mp";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
+    platforms = lib.platforms.linux;
   };
 }

@@ -14,8 +14,8 @@ and a local distro toolchain.
 
 ## Nix (flake)
 
-The flake provides the package, a dev shell, and a formatter for `x86_64-linux` and
-`aarch64-linux`:
+The flake provides the package, a dev shell, NixOS and Home Manager modules, and a formatter
+for `x86_64-linux` and `aarch64-linux`:
 
 ```sh
 # Development shell: Blood 0.0.26, clang, lld, mpv/libmpv, ffmpeg, git, python3
@@ -32,11 +32,11 @@ blood build -o build/blood-mp
 Outside the shell:
 
 ```sh
-nix build            # result/bin/blood-mp, with a Nix RPATH to libmpv.so.2
+nix build            # result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry and icon
 ./result/bin/blood-mp
 nix run              # build and run directly
 nix fmt              # format Nix files
-nix flake check      # evaluate packages, devShell and formatter
+nix flake check      # evaluate packages, devShells, modules and formatter
 ```
 
 How the flake works:
@@ -46,17 +46,82 @@ How the flake works:
   original glibc loader, so the `blood` wrapper runs it through `proot` with the Nix glibc loader
   bound at `/lib64` (`/lib` on aarch64), the same pattern as
   [`bloodshell`](https://github.com/NachoOsella/bloodshell).
-- `nix/devshell.nix` sets `BLOOD_CC` to Nix's clang, adds libmpv's `lib/` to `LIBRARY_PATH`
-  (link time) and `LD_LIBRARY_PATH` (runtime), and puts `clang`, `ld.lld`, `ffmpeg`, `python3`
-  and `git` on `PATH`.
-- `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `package.blood`,
-  `workspace.blood`, `LICENSE`, `README.md` and `docs/`. It runs `blood check` and
-  `blood build -o build/blood-mp`, installs `$out/bin/blood-mp`, and uses `autoPatchelfHook` +
-  `runtimeDependencies` so `libmpv.so.2` resolves from the Nix store without
-  `LD_LIBRARY_PATH`.
+- `nix/devshell.nix` sets `BLOOD_CC` to a wrapper around Nix's clang. On link steps the wrapper
+  appends `-Wl,-rpath,<libmpv>/lib` (compile-only, `-v` and `--version` calls pass through
+  untouched). Blood's native test runner clears `LD_LIBRARY_PATH`, so this RPATH is what lets
+  test binaries and `blood build` output find `libmpv.so.2` both inside and outside the dev
+  shell. The shell also adds libmpv's `lib/` to `LIBRARY_PATH` (link time) and `LD_LIBRARY_PATH`
+  (runtime), and puts `clang`, `ld.lld`, `ffmpeg`, `python3` and `git` on `PATH`.
+- `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `packaging/`,
+  `package.blood`, `workspace.blood`, `LICENSE`, `README.md` and `docs/`. It runs `blood check`
+  and `blood build -o build/blood-mp`, installs `$out/bin/blood-mp`, the desktop entry
+  (`$out/share/applications/blood-mp.desktop`) and scalable icon
+  (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop file with
+  `desktop-file-validate`, and uses `autoPatchelfHook` + `runtimeDependencies` so
+  `libmpv.so.2` resolves from the Nix store without `LD_LIBRARY_PATH`.
+- `nix/nixos.nix` and `nix/home-manager.nix` implement the modules below.
 
-NixOS/Home Manager modules are planned for a later milestone (M2); the flake currently exports
-only packages, devShells and the formatter.
+### NixOS module
+
+Exported as `nixosModules.default` (and `nixosModules.blood-mp`):
+
+```nix
+{
+  inputs.blood-mp.url = "github:abeb021/blood-mp";
+
+  outputs = { self, nixpkgs, blood-mp, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        blood-mp.nixosModules.default
+        {
+          programs.blood-mp.enable = true;
+          # programs.blood-mp.package = blood-mp.packages.x86_64-linux.default;
+          # programs.blood-mp.defaultForVideo = true; # default
+        }
+      ];
+    };
+  };
+}
+```
+
+The module adds the package to `environment.systemPackages`. With `defaultForVideo` enabled
+(the default) it registers `blood-mp.desktop` as the default handler for common video MIME types
+(`video/mp4`, `video/x-matroska`, `video/webm`, `video/ogg`, `video/quicktime`, and others)
+through `xdg.mime.defaultApplications`. Associations are set with `lib.mkDefault`, so an
+existing user or module choice for a MIME type wins without a conflict; set
+`programs.blood-mp.defaultForVideo = false` to install only the package.
+
+### Home Manager module
+
+Exported as `homeManagerModules.default` (and `homeManagerModules.blood-mp`). It only uses
+standard Home Manager option paths, so importing it does not require an extra Home Manager
+input on this flake:
+
+```nix
+{
+  imports = [ inputs.blood-mp.homeManagerModules.default ];
+
+  programs.blood-mp.enable = true;
+  # programs.blood-mp.package = ...;
+  # programs.blood-mp.defaultForVideo = true; # default
+}
+```
+
+The module adds the package to `home.packages`. With `defaultForVideo` enabled it sets the same
+video MIME defaults in `xdg.mimeApps.defaultApplications` and defaults
+`xdg.mimeApps.enable = true` (both overridable; existing associations win). Set
+`defaultForVideo = false` to leave `xdg.mimeApps` untouched.
+
+### Desktop entry, icon and MIME associations
+
+`packaging/blood-mp.desktop` installs as `share/applications/blood-mp.desktop` with
+`Exec=blood-mp %U`, `StartupWMClass=blood-mp`, `Icon=blood-mp`, and video/audio MIME types.
+`packaging/blood-mp.svg` installs as a scalable icon under
+`share/icons/hicolor/scalable/apps/blood-mp.svg`. The desktop ID is `blood-mp.desktop`, which
+is what the modules use for `xdg.mime.defaultApplications` / `xdg.mimeApps.defaultApplications`.
+A system or Home Manager profile with the package installed can launch it from application
+launchers and "Open With" menus; the desktop entry's `TryExec` and `Exec` name is `blood-mp`.
 
 ## Local toolchain (without Nix)
 
@@ -158,7 +223,8 @@ yet (a Nix job can be added once the build closure is cached in CI).
 | Symptom | Cause / fix |
 | --- | --- |
 | `cannot find -lmpv` | `libmpv.so` is not on the linker path. Install `libmpv-dev`/`mpv-libs-devel` or set `LIBRARY_PATH` to the directory containing `libmpv.so` (in `nix develop` this is done for you). |
-| `error while loading shared libraries: libmpv.so.2` | Runtime library is not in the loader path. Use the Nix package (RPATH via `autoPatchelfHook`) or set `LD_LIBRARY_PATH` to the directory containing `libmpv.so.2`. |
+| `error while loading shared libraries: libmpv.so.2` | Runtime library is not in the loader path. Use the Nix package (RPATH via `autoPatchelfHook`), enter `nix develop` (its `BLOOD_CC` wrapper adds an RPATH on link), or set `LD_LIBRARY_PATH` to the directory containing `libmpv.so.2`. |
+| `blood test` fails with `libmpv.so.2: cannot open shared object file` | The native test runner sanitizes `LD_LIBRARY_PATH`. Re-enter `nix develop` so `BLOOD_CC` points at the RPATH-injecting clang wrapper (`echo $BLOOD_CC` should end in `blood-mp-clang`). |
 | `blood: 0.0.25` or another version | `workspace.blood` pins `0.0.26`; make sure the 0.0.26 `blood` is first on `PATH` and matches `blood --version`. |
 | `blood test` exits 2 with `refused : no matching tests` | There are no tests in the workspace yet; this is expected on the scaffold commit. |
 | Blood compiler fails to start on NixOS | The prebuilt compiler needs the glibc loader it was built with; use the flake devShell / `nix/blood.nix` proot wrapper rather than running the tarball binary directly. |

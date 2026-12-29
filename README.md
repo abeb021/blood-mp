@@ -24,9 +24,9 @@ written in Blood:
   through mpv input sections and client messages.
 - **Zero external Blood dependencies:** our own minimal direct libmpv FFI in `src/mpv.blood`
   (`extern` declarations + `Link { libs: ["mpv"] }`), no C bridge, no C headers copied.
-- **NixOS/Nix first-class:** flake package and dev shell from the start; the Nix build only
-  needs the Blood toolchain/clang/lld and `libmpv` at link/runtime. NixOS/Home Manager modules
-  are planned.
+- **NixOS/Nix first-class:** flake package, dev shell, desktop entry/icon, and NixOS/Home
+  Manager modules (`nixosModules.default`, `homeManagerModules.default`); the Nix build only
+  needs the Blood toolchain/clang/lld and `libmpv` at link/runtime.
 - **Tanjun integration later:** IPC/launch from Tanjun Desktop; optional shared theming.
 - **No custom codecs:** libmpv/FFmpeg does decoding and output.
 
@@ -41,7 +41,7 @@ written in Blood:
 | Video output (v1) | mpv's own window (`vo=gpu-next`, native Wayland, `hwdec=auto-safe`) |
 | UI (v1) | ASS overlay rendered by mpv/libass (`osd-overlay`), layout/draw/hit-test in pure Blood |
 | Input | mpv input sections (`define-section`, `script-binding <client>/...`) → client messages |
-| Packaging | Nix flake + dev shell, later NixOS/Home Manager modules, Linux tarball/AppImage |
+| Packaging | Nix flake + dev shell, NixOS/Home Manager modules, desktop entry/icon; Linux tarball/AppImage later |
 | License | MIT |
 
 ## Near-term first step
@@ -62,9 +62,13 @@ nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
 blood check && blood lint && blood test
 blood build -o build/blood-mp
 
-nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2)
+nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry/icon
 ./result/bin/blood-mp
 ```
+
+On NixOS or Home Manager, import `nixosModules.default` or `homeManagerModules.default` and set
+`programs.blood-mp.enable = true`; see [`docs/SETUP.md`](docs/SETUP.md) for snippets, MIME
+defaults and desktop integration.
 
 ## Docs
 

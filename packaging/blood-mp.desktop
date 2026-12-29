@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Blood Media Player
+GenericName=Media Player
+Comment=Play video and audio with libmpv
+Exec=blood-mp %U
+TryExec=blood-mp
+Icon=blood-mp
+Terminal=false
+Categories=AudioVideo;Player;Video;Audio;
+MimeType=video/mp4;video/x-matroska;video/webm;video/ogg;video/quicktime;video/x-msvideo;video/x-flv;video/mpeg;video/mp2t;video/3gpp;video/x-ms-wmv;video/x-ms-asf;video/x-m4v;audio/mpeg;audio/flac;audio/ogg;audio/wav;audio/x-wav;audio/mp4;audio/aac;audio/webm;audio/x-matroska;
+StartupNotify=true
+StartupWMClass=blood-mp
+Keywords=blood;media;player;video;audio;mpv;
