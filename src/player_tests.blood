@@ -305,7 +305,7 @@ test "player: parse_mpv_conf handles syntax, quotes, comments and profiles" {
 
 @timeout(ms: 8000)
 test "player: headless lavfi playback observes state and exits cleanly" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null"), ("volume", "37"), ("mute", "yes")])
         let p = open(opts, ["av://lavfi:sine=duration=0.2"])?
         defer mpv.Player.close(move p)
@@ -324,7 +324,7 @@ test "player: headless lavfi playback observes state and exits cleanly" {
 
 @timeout(ms: 8000)
 test "player: appends multiple inputs as a playlist" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["av://lavfi:sine=duration=0.15", "av://lavfi:sine=duration=0.15"])?
         defer mpv.Player.close(move p)
@@ -339,7 +339,7 @@ test "player: appends multiple inputs as a playlist" {
 
 @timeout(ms: 8000)
 test "player: missing file returns a playback failure" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["/definitely/no/such/file.mp4"])?
         defer mpv.Player.close(move p)
@@ -357,7 +357,7 @@ test "player: missing file returns a playback failure" {
 
 @timeout(ms: 8000)
 test "player: idle player accepts sections and quits from the keyboard binding" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -459,7 +459,7 @@ test "pinch zoom helper maps distance ratios and clamps jumps" {
 
 @timeout(ms: 8000)
 test "player: clicking empty video toggles pause, multi-touch cancels it" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -497,7 +497,7 @@ test "player: clicking empty video toggles pause, multi-touch cancels it" {
 
 @timeout(ms: 8000)
 test "player: mpv.conf and CLI option precedence with no config loading" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options(
             [("volume", "33"), ("osc", "yes"), ("vo", "null"), ("ao", "null")],
             [("volume", "77")],
@@ -512,7 +512,7 @@ test "player: mpv.conf and CLI option precedence with no config loading" {
 
 @timeout(ms: 8000)
 test "player: documented list option aliases apply and accumulate" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options(
             [("sub-file", "/tmp/blood-mp-a.srt")],
             [
@@ -549,7 +549,7 @@ test "player: documented list option aliases apply and accumulate" {
 
 @timeout(ms: 8000)
 test "player: playlist skips a failed entry and plays the remaining last entry" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["/definitely/no/such/file.mp4", "av://lavfi:sine=duration=0.15"])?
         defer mpv.Player.close(move p)
@@ -566,7 +566,7 @@ test "player: playlist skips a failed entry and plays the remaining last entry" 
 
 @timeout(ms: 8000)
 test "player: playlist skips a failed middle entry and plays the third" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [
             "av://lavfi:sine=duration=0.15",
@@ -584,7 +584,7 @@ test "player: playlist skips a failed middle entry and plays the third" {
 
 @timeout(ms: 8000)
 test "player: playlist of only missing entries still fails" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["/definitely/no/such/a.mp4", "/definitely/no/such/b.mp4"])?
         defer mpv.Player.close(move p)
@@ -600,7 +600,7 @@ test "player: playlist of only missing entries still fails" {
 
 @timeout(ms: 8000)
 test "player: mouse wake, explicit hide and first click/wheel on hidden controls" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -656,7 +656,7 @@ test "player: mouse wake, explicit hide and first click/wheel on hidden controls
 
 @timeout(ms: 8000)
 test "player: command errors are recorded and cleared on success" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -931,7 +931,7 @@ test "player: wait timeout follows fade, hide deadline and throttle" {
 
 @timeout(ms: 8000)
 test "player: actions, hide/show and load events mark overlay dirty" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, [])?
         defer mpv.Player.close(move p)
@@ -1833,7 +1833,7 @@ test "player: playlist selection sync and keyboard moves" {
 
 @timeout(ms: 8000)
 test "player: headless run observes track-list audio_only and window title" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])
         let p = open(opts, ["av://lavfi:sine=duration=0.25"])?
         defer mpv.Player.close(move p)
@@ -2052,7 +2052,7 @@ test "player: idle screen opens prompt and toggles subtitles optimistically" {
 
 @timeout(ms: 8000)
 test "player: open_raw loads byte-encoded inputs and rejects missing raw paths" {
-    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs } {
+    provide { mpv.Lib, std.Unsafe, std.sys.Clock.Live, std.sys.SystemFs, std.sys.Net.Live, std.sys.Poll.Live } {
         let raw = std.bytes.Bytes.new()
         raw.push_str("av://lavfi:sine=duration=0.15")
         let inputs: Vec<std.bytes.Bytes> = []
@@ -2079,5 +2079,356 @@ test "player: open_raw loads byte-encoded inputs and rejects missing raw paths" 
             .Failed(msg) => assert msg.contains("loading failed"),
             .Ok => assert false,
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// MPRIS runtime integration (pure mapping, snapshot and metadata)
+// ---------------------------------------------------------------------------
+
+test "player: mpris metadata parsing is case-insensitive and splits artists" {
+    let one = split_artists("Artist One")
+    assert one.len() == 1 && one[0] == "Artist One"
+    let multi = split_artists(" A ; B;  ; C ")
+    assert multi.len() == 3 && multi[0] == "A" && multi[1] == "B" && multi[2] == "C"
+    assert split_artists("").len() == 0
+
+    match parse_metadata("{\"artist\":\"Artist A; Artist B\",\"title\":\"Song\",\"album\":\"Album\",\"track\":3}") {
+        .Some(m) => {
+            assert m.title == "Song" && m.album == "Album"
+            assert m.artists.len() == 2 && m.artists[0] == "Artist A" && m.artists[1] == "Artist B"
+        }
+        .None => assert false,
+    }
+    // Key lookup is case-insensitive and the first non-empty value wins.
+    match parse_metadata("{\"Artist\":\"First\",\"artist\":\"Second\",\"Title\":\"\",\"title\":\"T2\",\"ALBUM\":\"Al\"}") {
+        .Some(m) => {
+            assert m.title == "T2" && m.album == "Al"
+            assert m.artists.len() == 1 && m.artists[0] == "First"
+        }
+        .None => assert false,
+    }
+    match parse_metadata("{\"track\":7,\"title\":\"Only Title\"}") {
+        .Some(m) => assert m.title == "Only Title" && m.artists.len() == 0 && m.album == "",
+        .None => assert false,
+    }
+    match parse_metadata("{}") {
+        .Some(m) => assert m.title == "" && m.artists.len() == 0 && m.album == "",
+        .None => assert false,
+    }
+    assert parse_metadata("[]") is .None
+    assert parse_metadata("not json") is .None
+    assert parse_metadata("{\"title\":\"T\"} trailing") is .None
+}
+
+test "player: mpris metadata updates session fields" {
+    let s = Session.new(look.Theme {}, 0)
+    assert s.apply_metadata("{\"title\":\"Title\",\"artist\":\"A;B\",\"album\":\"Album\"}")
+    assert s.mpris_title == "Title" && s.mpris_album == "Album"
+    assert s.mpris_artists.len() == 2 && s.mpris_artists[0] == "A" && s.mpris_artists[1] == "B"
+    assert !s.apply_metadata("{\"title\":\"Title\",\"artist\":\"A;B\",\"album\":\"Album\"}")
+    assert !s.apply_metadata("not json")
+    assert s.mpris_title == "Title"
+    assert s.clear_metadata()
+    assert s.mpris_title == "" && s.mpris_album == "" && s.mpris_artists.len() == 0
+    assert !s.clear_metadata()
+}
+
+test "player: mpris metadata and path observations update session" {
+    let s = Session.new(look.Theme {}, 0)
+    s.state.idle = false
+    let found = false
+    for spec in OBSERVED {
+        if spec.0 == TOK_METADATA {
+            assert spec.1 == "metadata" && spec.2 == mpv.FORMAT_STRING
+            found = true
+        }
+    }
+    assert found
+
+    s.handle_text(TOK_METADATA, "{\"title\":\"Track\",\"artist\":\"One; Two\",\"album\":\"LP\"}", 0)
+    assert s.mpris_title == "Track" && s.mpris_album == "LP" && s.mpris_artists.len() == 2
+    s.handle_unset(TOK_METADATA)
+    assert s.mpris_title == "" && s.mpris_album == "" && s.mpris_artists.len() == 0
+
+    // Path changes advance the MPRIS track id; the first path keeps Track/1.
+    assert mpris_track_path(s) == "/org/mpris/MediaPlayer2/Track/1"
+    assert s.note_media_path("/media/a.mkv") && s.media_path == "/media/a.mkv"
+    assert !s.note_media_path("/media/a.mkv")
+    assert mpris_track_path(s) == "/org/mpris/MediaPlayer2/Track/1"
+    s.handle_text(TOK_PATH, "/media/b.mkv", 0)
+    assert s.media_path == "/media/b.mkv" && s.media_pending
+    assert mpris_track_path(s) == "/org/mpris/MediaPlayer2/Track/2"
+}
+
+test "player: mpris snapshot maps playing state and metadata" {
+    let s = Session.new(look.Theme {}, 0)
+    s.state.idle = false
+    s.state.paused = false
+    s.state.title = "Fallback.mkv"
+    s.state.duration = 120.0
+    s.state.time_pos = 42.5
+    s.state.volume = 75.0
+    s.state.speed = 1.5
+    s.state.fullscreen = true
+    s.state.playlist_count = 3
+    s.state.playlist_index = 1
+    s.mpris_title = "Song Title"
+    s.mpris_artists.push("Artist A")
+    s.mpris_artists.push("Artist B")
+    s.mpris_album = "Album"
+    s.mpris_art_url = "file:///cover.png"
+    s.mpris_loop_status = "Playlist"
+    s.mpris_shuffle = true
+
+    let ps = mpris_snapshot(s)
+    assert ps.playback_status == "Playing"
+    assert ps.title == "Song Title"
+    assert ps.album == "Album" && ps.art_url == "file:///cover.png"
+    assert ps.artists.len() == 2 && ps.artists[0] == "Artist A" && ps.artists[1] == "Artist B"
+    assert ps.track_id == "/org/mpris/MediaPlayer2/Track/1"
+    assert ps.length_us == 120_000_000
+    assert ps.position_us == 42_500_000
+    assert close(ps.volume, 0.75)
+    assert close(ps.rate, 1.5)
+    assert ps.fullscreen
+    assert ps.loop_status == "Playlist" && ps.shuffle
+    assert ps.can_play && ps.can_pause && ps.can_seek
+    assert ps.can_next && ps.can_prev
+    assert ps.can_quit && ps.can_control
+}
+
+test "player: mpris snapshot paused idle fallback title limits and flags" {
+    let s = Session.new(look.Theme {}, 0)
+    s.state.idle = false
+    s.state.paused = true
+    s.state.title = "Fallback.mkv"
+    s.state.duration = 0.0
+    s.state.time_pos = -5.0
+    s.state.volume = 150.0
+    s.state.speed = 0.0
+    s.state.playlist_count = 1
+    s.state.playlist_index = 0
+    let paused = mpris_snapshot(s)
+    assert paused.playback_status == "Paused"
+    assert paused.title == "Fallback.mkv"
+    assert paused.artists.len() == 0 && paused.album == "" && paused.art_url == ""
+    assert paused.length_us == 0 && paused.position_us == 0
+    assert !paused.can_seek && !paused.can_next && !paused.can_prev
+    assert paused.can_play && paused.can_pause
+    assert close(paused.volume, 1.0) && close(paused.rate, 1.0)
+
+    s.state.idle = true
+    let stopped = mpris_snapshot(s)
+    assert stopped.playback_status == "Stopped"
+    assert stopped.track_id == mpris.NO_TRACK
+    assert !stopped.can_play && !stopped.can_pause
+
+    s.state.idle = false
+    s.state.paused = false
+    s.state.volume = -20.0
+    s.state.duration = 10.0
+    s.state.time_pos = 99.0
+    s.state.speed = 0.5
+    s.state.playlist_count = 3
+    s.state.playlist_index = 2
+    s.mpris_loop_status = "bogus"
+    s.mpris_track_num = 0
+    let clamped = mpris_snapshot(s)
+    assert clamped.playback_status == "Playing"
+    assert close(clamped.volume, 0.0)
+    assert clamped.length_us == 10_000_000 && clamped.position_us == 10_000_000
+    assert clamped.can_seek && !clamped.can_next && clamped.can_prev
+    assert clamped.loop_status == "None"
+    assert clamped.track_id == "/org/mpris/MediaPlayer2/Track/1"
+    assert close(clamped.rate, 0.5)
+}
+
+test "player: mpris command mapping to controller actions" {
+    let s = Session.new(look.Theme {}, 0)
+    s.state.idle = false
+    s.state.paused = false
+
+    // Play/Pause/PlayPause depend on playback state and are no-ops when idle.
+    assert mpris_action_for(mpris.MprisCommand.Play, s) is .None
+    match mpris_action_for(mpris.MprisCommand.Pause, s) {
+        .Some(.TogglePause) => {}
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.PlayPause, s) {
+        .Some(.TogglePause) => {}
+        _ => assert false,
+    }
+    s.state.paused = true
+    match mpris_action_for(mpris.MprisCommand.Play, s) {
+        .Some(.TogglePause) => {}
+        _ => assert false,
+    }
+    assert mpris_action_for(mpris.MprisCommand.Pause, s) is .None
+    match mpris_action_for(mpris.MprisCommand.PlayPause, s) {
+        .Some(.TogglePause) => {}
+        _ => assert false,
+    }
+    s.state.idle = true
+    assert mpris_action_for(mpris.MprisCommand.Play, s) is .None
+    assert mpris_action_for(mpris.MprisCommand.Pause, s) is .None
+    assert mpris_action_for(mpris.MprisCommand.PlayPause, s) is .None
+    s.state.idle = false
+    s.state.paused = false
+
+    match mpris_action_for(mpris.MprisCommand.Next, s) {
+        .Some(.Next) => {}
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.Previous, s) {
+        .Some(.Previous) => {}
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.Seek(2_500_000), s) {
+        .Some(.SeekBy(d)) => assert close(d, 2.5),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.Seek(-1_000_000), s) {
+        .Some(.SeekBy(d)) => assert close(d, -1.0),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.SetPosition(42_000_000.0), s) {
+        .Some(.SeekTo(t)) => assert close(t, 42.0),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.SetPosition(-5.0), s) {
+        .Some(.SeekTo(t)) => assert close(t, 0.0),
+        _ => assert false,
+    }
+    assert mpris_action_for(mpris.MprisCommand.SetPosition(std.f64.NAN), s) is .None
+    match mpris_action_for(mpris.MprisCommand.SetVolume(0.5), s) {
+        .Some(.SetVolume(v)) => assert close(v, 50.0),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.SetVolume(1.5), s) {
+        .Some(.SetVolume(v)) => assert close(v, 100.0),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.SetVolume(-0.2), s) {
+        .Some(.SetVolume(v)) => assert close(v, 0.0),
+        _ => assert false,
+    }
+    assert mpris_action_for(mpris.MprisCommand.SetVolume(std.f64.NAN), s) is .None
+
+    // SetRate emits the delta to the clamped controller speed range.
+    s.state.speed = 1.0
+    match mpris_action_for(mpris.MprisCommand.SetRate(2.0), s) {
+        .Some(.SpeedBy(d)) => assert close(d, 1.0),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.SetRate(0.1), s) {
+        .Some(.SpeedBy(d)) => assert close(d, -0.75),
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.SetRate(9.0), s) {
+        .Some(.SpeedBy(d)) => assert close(d, 3.0),
+        _ => assert false,
+    }
+    assert mpris_action_for(mpris.MprisCommand.SetRate(1.0), s) is .None
+    assert mpris_action_for(mpris.MprisCommand.SetRate(0.0), s) is .None
+    assert mpris_action_for(mpris.MprisCommand.SetRate(std.f64.NAN), s) is .None
+    s.state.speed = 0.0
+    match mpris_action_for(mpris.MprisCommand.SetRate(1.5), s) {
+        .Some(.SpeedBy(d)) => assert close(d, 0.5),
+        _ => assert false,
+    }
+
+    // Fullscreen only toggles when the requested state differs.
+    s.state.fullscreen = false
+    match mpris_action_for(mpris.MprisCommand.SetFullscreen(true), s) {
+        .Some(.ToggleFullscreen) => {}
+        _ => assert false,
+    }
+    assert mpris_action_for(mpris.MprisCommand.SetFullscreen(false), s) is .None
+    s.state.fullscreen = true
+    assert mpris_action_for(mpris.MprisCommand.SetFullscreen(true), s) is .None
+    match mpris_action_for(mpris.MprisCommand.SetFullscreen(false), s) {
+        .Some(.ToggleFullscreen) => {}
+        _ => assert false,
+    }
+    match mpris_action_for(mpris.MprisCommand.Quit, s) {
+        .Some(.Quit) => {}
+        _ => assert false,
+    }
+    assert mpris_action_for(mpris.MprisCommand.Stop, s) is .None
+    assert mpris_action_for(mpris.MprisCommand.Raise, s) is .None
+    assert mpris_action_for(mpris.MprisCommand.Shuffle(true), s) is .None
+    assert mpris_action_for(mpris.MprisCommand.LoopStatus("Track"), s) is .None
+    assert mpris_action_for(mpris.MprisCommand.OpenUri("https://example.com/a.mp4"), s) is .None
+}
+
+test "player: mpris loop and shuffle map to mpv properties and commands" {
+    assert normalize_loop_status("None") == "None"
+    assert normalize_loop_status("Track") == "Track"
+    assert normalize_loop_status("Playlist") == "Playlist"
+    assert normalize_loop_status("bogus") == "None"
+
+    match mpris_loop_properties("None") {
+        .Some(p) => {
+            assert p.len() == 2
+            assert p[0].0 == "loop-file" && p[0].1 == "no"
+            assert p[1].0 == "loop-playlist" && p[1].1 == "no"
+        }
+        .None => assert false,
+    }
+    match mpris_loop_properties("Track") {
+        .Some(p) => {
+            assert p.len() == 2
+            assert p[0].0 == "loop-file" && p[0].1 == "inf"
+            assert p[1].0 == "loop-playlist" && p[1].1 == "no"
+        }
+        .None => assert false,
+    }
+    match mpris_loop_properties("Playlist") {
+        .Some(p) => {
+            assert p.len() == 2
+            assert p[0].0 == "loop-file" && p[0].1 == "no"
+            assert p[1].0 == "loop-playlist" && p[1].1 == "inf"
+        }
+        .None => assert false,
+    }
+    assert mpris_loop_properties("bogus") is .None
+    assert mpris_shuffle_command(true) == "playlist-shuffle"
+    assert mpris_shuffle_command(false) == "playlist-unshuffle"
+}
+
+test "player: mpris inhibit predicate and wait timeout cap" {
+    let s = Session.new(look.Theme {}, 0)
+    assert !mpris_should_inhibit(s)
+    s.state.idle = false
+    assert !mpris_should_inhibit(s)
+    s.loaded_any = true
+    assert mpris_should_inhibit(s)
+    s.state.paused = true
+    assert !mpris_should_inhibit(s)
+    s.state.paused = false
+    s.state.idle = true
+    assert !mpris_should_inhibit(s)
+
+    let w = Session.new(look.Theme {}, 0)
+    w.state.idle = true
+    // Idle keeps controls visible, so the base wait is IDLE_WAIT_SECONDS.
+    assert close(w.wait_timeout(0, true), IDLE_WAIT_SECONDS)
+    w.mpris_active = true
+    assert close(w.wait_timeout(0, true), MPRIS_WAIT_SECONDS)
+    assert MPRIS_WAIT_SECONDS <= 0.1
+}
+
+test "player: attach_mpris without a bus leaves the session disabled" {
+    provide { std.sys.Env.Test, std.sys.Unix.Live, std.sys.Net.Live, std.sys.Poll.Live } {
+        std.sys.Env.Test.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/blood-mp-test-bus")
+        defer std.sys.Env.Test.unset("DBUS_SESSION_BUS_ADDRESS")
+        let s = Session.new(look.Theme {}, 0)
+        assert !s.attach_mpris()
+        assert s.mpris is .None
+        assert !s.mpris_active
+        assert !s.mpris_inhibit_active
+        s.shutdown_mpris()
+        assert s.mpris is .None
     }
 }

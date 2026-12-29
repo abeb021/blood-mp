@@ -35,9 +35,10 @@ pub const TOK_SUB_DELAY: u64 = 25
 pub const TOK_SUB_TEXT: u64 = 26
 pub const TOK_SUB_START: u64 = 27
 pub const TOK_SUB_END: u64 = 28
+pub const TOK_METADATA: u64 = 29
 
 /// (token, property name, mpv format) pairs observed once per player.
-pub const OBSERVED: [(u64, str, i32); 28] = [
+pub const OBSERVED: [(u64, str, i32); 29] = [
     (TOK_TIME_POS, "time-pos", mpv.FORMAT_DOUBLE),
     (TOK_DURATION, "duration", mpv.FORMAT_DOUBLE),
     (TOK_PAUSE, "pause", mpv.FORMAT_STRING),
@@ -66,6 +67,7 @@ pub const OBSERVED: [(u64, str, i32); 28] = [
     (TOK_SUB_TEXT, "sub-text", mpv.FORMAT_STRING),
     (TOK_SUB_START, "sub-start", mpv.FORMAT_DOUBLE),
     (TOK_SUB_END, "sub-end", mpv.FORMAT_DOUBLE),
+    (TOK_METADATA, "metadata", mpv.FORMAT_STRING),
 ]
 
 // ---------------------------------------------------------------------------
@@ -1218,6 +1220,173 @@ pub fn mpv_config_safe(text: str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// MPRIS mapping and state (pure helpers; no D-Bus or mpv calls)
+// ---------------------------------------------------------------------------
+
+/// Parsed media tags from mpv's `metadata` property JSON.
+@derive(Eq, Show)
+pub struct MediaMetadata {
+    pub title: str = ""
+    pub artists: Vec<str> = []
+    pub album: str = ""
+}
+
+/// Split a metadata artist string on `;` and trim/drop empty entries. A plain
+/// artist name (the common case) yields a one-element list.
+pub fn split_artists(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in raw.split(";") {
+        let trimmed = std.text.trim(part)
+        if trimmed != "" {
+            out.push(trimmed.clone())
+        }
+    }
+    out
+}
+
+priv fn metadata_inner(text: str) -> Option<MediaMetadata> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let scan = std.json.Cursor.new(bytes)
+    let .Some(c) = scan.next_doc()? else { return .None }
+    if !scan.at_end() { return .None }
+    let meta = MediaMetadata {}
+    let seen_title = false
+    let seen_artist = false
+    let seen_album = false
+    loop {
+        let next = c.next_field()?
+        let .Some(field) = next else { break }
+        let key = field.key_str()?
+        let lower = std.text.lower(key)
+        let is_str = match field.value.kind()? {
+            .Str => true,
+            _ => false,
+        }
+        if !is_str { continue }
+        let value = field.value.as_str()?
+        if value == "" { continue }
+        if !seen_title && lower == "title" {
+            seen_title = true
+            meta.title = value.clone()
+        } else if !seen_artist && lower == "artist" {
+            seen_artist = true
+            meta.artists = split_artists(value)
+        } else if !seen_album && lower == "album" {
+            seen_album = true
+            meta.album = value.clone()
+        }
+    }
+    .Some(meta)
+}
+
+/// Parse mpv's `metadata` JSON object and extract `title`, `artist` and
+/// `album` case-insensitively (first non-empty occurrence wins). Malformed
+/// JSON, trailing garbage or a non-object yields `None`.
+pub fn parse_metadata(text: str) -> Option<MediaMetadata> {
+    match try metadata_inner(text) {
+        .Ok(v) => v,
+        .Err(_) => .None,
+    }
+}
+
+/// Normalize an MPRIS LoopStatus string to the three valid values.
+pub fn normalize_loop_status(status: str) -> str {
+    if status == "Track" || status == "Playlist" {
+        status.clone()
+    } else {
+        "None"
+    }
+}
+
+/// mpv property updates for an MPRIS LoopStatus value, or `None` for invalid
+/// input. Track loops the current file; Playlist loops the whole playlist.
+pub fn mpris_loop_properties(status: str) -> Option<Vec<(str, str)>> {
+    let out: Vec<(str, str)> = []
+    if status == "None" {
+        out.push(("loop-file", "no"))
+        out.push(("loop-playlist", "no"))
+    } else if status == "Track" {
+        out.push(("loop-file", "inf"))
+        out.push(("loop-playlist", "no"))
+    } else if status == "Playlist" {
+        out.push(("loop-file", "no"))
+        out.push(("loop-playlist", "inf"))
+    } else {
+        return .None
+    }
+    .Some(out)
+}
+
+/// mpv command for the MPRIS Shuffle property.
+pub fn mpris_shuffle_command(on: bool) -> str {
+    if on { "playlist-shuffle" } else { "playlist-unshuffle" }
+}
+
+/// Speed range accepted by the controller's `SpeedBy` action.
+pub const MPRIS_MIN_SPEED: f64 = 0.25
+pub const MPRIS_MAX_SPEED: f64 = 4.0
+/// Idle wait cap while MPRIS is connected so media keys respond promptly.
+pub const MPRIS_WAIT_SECONDS: f64 = 0.1
+
+/// Map a playback MPRIS command to the controller action the runtime should
+/// execute (pure, from the session's current playback state). Returns `None`
+/// for no-ops, invalid values, and commands handled directly by the runtime
+/// (`Stop`, `LoopStatus`, `Shuffle`, `OpenUri`, `Raise`).
+pub fn mpris_action_for(cmd: mpris.MprisCommand, s: Session) -> Option<controller.Action> {
+    let paused = s.state.paused
+    let fullscreen = s.state.fullscreen
+    let idle = s.state.idle
+    let speed = s.state.speed
+    match cmd {
+        .Play => {
+            if !idle && paused { .Some(controller.Action.TogglePause) } else { .None }
+        }
+        .Pause => {
+            if !idle && !paused { .Some(controller.Action.TogglePause) } else { .None }
+        }
+        .PlayPause => {
+            if !idle { .Some(controller.Action.TogglePause) } else { .None }
+        }
+        .Next => .Some(controller.Action.Next),
+        .Previous => .Some(controller.Action.Previous),
+        .Seek(offset_us) => .Some(controller.Action.SeekBy(offset_us.to_f64() / 1_000_000.0)),
+        .SetPosition(position_us) => {
+            if position_us.is_finite() {
+                .Some(controller.Action.SeekTo(std.f64.max(position_us, 0.0) / 1_000_000.0))
+            } else {
+                .None
+            }
+        }
+        .SetVolume(volume) => {
+            if volume.is_finite() {
+                .Some(controller.Action.SetVolume(std.f64.clamp(volume, 0.0, 1.0) * 100.0))
+            } else {
+                .None
+            }
+        }
+        .SetRate(rate) => {
+            if rate.is_finite() && rate > 0.0 {
+                let current = if speed.is_finite() && speed > 0.0 { speed } else { 1.0 }
+                let target = std.f64.clamp(rate, MPRIS_MIN_SPEED, MPRIS_MAX_SPEED)
+                let delta = target - current
+                if delta > -1.0e-9 && delta < 1.0e-9 {
+                    .None
+                } else {
+                    .Some(controller.Action.SpeedBy(delta))
+                }
+            } else {
+                .None
+            }
+        }
+        .SetFullscreen(on) => {
+            if on != fullscreen { .Some(controller.Action.ToggleFullscreen) } else { .None }
+        }
+        .Quit => .Some(controller.Action.Quit),
+        _ => .None,
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Session and event loop
 // ---------------------------------------------------------------------------
 
@@ -1335,6 +1504,25 @@ pub struct Session {
 
     // ---- Window title ----
     pub window_title: str = TITLE
+
+    // ---- MPRIS / D-Bus ----
+    /// Connected MPRIS endpoint (`.None` when unavailable or disabled).
+    pub mpris: Option<mpris.Mpris> = .None
+    /// True while the MPRIS connection is live and polled by the run loop.
+    pub mpris_active: bool = false
+    /// Last inhibit state requested from ScreenSaver (avoids repeated calls).
+    pub mpris_inhibit_active: bool = false
+    /// MPRIS LoopStatus mirrored to mpv loop-file/loop-playlist.
+    pub mpris_loop_status: str = "None"
+    /// MPRIS Shuffle mirrored to mpv playlist-shuffle/playlist-unshuffle.
+    pub mpris_shuffle: bool = false
+    /// Monotonic track id suffix; increments when the media path changes.
+    pub mpris_track_num: u64 = 1
+    /// Last parsed media metadata tags for MPRIS.
+    pub mpris_title: str = ""
+    pub mpris_artists: Vec<str> = []
+    pub mpris_album: str = ""
+    pub mpris_art_url: str = ""
 }
 
 pub fn Session.new(theme: look.Theme, now_ns: u64) -> Session {
@@ -1372,6 +1560,117 @@ pub fn Session.configure(
     }
     s.home = home.clone()
     blood_mp.apply_config_state(mut s.state, cfg)
+}
+
+priv fn same_str_vec(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// Parse observed `metadata` JSON into the session's MPRIS metadata fields.
+/// Returns true when a field changed. Malformed JSON leaves the fields as-is.
+pub fn Session.apply_metadata(mut s: Session, text: str) -> bool {
+    let .Some(meta) = parse_metadata(text) else { return false }
+    let changed = s.mpris_title != meta.title
+        || s.mpris_album != meta.album
+        || !same_str_vec(s.mpris_artists, meta.artists)
+    s.mpris_title = meta.title
+    s.mpris_artists = meta.artists
+    s.mpris_album = meta.album
+    changed
+}
+
+/// Clear MPRIS metadata when mpv unsets the `metadata` property.
+pub fn Session.clear_metadata(mut s: Session) -> bool {
+    let changed = s.mpris_title != "" || s.mpris_album != "" || s.mpris_artists.len() != 0
+    s.mpris_title = ""
+    s.mpris_artists.clear()
+    s.mpris_album = ""
+    changed
+}
+
+/// Update `media_path`, bumping the MPRIS track id when moving to a different
+/// non-empty media path. Returns true when the path changed.
+pub fn Session.note_media_path(mut s: Session, path: str) -> bool {
+    if path == s.media_path { return false }
+    if s.media_path != "" {
+        s.mpris_track_num = s.mpris_track_num.saturating_add(1)
+    }
+    s.media_path = path.clone()
+    true
+}
+
+/// MPRIS playback status derived from the runtime state.
+pub fn mpris_playback_status(s: Session) -> str {
+    if s.state.idle {
+        "Stopped"
+    } else if s.state.paused {
+        "Paused"
+    } else {
+        "Playing"
+    }
+}
+
+/// D-Bus object path identifying the current track (or `mpris.NO_TRACK`).
+pub fn mpris_track_path(s: Session) -> str {
+    if s.state.idle { return mpris.NO_TRACK.clone() }
+    let n = if s.mpris_track_num == 0 { 1 } else { s.mpris_track_num }
+    "/org/mpris/MediaPlayer2/Track/${n}"
+}
+
+priv fn seconds_to_micros(value: f64) -> i64 {
+    if !value.is_finite() || value <= 0.0 { return 0 }
+    let scaled = value * 1_000_000.0
+    if !scaled.is_finite() { return 0 }
+    std.f64.min(scaled, 9_000_000_000_000_000.0).round().to_i64()
+}
+
+/// Build the full MPRIS `PlayerState` snapshot from the runtime state and
+/// parsed media metadata (pure; no I/O).
+pub fn mpris_snapshot(s: Session) -> mpris.PlayerState {
+    let ps = mpris.PlayerState {}
+    ps.playback_status = mpris_playback_status(s)
+
+    let meta_title = std.text.trim(s.mpris_title)
+    ps.title = if meta_title != "" { s.mpris_title.clone() } else { s.state.title.clone() }
+    for a in s.mpris_artists {
+        ps.artists.push(a.clone())
+    }
+    ps.album = s.mpris_album.clone()
+    ps.art_url = s.mpris_art_url.clone()
+    ps.track_id = mpris_track_path(s)
+
+    let length = seconds_to_micros(s.state.duration)
+    ps.length_us = length
+    let position = seconds_to_micros(s.state.time_pos)
+    ps.position_us = if length > 0 && position > length { length } else { position }
+
+    if s.state.volume.is_finite() {
+        ps.volume = std.f64.clamp(s.state.volume / 100.0, 0.0, 1.0)
+    } else {
+        ps.volume = 1.0
+    }
+    ps.loop_status = normalize_loop_status(s.mpris_loop_status)
+    ps.shuffle = s.mpris_shuffle
+    ps.can_play = !s.state.idle
+    ps.can_pause = !s.state.idle
+    ps.can_seek = s.state.duration.is_finite() && s.state.duration > 0.0
+    ps.can_next = s.state.enabled(controller.Target.Next)
+    ps.can_prev = s.state.enabled(controller.Target.Previous)
+    ps.can_quit = true
+    ps.can_control = true
+    ps.rate = if s.state.speed.is_finite() && s.state.speed > 0.0 { s.state.speed } else { 1.0 }
+    ps.fullscreen = s.state.fullscreen
+    ps
+}
+
+/// True when ScreenSaver should be inhibited: media is loaded and actively
+/// playing (not idle, not paused).
+pub fn mpris_should_inhibit(s: Session) -> bool {
+    s.loaded_any && !s.state.idle && !s.state.paused
 }
 
 /// Record fresh user/playback activity and clear an explicit user hide.
@@ -1476,6 +1775,9 @@ pub fn Session.wait_timeout(s: Session, now_ns: u64, want_visible: bool) -> f64 
         }
         let remaining = (due - now_ns).to_f64() / 1_000_000_000.0
         if remaining < timeout { timeout = remaining }
+    }
+    if s.mpris_active && timeout > MPRIS_WAIT_SECONDS {
+        timeout = MPRIS_WAIT_SECONDS
     }
     timeout
 }
@@ -1927,7 +2229,7 @@ pub fn Session.load_media_cues(mut s: Session, path: str) needs { std.sys.Fs } {
 /// Process a path change observed from mpv: reset cues/sidecar state, close the
 /// study panel and load sidecar subtitles.
 pub fn Session.process_media_path(mut s: Session, path: str, now_ns: u64) needs { std.sys.Fs } {
-    s.media_path = path.clone()
+    let _ = s.note_media_path(path)
     s.media_pending = false
     if s.state.study_open {
         s.state.study_open = false
@@ -2110,9 +2412,13 @@ pub fn Session.handle_text(mut s: Session, token: u64, value: str, now_ns: u64) 
         if changed { s.mark_dirty() }
         return
     }
+    if token == TOK_METADATA {
+        let _ = s.apply_metadata(value)
+        return
+    }
     if token == TOK_PATH {
         if value != s.media_path {
-            s.media_path = value.clone()
+            let _ = s.note_media_path(value)
             s.media_pending = true
         }
         return
@@ -2259,6 +2565,10 @@ pub fn Session.handle_unset(mut s: Session, token: u64) {
     }
     if token == TOK_SUB_TEXT {
         s.finish_live_cue()
+        return
+    }
+    if token == TOK_METADATA {
+        let _ = s.clear_metadata()
         return
     }
     if token == TOK_PATH {
@@ -2485,6 +2795,173 @@ priv fn prompt_submit_runtime(mut s: Session, p: mpv.Player, raw: str) -> str ne
     let code = mpv.Player.command(p, ["loadfile", path.clone(), "replace"])
     if code < 0 { return "mpv command failed: ${mpv.error_text(code)}" }
     ""
+}
+
+/// Connect to the session bus and attach MPRIS to `s` best-effort. Returns
+/// true when a connection was established; no bus leaves the session
+/// unchanged (no error, no startup failure).
+pub fn Session.attach_mpris(mut s: Session) -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    match mpris.Mpris.connect() {
+        .Some(m) => {
+            s.mpris = .Some(m)
+            s.mpris_active = true
+            true
+        }
+        .None => false,
+    }
+}
+
+/// Disable ScreenSaver inhibition and close the MPRIS connection. Safe to call
+/// when MPRIS was never attached or already shut down.
+pub fn Session.shutdown_mpris(mut s: Session) needs { std.sys.Net, std.sys.Poll } {
+    let opt = move s.mpris
+    s.mpris = .None
+    match opt {
+        .Some(m) => {
+            m.inhibit(false)
+            m.close()
+        }
+        .None => {}
+    }
+    s.mpris_active = false
+    s.mpris_inhibit_active = false
+}
+
+/// Apply one MPRIS command to the session/player. Returns true when the
+/// command asked the player to quit.
+pub fn Session.apply_mpris_command(
+    mut s: Session,
+    p: mpv.Player,
+    cmd: mpris.MprisCommand,
+    now_ns: u64,
+) -> bool needs { mpv.Lib, std.Unsafe, std.sys.Fs } {
+    let quit = false
+    match cmd {
+        .Raise => {}
+        .Stop => {
+            let pause_code = mpv.Player.command(p, ["set", "pause", "yes"])
+            let seek_code = mpv.Player.command(p, ["seek", "0", "absolute+exact"])
+            s.state.paused = true
+            s.state.time_pos = 0.0
+            if pause_code < 0 || seek_code < 0 {
+                let code = if pause_code < 0 { pause_code } else { seek_code }
+                let text = mpv.error_text(code)
+                s.last_error = "mpv command failed: ${text}"
+                s.state.error = "Command failed: ${text}"
+            } else {
+                s.last_error = ""
+                s.state.error = ""
+            }
+            s.touch(now_ns)
+            s.mark_dirty()
+        }
+        .LoopStatus(status) => {
+            match mpris_loop_properties(status) {
+                .Some(props) => {
+                    let failed = false
+                    let fail_code = 0
+                    for pair in props {
+                        let code = mpv.Player.set_property(p, pair.0, pair.1)
+                        if code < 0 && !failed {
+                            failed = true
+                            fail_code = code
+                        }
+                    }
+                    if failed {
+                        let msg = "mpv property failed: ${mpv.error_text(fail_code)}"
+                        s.last_error = msg.clone()
+                        s.state.error = msg
+                    } else {
+                        s.mpris_loop_status = normalize_loop_status(status)
+                        s.last_error = ""
+                        s.state.error = ""
+                    }
+                    s.touch(now_ns)
+                    s.mark_dirty()
+                }
+                .None => {}
+            }
+        }
+        .Shuffle(on) => {
+            let ok = s.run_mpv_command(p, [mpris_shuffle_command(on)])
+            if ok {
+                s.mpris_shuffle = on
+            }
+            s.touch(now_ns)
+            s.mark_dirty()
+        }
+        .OpenUri(uri) => {
+            let trimmed = std.text.trim(uri)
+            if trimmed != "" {
+                let target = match library.file_url_to_path(trimmed) {
+                    .Some(path) => path,
+                    .None => trimmed.clone(),
+                }
+                let err = prompt_submit_runtime(mut s, p, target)
+                if err != "" {
+                    s.last_error = err.clone()
+                    s.state.error = err
+                } else {
+                    s.last_error = ""
+                    s.state.error = ""
+                }
+            }
+            s.touch(now_ns)
+            s.mark_dirty()
+        }
+        other => {
+            match mpris_action_for(other, s) {
+                .Some(action) => {
+                    quit = s.execute(p, action)
+                    s.touch(now_ns)
+                    s.mark_dirty()
+                }
+                .None => {}
+            }
+        }
+    }
+    quit
+}
+
+/// Poll MPRIS for commands, execute them, publish the current player state and
+/// update ScreenSaver inhibition. Returns true when a command requested quit.
+/// Does nothing when MPRIS is not attached.
+pub fn Session.mpris_tick(
+    mut s: Session,
+    p: mpv.Player,
+    now_ns: u64,
+) -> bool needs { mpv.Lib, std.Unsafe, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let quit = false
+    let opt = move s.mpris
+    s.mpris = .None
+    match opt {
+        .Some(m) => {
+            let cmds = m.poll(0)
+            for c in move cmds {
+                if !quit && s.apply_mpris_command(p, c, now_ns) {
+                    quit = true
+                }
+            }
+            if m.is_connected() {
+                s.mpris_active = true
+                let ps = mpris_snapshot(s)
+                m.set_state(ps, true)
+                let want_inhibit = mpris_should_inhibit(s)
+                if want_inhibit != s.mpris_inhibit_active {
+                    m.inhibit(want_inhibit)
+                    s.mpris_inhibit_active = want_inhibit
+                }
+                s.mpris = .Some(m)
+            } else {
+                s.mpris_active = false
+                s.mpris_inhibit_active = false
+            }
+        }
+        .None => {
+            s.mpris_active = false
+        }
+    }
+    quit
 }
 
 priv fn resume_accept_runtime(mut s: Session, p: mpv.Player, t: f64) -> str needs { mpv.Lib, std.Unsafe, std.sys.Fs } {
@@ -2893,8 +3370,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             s.state.idle = false
             match mpv.Player.get_property(p, "path") {
                 .Some(raw) => {
-                    if raw != s.media_path {
-                        s.media_path = raw
+                    if s.note_media_path(raw) {
                         s.media_pending = true
                     }
                 }
@@ -2983,8 +3459,10 @@ priv fn sync_overlay(mut s: Session, p: mpv.Player, now_ns: u64) needs { mpv.Lib
 /// playback fails. Fades are driven by `std.sys.Clock`; the overlay is
 /// redrawn only when rendered state changes (time-only updates are coalesced),
 /// and the wait timeout follows fade animation, the auto-hide deadline and any
-/// pending throttled render. mpv events wake the wait immediately.
-pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe, std.sys.Clock, std.sys.Fs } {
+/// pending throttled render. mpv events wake the wait immediately. When MPRIS
+/// is attached the loop polls it non-blocking, publishes state, and caps the
+/// wait at `MPRIS_WAIT_SECONDS` so media keys respond promptly.
+pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     let start = std.sys.Clock.now()
     s.last_activity_ns = start
     if s.config_path is .Some(_) && s.last_config_check_ns == 0 {
@@ -3007,6 +3485,9 @@ pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe
         s.maybe_reload_config(p, now)
         s.save_resume(now, false)
         s.enforce_loop(p)
+        if s.mpris_tick(p, now) {
+            break Outcome.Ok
+        }
 
         let want_visible = s.want_visible(now)
         s.advance(dt, want_visible)
@@ -3048,6 +3529,7 @@ pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe
         }
     }
     s.save_resume(std.sys.Clock.now(), true)
+    s.shutdown_mpris()
     let _ = s.overlay.sync(p, s.state)
     outcome
 }
