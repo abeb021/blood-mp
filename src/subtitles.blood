@@ -1,0 +1,1070 @@
+/// Pure subtitle/dialogue study helpers: SRT/VTT/ASS parsing, sidecar discovery,
+/// cue search and replay timing. Nothing here touches mpv or FFI; only
+/// `load_cues` and `load_sidecar` need `std.sys.Fs`.
+///
+/// Display text is normalized to a single line: ASS override blocks `{...}` and
+/// HTML/VTT tags `<...>` are removed, `\N`/`\n`/`\h` and line breaks become
+/// spaces, common HTML entities (plus numeric entities) are decoded, and runs
+/// of whitespace are collapsed. Parsers keep file order, skip malformed or
+/// empty cues, and bound their output: at most `MAX_CUES` cues, each text at
+/// most `MAX_CUE_BYTES` UTF-8 bytes.
+namespace subtitles
+
+/// Maximum number of cues kept from one file; later cues are dropped.
+pub const MAX_CUES: u64 = 5000
+/// Maximum display text length per cue, in UTF-8 bytes.
+pub const MAX_CUE_BYTES: u64 = 512
+/// Default search result limit used when `search` receives `0`.
+pub const DEFAULT_SEARCH_LIMIT: u64 = 50
+/// Hard upper bound for `search` limits.
+pub const MAX_SEARCH_LIMIT: u64 = 200
+/// Lead-in before a cue start when replaying a line, in seconds.
+pub const REPLAY_LEAD_SECONDS: f64 = 0.25
+/// Largest timestamp accepted by parsers and `format_time` (359999:59:59).
+pub const MAX_TIME_SECONDS: f64 = 1295999999.0
+
+const UTF8_BOM: str = "\u{FEFF}"
+
+/// One displayable subtitle cue. Times are seconds from media start.
+/// `text` is normalized single-line display text (see the namespace docs).
+@derive(Eq, Show)
+pub struct Cue {
+    pub start: f64
+    pub end: f64
+    pub text: str
+}
+
+/// One search result. `cue_index` is the zero-based index in the `Vec` passed
+/// to `search`, even when results are ordered by start time.
+@derive(Eq, Show)
+pub struct SearchHit {
+    pub cue_index: u64
+    pub start: f64
+    pub end: f64
+    pub text: str
+}
+
+@derive(Copy)
+priv struct TimeSpan {
+    start: f64
+    end: f64
+}
+
+@derive(Copy)
+priv struct AssLayout {
+    start_col: u64
+    end_col: u64
+    text_col: u64
+    count: u64
+}
+
+// ---- Text cleanup -----------------------------------------------------------------
+
+/// Strip leading UTF-8 BOM; returns an owned string.
+priv fn strip_bom(text: str) -> str {
+    if text.starts_with(UTF8_BOM) {
+        text[3..].clone()
+    } else {
+        text.clone()
+    }
+}
+
+/// Strip BOM, normalize CRLF/CR to LF, and split into lines.
+priv fn normalized_lines(text: str) -> Vec<str> {
+    let body = strip_bom(text)
+    let lf = std.text.replace(body, "\r\n", "\n")
+    let plain = std.text.replace(lf, "\r", "\n")
+    std.text.lines(plain)
+}
+
+/// Decode HTML numeric entity body (after `#`) into a Unicode scalar.
+priv fn numeric_entity(body: str) -> Option<u32> {
+    if body.len() == 0 { return .None }
+    let n: u64 = 0
+    if body.byte(0) == 'x' || body.byte(0) == 'X' {
+        if body.len() < 2 || body.len() > 8 { return .None }
+        for i in 1..body.len() {
+            let b = body.byte(i)
+            let d = if std.text.is_ascii_digit(b) {
+                (b - '0').to_u64()
+            } else if b >= 'a' && b <= 'f' {
+                (b - 'a' + 10).to_u64()
+            } else if b >= 'A' && b <= 'F' {
+                (b - 'A' + 10).to_u64()
+            } else {
+                return .None
+            }
+            n = n * 16 + d
+        }
+    } else {
+        if body.len() > 8 { return .None }
+        for i in 0..body.len() {
+            let b = body.byte(i)
+            if !std.text.is_ascii_digit(b) { return .None }
+            n = n * 10 + (b - '0').to_u64()
+        }
+    }
+    if n == 0 || n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF) { return .None }
+    .Some(n.to_u32())
+}
+
+/// Decode common named and numeric HTML entities in one pass. Unknown
+/// entities are left verbatim, and `&amp;lt;` decodes to `&lt;`, not `<`.
+priv fn decode_entities(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let b = s.byte(i)
+        if b != '&' {
+            out.push_byte(b)
+            i += 1
+            continue
+        }
+        let semi: u64 = n
+        let limit = if i + 14 < n { i + 14 } else { n }
+        let j = i + 1
+        while j < limit {
+            let c = s.byte(j)
+            if c == ';' {
+                semi = j
+                break
+            }
+            if c == '&' || c == '<' || c == '>' || c == ' ' || c == '\t' {
+                break
+            }
+            j += 1
+        }
+        if semi >= n {
+            out.push_byte('&')
+            i += 1
+            continue
+        }
+        let name = s[i + 1..semi]
+        if name == "amp" {
+            out.push_byte('&')
+            i = semi + 1
+        } else if name == "lt" {
+            out.push_byte('<')
+            i = semi + 1
+        } else if name == "gt" {
+            out.push_byte('>')
+            i = semi + 1
+        } else if name == "quot" {
+            out.push_byte('"')
+            i = semi + 1
+        } else if name == "apos" {
+            out.push_byte('\'')
+            i = semi + 1
+        } else if name == "nbsp" {
+            out.push_byte(' ')
+            i = semi + 1
+        } else if name.len() > 1 && name.byte(0) == '#' {
+            match numeric_entity(name[1..]) {
+                .Some(cp) => {
+                    let _ = out.push_scalar(cp)
+                    i = semi + 1
+                },
+                .None => {
+                    out.push_byte('&')
+                    i += 1
+                },
+            }
+        } else {
+            out.push_byte('&')
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// If a tag-like `<...>` starts at `open_pos`, return the index of its `>`.
+/// Literal `<` (math, `<3`, unclosed) returns None and is preserved.
+priv fn html_tag_end(raw: str, open_pos: u64) -> Option<u64> {
+    let n = raw.len()
+    let j = open_pos + 1
+    if j >= n { return .None }
+    let first = raw.byte(j)
+    let k = j
+    if first == '/' { k = j + 1 }
+    if k >= n { return .None }
+    let c = raw.byte(k)
+    if std.text.is_ascii_digit(c) {
+        // VTT cue timestamp tag such as <00:00:01.000>: digits and clock
+        // punctuation only, with at least one colon. Keeps literal "<3" intact.
+        let e = k
+        let colon = false
+        while e < n {
+            let b = raw.byte(e)
+            if b == '>' {
+                if colon && e > k { return .Some(e) }
+                return .None
+            }
+            if b == ':' {
+                colon = true
+            } else if !(std.text.is_ascii_digit(b) || b == '.' || b == ',') {
+                return .None
+            }
+            e += 1
+        }
+        return .None
+    }
+    let tag_start = std.text.is_ascii_alpha(c) || c == '!' || c == '?'
+    if !tag_start { return .None }
+    let e = k + 1
+    while e < n {
+        let b = raw.byte(e)
+        if b == '>' { return .Some(e) }
+        if b == '<' { return .None }
+        e += 1
+    }
+    .None
+}
+
+priv fn is_break_tag(raw: str, open_pos: u64, close_pos: u64) -> bool {
+    if close_pos <= open_pos + 1 { return false }
+    let inner = std.text.lower(std.text.trim(raw[open_pos + 1..close_pos]))
+    if inner == "br" || inner == "br/" { return true }
+    inner.starts_with("br ") || inner.starts_with("br/")
+}
+
+/// Remove `{...}` ASS override blocks and `<...>` HTML/VTT tags, and turn
+/// `\N`, `\n`, `\h` into spaces. Tag/override removal happens before entity
+/// decoding so `&lt;i&gt;` stays literal text.
+priv fn strip_markup(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = raw.len()
+    let i: u64 = 0
+    while i < n {
+        let b = raw.byte(i)
+        if b == '{' {
+            let j = i + 1
+            while j < n && raw.byte(j) != '}' { j += 1 }
+            if j < n { i = j + 1 } else { i = n }
+        } else if b == '\\' && i + 1 < n {
+            let nb = raw.byte(i + 1)
+            if nb == 'N' || nb == 'n' || nb == 'h' {
+                out.push_byte(' ')
+                i += 2
+            } else {
+                out.push_byte(b)
+                i += 1
+            }
+        } else if b == '<' {
+            match html_tag_end(raw, i) {
+                .Some(e) => {
+                    if is_break_tag(raw, i, e) { out.push_byte(' ') }
+                    i = e + 1
+                },
+                .None => {
+                    out.push_byte(b)
+                    i += 1
+                },
+            }
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Collapse all whitespace/control runs to single spaces, drop a stray BOM or
+/// zero-width no-break space, and trim. UTF-8 is preserved byte-for-byte.
+priv fn normalize_spaces(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0
+    let pending = false
+    while i < n {
+        let b = s.byte(i)
+        // UTF-8 NBSP (U+00A0) counts as whitespace.
+        if b == 0xC2 && i + 1 < n && s.byte(i + 1) == 0xA0 {
+            pending = true
+            i += 2
+            continue
+        }
+        // Stray BOM (U+FEFF) is dropped.
+        if b == 0xEF && i + 2 < n && s.byte(i + 1) == 0xBB && s.byte(i + 2) == 0xBF {
+            i += 3
+            continue
+        }
+        let is_space = b <= 32 || b == 127
+        if is_space {
+            pending = true
+            i += 1
+            continue
+        }
+        if pending && out.len() > 0 { out.push_byte(' ') }
+        pending = false
+        out.push_byte(b)
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// UTF-8-safe truncation to `MAX_CUE_BYTES`.
+priv fn cap_text(text: str) -> str {
+    if text.len() <= MAX_CUE_BYTES { return text.clone() }
+    let cut = std.text.floor_char_boundary(text, MAX_CUE_BYTES)
+    if cut == 0 { return "" }
+    std.text.trim_end(text[..cut])
+}
+
+/// Clean one cue's raw text into display form (see namespace docs).
+pub fn clean_text(raw: str) -> str {
+    let stripped = strip_markup(raw)
+    let decoded = decode_entities(stripped)
+    let spaced = normalize_spaces(decoded)
+    cap_text(spaced)
+}
+
+/// Append a cleaned cue if valid, non-empty and under the cue cap.
+priv fn push_cue(mut out: Vec<Cue>, start: f64, end: f64, raw_text: str) -> bool {
+    if out.len() >= MAX_CUES { return false }
+    if !start.is_finite() || !end.is_finite() || end < start { return false }
+    let text = clean_text(raw_text)
+    if text == "" { return false }
+    out.push(Cue { start: start, end: end, text: text })
+    true
+}
+
+// ---- Timestamp parsing and formatting -------------------------------------------------
+
+/// Digits-only non-negative integer, bounded to 9 digits to avoid overflow.
+priv fn parse_digits(s: str) -> Option<u64> {
+    if s.len() == 0 || s.len() > 9 { return .None }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !std.text.is_ascii_digit(b) { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+priv fn pow10(n: u64) -> f64 {
+    let p = 1.0
+    for _ in 0..n { p = p * 10.0 }
+    p
+}
+
+/// Parse an unsigned decimal field `SS[.fff]` or `SS,fff`.
+priv fn parse_seconds_field(s: str) -> Option<(u64, f64)> {
+    if s.len() == 0 { return .None }
+    let sep_at: Option<u64> = .None
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '.' || b == ',' {
+            if sep_at is .Some(_) { return .None }
+            sep_at = .Some(i)
+        }
+    }
+    if sep_at is .Some(at) {
+        let .Some(whole) = parse_digits(s[..at]) else { return .None }
+        let fs = s[at + 1..]
+        if fs.len() == 0 || fs.len() > 9 { return .None }
+        let .Some(fv) = parse_digits(fs) else { return .None }
+        return .Some((whole, fv.to_f64() / pow10(fs.len())))
+    }
+    let .Some(whole) = parse_digits(s) else { return .None }
+    .Some((whole, 0.0))
+}
+
+/// Cue clock timestamp: `HH:MM:SS[.,]mmm` or `MM:SS[.,]mmm` (minutes may be
+/// any non-negative integer; seconds must be 00..59).
+priv fn parse_clock_seconds(token: str) -> Option<f64> {
+    let parts = std.text.split(token, ":")
+    let count = parts.len()
+    if count < 2 || count > 3 { return .None }
+    let .Some((sec_int, frac)) = parse_seconds_field(parts[count - 1]) else { return .None }
+    if sec_int >= 60 { return .None }
+    let secs = sec_int.to_f64() + frac
+    if count == 2 {
+        let .Some(mins) = parse_digits(parts[0]) else { return .None }
+        if mins > 600000 { return .None }
+        secs = secs + mins.to_f64() * 60.0
+    } else {
+        let .Some(mins) = parse_digits(parts[1]) else { return .None }
+        let .Some(hours) = parse_digits(parts[0]) else { return .None }
+        if mins >= 60 || hours > 100000 { return .None }
+        secs = secs + hours.to_f64() * 3600.0 + mins.to_f64() * 60.0
+    }
+    if !secs.is_finite() || secs > MAX_TIME_SECONDS { return .None }
+    .Some(secs)
+}
+
+/// ASS/SSA timestamp `H:MM:SS.cc` (fractional digits accepted, 1..9).
+priv fn parse_ass_time(token: str) -> Option<f64> {
+    let t = std.text.trim(token)
+    let parts = std.text.split(t, ":")
+    if parts.len() != 3 { return .None }
+    let .Some(hours) = parse_digits(parts[0]) else { return .None }
+    let .Some(mins) = parse_digits(parts[1]) else { return .None }
+    if mins >= 60 || hours > 100000 { return .None }
+    let .Some((sec_int, frac)) = parse_seconds_field(parts[2]) else { return .None }
+    if sec_int >= 60 { return .None }
+    let secs = hours.to_f64() * 3600.0 + mins.to_f64() * 60.0 + sec_int.to_f64() + frac
+    if !secs.is_finite() || secs > MAX_TIME_SECONDS { return .None }
+    .Some(secs)
+}
+
+/// Parse a standalone user timestamp: `42` (seconds), `42:18` (mm:ss),
+/// `1:02:03` (h:mm:ss) or `1:02:03.5` (fractions; comma accepted too).
+/// Returns seconds, or None for malformed or negative input.
+pub fn parse_timestamp(text: str) -> Option<f64> {
+    let t = std.text.trim(text)
+    if t == "" { return .None }
+    let parts = std.text.split(t, ":")
+    let count = parts.len()
+    if count > 3 { return .None }
+    let .Some((sec_int, frac)) = parse_seconds_field(parts[count - 1]) else { return .None }
+    let secs = sec_int.to_f64() + frac
+    if count == 1 {
+        if secs > MAX_TIME_SECONDS { return .None }
+        return .Some(secs)
+    }
+    if count == 2 {
+        if sec_int >= 60 { return .None }
+        let .Some(mins) = parse_digits(parts[0]) else { return .None }
+        if mins > 100000000 { return .None }
+        secs = secs + mins.to_f64() * 60.0
+    } else {
+        if sec_int >= 60 { return .None }
+        let .Some(mins) = parse_digits(parts[1]) else { return .None }
+        let .Some(hours) = parse_digits(parts[0]) else { return .None }
+        if mins >= 60 || hours > 100000 { return .None }
+        secs = secs + hours.to_f64() * 3600.0 + mins.to_f64() * 60.0
+    }
+    if !secs.is_finite() || secs > MAX_TIME_SECONDS { return .None }
+    .Some(secs)
+}
+
+/// Format seconds as `MM:SS` under one hour, else `h:mm:ss`. Negative,
+/// NaN and infinite inputs yield `00:00`; huge finite inputs clamp to
+/// `359999:59:59`. Whole seconds are floored.
+pub fn format_time(seconds: f64) -> str {
+    if !seconds.is_finite() { return "00:00" }
+    let clamped = if seconds <= 0.0 {
+        0.0
+    } else if seconds > MAX_TIME_SECONDS {
+        MAX_TIME_SECONDS
+    } else {
+        seconds
+    }
+    let total = std.f64.floor(clamped).to_u64()
+    let h = total / 3600
+    let m = total / 60 % 60
+    let s = total % 60
+    let out = ""
+    if h > 0 {
+        out.push("${h}:")
+        out.push_u64_pad_start(m, 2, std.text.Char('0'))
+        out.push(":")
+        out.push_u64_pad_start(s, 2, std.text.Char('0'))
+    } else {
+        out.push_u64_pad_start(m, 2, std.text.Char('0'))
+        out.push(":")
+        out.push_u64_pad_start(s, 2, std.text.Char('0'))
+    }
+    out
+}
+
+/// Start position for replaying one cue: 250 ms of lead-in, clamped at zero.
+/// Non-finite starts yield 0.
+pub fn replay_start(cue: Cue) -> f64 {
+    if !cue.start.is_finite() { return 0.0 }
+    let t = cue.start - REPLAY_LEAD_SECONDS
+    if t > 0.0 { t } else { 0.0 }
+}
+
+// ---- Timeline parsing (SRT / VTT) ------------------------------------------------------
+
+/// Split `start --> end [settings]` and parse both ends.
+priv fn parse_timing(line: str, use_ass: bool) -> Option<TimeSpan> {
+    if !line.contains("-->") { return .None }
+    let at = line.find("-->") ?? 0
+    let left = line[..at]
+    let right = line[at + 3..]
+    let lt = std.text.split_whitespace(left)
+    let rt = std.text.split_whitespace(right)
+    if lt.len() == 0 || rt.len() == 0 { return .None }
+    let start_opt: Option<f64> = if use_ass {
+        parse_ass_time(lt[0])
+    } else {
+        parse_clock_seconds(lt[0])
+    }
+    let end_opt: Option<f64> = if use_ass {
+        parse_ass_time(rt[0])
+    } else {
+        parse_clock_seconds(rt[0])
+    }
+    let .Some(start) = start_opt else { return .None }
+    let .Some(end) = end_opt else { return .None }
+    if end < start { return .None }
+    .Some(TimeSpan { start: start, end: end })
+}
+
+priv fn has_valid_timing(line: str) -> bool {
+    parse_timing(line, false) is .Some(_)
+}
+
+priv fn is_index_line(line: str) -> bool {
+    if line.len() == 0 || line.len() > 10 { return false }
+    for i in 0..line.len() {
+        if !std.text.is_ascii_digit(line.byte(i)) { return false }
+    }
+    true
+}
+
+/// Collect cue payload lines until a blank line or the next valid timing line.
+/// Consumes a trailing numeric cue index when it directly precedes the next
+/// timing line (SRT files that omit blank separators).
+priv fn collect_timeline_text(lines: Vec<str>, start: u64) -> (str, u64) {
+    let raw = ""
+    let n = lines.len()
+    let i = start
+    while i < n {
+        let tl = std.text.trim(lines[i])
+        if tl == "" {
+            i += 1
+            break
+        }
+        if tl.contains("-->") && has_valid_timing(tl) { break }
+        if is_index_line(tl) && i + 1 < n && has_valid_timing(std.text.trim(lines[i + 1])) {
+            i += 1
+            break
+        }
+        if raw != "" { raw.push(" ") }
+        raw.push(tl)
+        i += 1
+    }
+    (raw, i)
+}
+
+/// Parse SubRip text. Cue indices are optional, commas or dots are accepted
+/// for milliseconds, CRLF/LF and a leading BOM are handled, multi-line text
+/// is joined with spaces, and malformed/empty blocks are skipped. File order
+/// is preserved (overlapping and out-of-order cues stay as written).
+pub fn parse_srt(text: str) -> Vec<Cue> {
+    let lines = normalized_lines(text)
+    let out: Vec<Cue> = []
+    let n = lines.len()
+    let i: u64 = 0
+    while i < n && out.len() < MAX_CUES {
+        let line = std.text.trim(lines[i])
+        if line == "" || is_index_line(line) {
+            i += 1
+            continue
+        }
+        if line.contains("-->") {
+            match parse_timing(line, false) {
+                .Some(span) => {
+                    let (raw, next_i) = collect_timeline_text(lines, i + 1)
+                    i = next_i
+                    push_cue(mut out, span.start, span.end, raw)
+                },
+                .None => {
+                    i += 1
+                },
+            }
+        } else {
+            i += 1
+        }
+    }
+    out
+}
+
+priv fn starts_with_ci(s: str, prefix: str) -> bool {
+    if s.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if std.text.ascii_lower(s.byte(i)) != std.text.ascii_lower(prefix.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_vtt_header(line: str) -> bool {
+    if !starts_with_ci(line, "WEBVTT") { return false }
+    if line.len() == 6 { return true }
+    let b = line.byte(6)
+    b == ' ' || b == '\t'
+}
+
+priv fn is_vtt_keyword(line: str, keyword: str) -> bool {
+    if !starts_with_ci(line, keyword) { return false }
+    if line.len() == keyword.len() { return true }
+    let b = line.byte(keyword.len())
+    b == ' ' || b == '\t'
+}
+
+/// Parse WebVTT text. The `WEBVTT` header is optional (lenient), cue
+/// identifiers are skipped, `NOTE`/`STYLE`/`REGION` blocks are ignored,
+/// timestamps may be `HH:MM:SS.mmm` or `MM:SS.mmm` (comma accepted), cue
+/// settings after the end timestamp are ignored, and cue tags/entities are
+/// stripped by the shared text cleaner. File order is preserved.
+pub fn parse_vtt(text: str) -> Vec<Cue> {
+    let lines = normalized_lines(text)
+    let out: Vec<Cue> = []
+    let n = lines.len()
+    let i: u64 = 0
+    // Skip leading blank lines and the header block (if present).
+    let first = 0
+    while first < n && std.text.trim(lines[first]) == "" { first += 1 }
+    if first < n && is_vtt_header(std.text.trim(lines[first])) {
+        i = first + 1
+        while i < n {
+            let hl = std.text.trim(lines[i])
+            if hl == "" {
+                i += 1
+                break
+            }
+            if hl.contains("-->") && has_valid_timing(hl) { break }
+            i += 1
+        }
+    }
+    while i < n && out.len() < MAX_CUES {
+        let line = std.text.trim(lines[i])
+        if line == "" {
+            i += 1
+            continue
+        }
+        if is_vtt_keyword(line, "NOTE") || is_vtt_keyword(line, "STYLE") || is_vtt_keyword(line, "REGION") {
+            i += 1
+            while i < n && std.text.trim(lines[i]) != "" { i += 1 }
+            continue
+        }
+        if line.contains("-->") {
+            match parse_timing(line, false) {
+                .Some(span) => {
+                    let (raw, next_i) = collect_timeline_text(lines, i + 1)
+                    i = next_i
+                    push_cue(mut out, span.start, span.end, raw)
+                },
+                .None => {
+                    i += 1
+                },
+            }
+        } else {
+            // Cue identifier or stray line; the following timing line is parsed.
+            i += 1
+        }
+    }
+    out
+}
+
+// ---- ASS / SSA parsing ------------------------------------------------------------
+
+priv fn default_ass_layout() -> AssLayout {
+    // Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+    AssLayout { start_col: 1, end_col: 2, text_col: 9, count: 10 }
+}
+
+priv fn ass_layout(format: str) -> Option<AssLayout> {
+    let cols = std.text.split(format, ",")
+    let n = cols.len()
+    if n < 3 { return .None }
+    let start_col: Option<u64> = .None
+    let end_col: Option<u64> = .None
+    let text_col: Option<u64> = .None
+    for c in 0..n {
+        let name = std.text.lower(std.text.trim(cols[c]))
+        if name == "start" {
+            start_col = .Some(c)
+        } else if name == "end" {
+            end_col = .Some(c)
+        } else if name == "text" {
+            text_col = .Some(c)
+        }
+    }
+    let .Some(sc) = start_col else { return .None }
+    let .Some(ec) = end_col else { return .None }
+    let .Some(tc) = text_col else { return .None }
+    .Some(AssLayout { start_col: sc, end_col: ec, text_col: tc, count: n })
+}
+
+/// Split a Dialogue payload into `count` fields, keeping commas inside the
+/// Text column even when Text is not the last Format column.
+priv fn ass_fields(rest: str, count: u64, text_col: u64) -> Option<Vec<str>> {
+    let parts = std.text.split(rest, ",")
+    let total = parts.len()
+    if total < count || text_col >= count { return .None }
+    let out: Vec<str> = []
+    let after_count = count - text_col - 1
+    let text_end = total - after_count
+    for i in 0..text_col {
+        out.push(parts[i].clone())
+    }
+    let mid = ""
+    for i in text_col..text_end {
+        if i > text_col { mid.push(",") }
+        mid.push(parts[i].clone())
+    }
+    out.push(mid)
+    for i in text_end..total {
+        out.push(parts[i].clone())
+    }
+    .Some(out)
+}
+
+/// Parse ASS/SSA text. Only `Dialogue:` lines in the `[Events]` section are
+/// used; `Comment:` lines and non-Events sections are skipped. Column order
+/// comes from the most recent `Format:` line in `[Events]` (Start, End and
+/// Text are located case-insensitively), defaulting to the standard 10-column
+/// layout. Commas inside Text are preserved. ASS times use centiseconds.
+pub fn parse_ass(text: str) -> Vec<Cue> {
+    let lines = normalized_lines(text)
+    let out: Vec<Cue> = []
+    let n = lines.len()
+    let in_events = false
+    let layout_opt: Option<AssLayout> = .None
+    let format_bad = false
+    let i: u64 = 0
+    while i < n && out.len() < MAX_CUES {
+        let trimmed = std.text.trim(lines[i])
+        i += 1
+        if trimmed == "" || trimmed.starts_with(";") || trimmed.starts_with("!:") { continue }
+        if trimmed.len() >= 2 && trimmed.starts_with("[") && trimmed.ends_with("]") {
+            let inner = std.text.lower(std.text.trim(trimmed[1..trimmed.len() - 1]))
+            if inner == "events" {
+                in_events = true
+                layout_opt = .None
+                format_bad = false
+            } else {
+                in_events = false
+            }
+            continue
+        }
+        if !in_events { continue }
+        if !trimmed.contains(":") { continue }
+        let colon = trimmed.find(":") ?? 0
+        let key = std.text.lower(std.text.trim(trimmed[..colon]))
+        let rest = trimmed[colon + 1..].clone()
+        if key == "format" {
+            match ass_layout(rest) {
+                .Some(l) => {
+                    layout_opt = .Some(l)
+                    format_bad = false
+                },
+                .None => {
+                    layout_opt = .None
+                    format_bad = true
+                },
+            }
+        } else if key == "dialogue" {
+            if format_bad { continue }
+            let layout = match layout_opt {
+                .Some(l) => l,
+                .None => default_ass_layout(),
+            }
+            let fields_opt = ass_fields(rest, layout.count, layout.text_col)
+            let .Some(fields) = fields_opt else { continue }
+            let start_opt = parse_ass_time(fields[layout.start_col])
+            let end_opt = parse_ass_time(fields[layout.end_col])
+            let .Some(start) = start_opt else { continue }
+            let .Some(end) = end_opt else { continue }
+            push_cue(mut out, start, end, fields[layout.text_col])
+        }
+    }
+    out
+}
+
+// ---- Format selection and sidecars ----------------------------------------------------
+
+/// Lowercase extension without the dot, or "" when absent. Handles `/` and
+/// `\` separators and dot-files (a leading dot is not an extension).
+pub fn extension_of(path: str) -> str {
+    let n = path.len()
+    let start: u64 = 0
+    for i in 0..n {
+        let b = path.byte(i)
+        if b == '/' || b == '\\' { start = i + 1 }
+    }
+    let dot: Option<u64> = .None
+    for i in start..n {
+        if path.byte(i) == '.' { dot = .Some(i) }
+    }
+    match dot {
+        .Some(d) if d > start => std.text.lower(path[d + 1..]),
+        _ => "",
+    }
+}
+
+/// True for text subtitle extensions: `.srt`, `.vtt`, `.ass`, `.ssa`, `.sub`
+/// (case-insensitive). Binary formats such as `.sup` return false.
+pub fn is_subtitle_path(path: str) -> bool {
+    let ext = extension_of(path)
+    ext == "srt" || ext == "vtt" || ext == "ass" || ext == "ssa" || ext == "sub"
+}
+
+priv fn bounded_lower_head(s: str, max_bytes: u64) -> str {
+    let limit = if s.len() <= max_bytes {
+        s.len()
+    } else {
+        std.text.floor_char_boundary(s, max_bytes)
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..limit {
+        out.push_byte(std.text.ascii_lower(s.byte(i)))
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Pick the parser by path extension (`.vtt`, `.ass`/`.ssa`, `.srt`) and
+/// otherwise sniff the content: `WEBVTT` header -> VTT, `[Script Info]` /
+/// `[Events]` header -> ASS, anything else (including `-->` timelines) ->
+/// SRT. The SRT timeline parser also accepts dot milliseconds and cue
+/// settings, so headerless WebVTT falls back cleanly.
+pub fn parse_auto(text: str, path_hint: str) -> Vec<Cue> {
+    let ext = extension_of(path_hint)
+    if ext == "vtt" { return parse_vtt(text) }
+    if ext == "ass" || ext == "ssa" { return parse_ass(text) }
+    if ext == "srt" { return parse_srt(text) }
+    let body = strip_bom(text)
+    let head_text = std.text.trim_start(body)
+    if starts_with_ci(head_text, "WEBVTT") {
+        return parse_vtt(text)
+    }
+    let head = bounded_lower_head(head_text, 4096)
+    if head.contains("[script info]") || head.contains("[events]") {
+        return parse_ass(text)
+    }
+    parse_srt(text)
+}
+
+priv fn basename_start(path: str) -> u64 {
+    let start: u64 = 0
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b == '/' || b == '\\' { start = i + 1 }
+    }
+    start
+}
+
+/// Media path with its final extension removed, keeping any directory.
+/// `/films/My.Movie.mkv` -> `/films/My.Movie`; a name without an extension
+/// (or a dot-file) is returned unchanged.
+pub fn sidecar_prefix(media_path: str) -> str {
+    let n = media_path.len()
+    let start = basename_start(media_path)
+    let dot: Option<u64> = .None
+    for i in start..n {
+        if media_path.byte(i) == '.' { dot = .Some(i) }
+    }
+    match dot {
+        .Some(d) if d > start => media_path[..d].clone(),
+        _ => media_path.clone(),
+    }
+}
+
+/// Candidate sidecar paths next to the media, in priority order:
+/// `base.srt`, `base.vtt`, `base.ass`, `base.ssa`, `base.sub`. Existence is
+/// not checked (use `pick_sidecar` with a directory listing to filter).
+pub fn sidecar_paths(media_path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let prefix = sidecar_prefix(media_path)
+    if prefix.len() == 0 || basename_start(prefix) >= prefix.len() {
+        return out
+    }
+    let exts: [str; 5] = [".srt", ".vtt", ".ass", ".ssa", ".sub"]
+    for ext in exts {
+        out.push("$prefix$ext")
+    }
+    out
+}
+
+/// Alias for `sidecar_paths`.
+pub fn sidecar_candidates(media_path: str) -> Vec<str> {
+    sidecar_paths(media_path)
+}
+
+/// Filter `dir_entries` (file names from the media's directory) down to text
+/// subtitle sidecars for `media_path`: names beginning with `<stem>.` whose
+/// extension is a subtitle extension. Exact sidecars (`<stem>.<ext>`, e.g.
+/// `Movie.srt`) come first, then qualified variants (`Movie.en.srt`,
+/// `Movie.forced.ass`), each tier sorted by name (case-insensitive, then
+/// case-sensitive). Stem and extension matching are case-insensitive; the
+/// original entry strings are returned unchanged.
+pub fn pick_sidecar(dir_entries: [str], media_path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let base = media_path[basename_start(media_path)..].clone()
+    let stem = sidecar_prefix(base)
+    if stem == "" { return out }
+    let prefix = "${std.text.lower(stem)}."
+    let matches: Vec<(str, str)> = []
+    for entry in dir_entries {
+        if entry == "" || !is_subtitle_path(entry) { continue }
+        let lower_entry = std.text.lower(entry)
+        if !lower_entry.starts_with(prefix) { continue }
+        let remainder = lower_entry[prefix.len()..]
+        let exact = remainder == "srt" || remainder == "vtt" || remainder == "ass"
+            || remainder == "ssa" || remainder == "sub"
+        let key = if exact { "0" } else { "1" }
+        key.push(lower_entry)
+        matches.push((key, entry.clone()))
+    }
+    matches.sort_by { (a: (str, str), b: (str, str)) -> std.Ordering =>
+        let c = std.text.cmp(a.0, b.0)
+        if c == .Equal { std.text.cmp(a.1, b.1) } else { c }
+    }
+    for m in move matches {
+        out.push(m.1)
+    }
+    out
+}
+
+// ---- Search ---------------------------------------------------------------------------
+
+priv fn effective_limit(limit: u64) -> u64 {
+    if limit == 0 {
+        DEFAULT_SEARCH_LIMIT
+    } else if limit > MAX_SEARCH_LIMIT {
+        MAX_SEARCH_LIMIT
+    } else {
+        limit
+    }
+}
+
+priv fn sort_start(v: f64) -> f64 {
+    if std.f64.is_nan(v) { std.f64.from_bits(std.f64.INF) } else { v }
+}
+
+/// Sort `(start, cue_index)` pairs by start time, then original index.
+priv fn sort_time_keys(mut keys: Vec<(f64, u64)>) {
+    keys.sort_by { (a: (f64, u64), b: (f64, u64)) -> std.Ordering =>
+        if a.0 < b.0 {
+            .Less
+        } else if a.0 > b.0 {
+            .Greater
+        } else if a.1 < b.1 {
+            .Less
+        } else if a.1 > b.1 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+}
+
+/// Search cues for the subtitle study panel.
+///
+/// - `limit == 0` uses `DEFAULT_SEARCH_LIMIT` (50); values above
+///   `MAX_SEARCH_LIMIT` are capped at 200.
+/// - An empty/whitespace query returns up to `limit` cues (browse mode),
+///   ordered by start time.
+/// - If the trimmed query parses as a timestamp (`42`, `42:18`, `1:02:03`,
+///   `1:02:03.5`), it is treated as a time, not text: returns at most one hit,
+///   the earliest cue in start-time order whose interval contains the time or
+///   starts after it (i.e. first cue with `end >= time`). No such cue -> empty.
+/// - Otherwise the query is split on whitespace; every word must occur as a
+///   case-insensitive substring of the cue text (order-independent, AND).
+///   Matches are ordered by start time, then original cue index.
+///
+/// `SearchHit.cue_index` is always the index in the original `cues` vector.
+pub fn search(cues: Vec<Cue>, query: str, limit: u64) -> Vec<SearchHit> {
+    let cap = effective_limit(limit)
+    let q = std.text.trim(query)
+    let out: Vec<SearchHit> = []
+    if q == "" {
+        let keys: Vec<(f64, u64)> = []
+        for i in 0..cues.len() {
+            keys.push((sort_start(cues[i].start), i))
+        }
+        sort_time_keys(mut keys)
+        let take = if keys.len() < cap { keys.len() } else { cap }
+        for k in 0..take {
+            let idx = keys[k].1
+            let c = cues[idx]
+            out.push(SearchHit { cue_index: idx, start: c.start, end: c.end, text: c.text.clone() })
+        }
+        return out
+    }
+    let timestamp = parse_timestamp(q)
+    if timestamp is .Some(target) {
+        let best: Option<u64> = .None
+        let best_start = 0.0
+        for i in 0..cues.len() {
+            let c = cues[i]
+            if !c.start.is_finite() || !c.end.is_finite() { continue }
+            if c.end >= target {
+                let s = sort_start(c.start)
+                let better = match best {
+                    .Some(bi) => s < best_start || (s == best_start && i < bi),
+                    .None => true,
+                }
+                if better {
+                    best = .Some(i)
+                    best_start = s
+                }
+            }
+        }
+        if best is .Some(bi) {
+            let c = cues[bi]
+            out.push(SearchHit { cue_index: bi, start: c.start, end: c.end, text: c.text.clone() })
+        }
+        return out
+    }
+    let words = std.text.split_whitespace(q)
+    let tokens: Vec<str> = []
+    for w in words {
+        tokens.push(std.text.lower(w))
+    }
+    if tokens.len() == 0 { return out }
+    let keys: Vec<(f64, u64)> = []
+    for i in 0..cues.len() {
+        let hay = std.text.lower(cues[i].text)
+        let ok = for t in tokens {
+            if !hay.contains(t) { break false }
+        } else {
+            true
+        }
+        if ok {
+            keys.push((sort_start(cues[i].start), i))
+        }
+    }
+    sort_time_keys(mut keys)
+    let take = if keys.len() < cap { keys.len() } else { cap }
+    for k in 0..take {
+        let idx = keys[k].1
+        let c = cues[idx]
+        out.push(SearchHit { cue_index: idx, start: c.start, end: c.end, text: c.text.clone() })
+    }
+    out
+}
+
+// ---- Filesystem convenience -----------------------------------------------------------
+
+/// Read and parse a subtitle file, choosing the parser with `parse_auto`.
+/// Returns None for I/O errors, invalid UTF-8 or unreadable paths. The file is
+/// read with `std.sys.Fs.read_text`, then bounded by `MAX_CUES`/`MAX_CUE_BYTES`.
+pub fn load_cues(path: str) -> Option<Vec<Cue>> needs { std.sys.Fs } {
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        .Some(parse_auto(text, path))
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Pick sidecars for `media_path` from `dir_entries` (see `pick_sidecar`) and
+/// load the first one that yields at least one cue. Returns None when no
+/// candidate matches, cannot be read, or parses to no cues.
+pub fn load_sidecar(media_path: str, dir_entries: [str]) -> Option<Vec<Cue>> needs { std.sys.Fs } {
+    let picks = pick_sidecar(dir_entries, media_path)
+    let dir = match basename_start(media_path) {
+        0 => "",
+        n => media_path[..n].clone(),
+    }
+    for name in picks {
+        let full = "$dir$name"
+        match load_cues(full) {
+            .Some(cues) => {
+                if cues.len() > 0 { return .Some(cues) }
+            },
+            .None => {}
+        }
+    }
+    .None
+}
