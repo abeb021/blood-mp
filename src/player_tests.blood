@@ -63,7 +63,7 @@ test "player: default options, force-window and option precedence" {
     assert opt_value(idle, "input-default-bindings") == .Some("yes")
     assert opt_value(idle, "input-vo-keyboard") == .Some("yes")
     assert opt_value(idle, "drag-and-drop") == .Some("auto")
-    assert opt_value(idle, "input-builtin-drag-and-drop") == .Some("yes")
+    assert opt_value(idle, "input-builtin-drag-and-drop") is .None
     assert opt_value(idle, "auto-window-resize") == .Some("no")
     assert opt_value(idle, "keepaspect-window") == .Some("no")
     assert opt_value(idle, "title") == .Some("blood-mp")

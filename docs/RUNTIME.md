@@ -85,8 +85,9 @@ Option application order is:
    including audio-only files and no-input idle), `wayland-app-id=blood-mp`,
    `x11-name=blood-mp`, `terminal=no`, `input-terminal=no`,
    `input-default-bindings=yes`, `input-vo-keyboard=yes`, `drag-and-drop=auto`,
-   `input-builtin-drag-and-drop=yes`, `auto-window-resize=no`,
-   `keepaspect-window=no`, `title=blood-mp`.
+   `auto-window-resize=no`, `keepaspect-window=no`, `title=blood-mp`.
+   (`input-builtin-drag-and-drop` is not passed: it only exists in mpv 0.42,
+   where it defaults to yes, and the built-in handler is always on in 0.37–0.41.)
 3. Validated `mpv.conf` options, if present: blood-mp parses and validates the
    file itself (profiles/sections are ignored; unsafe options such as scripts,
    ytdl, config/input loading, IPC/log files and `tls-verify` weakenings cause

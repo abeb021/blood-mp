@@ -82,9 +82,10 @@ pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(
     out.push(("input-terminal", "no"))
     out.push(("input-default-bindings", "yes"))
     out.push(("input-vo-keyboard", "yes"))
-    // Dropping files on the video window replaces the playlist; Shift+drop appends.
+    // Dropping files on the video window replaces the playlist (mpv 0.37+).
+    // The built-in handler is always on before 0.42 and defaults to yes in 0.42,
+    // so the 0.42-only `input-builtin-drag-and-drop` option is not passed.
     out.push(("drag-and-drop", "auto"))
-    out.push(("input-builtin-drag-and-drop", "yes"))
     out.push(("auto-window-resize", "no"))
     out.push(("keepaspect-window", "no"))
     out.push(("title", TITLE))
