@@ -6,9 +6,16 @@ use owned Blood values and typed events.
 
 `package.blood` lists the exact 20 libmpv/libc symbols declared in `mpv.Lib` and links
 `Link { libs: ["mpv"] }`. Built/tested against mpv **0.42.0** / libmpv client API **2.6.0**
-locally and libmpv **0.37** in CI; supported client API range is **2.x** (libmpv 0.37+). The
-binding is our own direct FFI layer and is wired into the full runtime (`player.blood`,
-`overlay.blood`, `input.blood`, `main.blood`) — see [`RUNTIME.md`](RUNTIME.md).
+locally and with the Nix build (mpv 0.42), and libmpv **0.37** in Linux CI (Ubuntu 24.04);
+supported client API range is **2.x** (libmpv 0.37+). 0.42.0 is the newest version tested; newer
+0.4x releases are expected to work via client API 2.x but are not verified here. The binding is
+our own direct FFI layer and is wired into the full runtime (`player.blood`, `overlay.blood`,
+`input.blood`, `main.blood`) — see [`RUNTIME.md`](RUNTIME.md).
+
+**MPRIS does not change libmpv or this binding.** `src/mpris.blood` is a separate pure-Blood
+D-Bus/MPRIS 2.2 module built on `std.sys.Unix`/`Net`/`Poll`; it adds no symbols to `mpv.Lib` or
+`package.blood`'s FFI allowlist, no C bridge and no D-Bus/GIO dependency. The FFI surface stays
+the 20 symbols below (see [`MPRIS.md`](MPRIS.md)).
 
 Version matrix notes:
 
@@ -18,6 +25,17 @@ Version matrix notes:
 - Input `key-binding` client messages have a 5-argument shape on libmpv 0.37–0.39 (no scale/arg;
   scale defaults to 1.0) and a 7-argument shape on 0.40+; `src/input.blood` decodes both (plus
   the 6-argument synthetic form), so input works on both sides of that change.
+- `Player.command_bytes` passes one argument as raw bytes (used for non-UTF-8 Linux filenames via
+  `loadfile`); NUL in any argument returns `ERROR_INVALID_PARAMETER`.
+
+Properties observed by the runtime (28 tokens, `OBSERVED` in `src/player.blood`): the original
+22 (`time-pos`, `duration`, `pause`, `mute`, `volume`, `media-title`, `mouse-pos`,
+`osd-dimensions`, `fullscreen`, `paused-for-cache`, `cache-buffering-state`, `playlist-count`,
+`playlist-pos`, `playlist`, `speed`, `sub-visibility`, `video-zoom`, `touch-pos/count`,
+`touch-pos/0/x|y`, `touch-pos/1/x|y`) plus `track-list`, `path`, `sub-delay`, `sub-text`,
+`sub-start` and `sub-end`. Tokens 23–28 tolerate observation failure on older/unavailable
+properties; tokens 1–22 are mandatory. `track-list`/`playlist` JSON is parsed by runtime helpers
+with bounded sizes (see [`RUNTIME.md`](RUNTIME.md#observed-properties)).
 
 ## Wiring
 
@@ -176,8 +194,9 @@ Covered by `src/mpv_tests.blood`:
   `overlay.blood`, `input.blood`, `main.blood`); see [`RUNTIME.md`](RUNTIME.md). It is not a
   standalone stub.
 - No async command/property APIs, no log-message requests, no custom `mpv_create_client`
-  handles, no render API, and no file-path option helper yet. Additional raw symbols must be
-  added to both `mpv.Lib` and the `package.blood` `ffi.symbols` allowlist.
+  handles and no render API. Non-UTF-8 paths use `Player.command_bytes`; there is no raw-bytes
+  option helper yet. Additional raw symbols must be added to both `mpv.Lib` and the
+  `package.blood` `ffi.symbols` allowlist. MPRIS deliberately adds none.
 - Event ids not modelled explicitly (e.g. `EVENT_START_FILE`, video/audio reconfig) decode to
   `Event.Other`.
 - The repository's `blood-lint.json` may carry an `unwired_export` allowance for public helper
@@ -189,4 +208,5 @@ Covered by `src/mpv_tests.blood`:
   the host environment. Since the test binary links `libmpv.so.2`, tests in
   `src/mpv_tests.blood` (and other FFI tests) provide `mpv.Lib` / `std.Unsafe` (directly or
   through `api_version()` / `Player`) so they run with the host `LD_LIBRARY_PATH`. The full
-  suite is 139 tests in `src/*_tests.blood`.
+  suite is **276+ tests** in `src/*_tests.blood` (ASan/UBSan runs pass locally; MPRIS tests are
+  in `src/mpris_tests.blood` and add no FFI symbols).

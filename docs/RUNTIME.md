@@ -1,336 +1,592 @@
 # Runtime: player, overlay, input and main wiring
 
-This is the integration layer that turns the pure controller into a running
-libmpv media player:
+This is the integration layer that turns the pure controller into a running libmpv media player:
 
 ```
 src/main.blood       CLI parse, config load, theme mapping, exit codes, provide { mpv.Lib, std.Unsafe }
-src/cli.blood        pure CLI parsing, help/version, denied-option policy
+src/cli.blood        pure CLI parsing (UTF-8 + raw bytes), help/version, denied-option policy
 src/config.blood     pure config.conf parsing/getters, comments-preserving save, paths
-src/player.blood     options, open/load, property mapping, action -> command, event loop
+src/player.blood     options, open/load, property mapping, actions, event loop, settings/reload,
+                     study, resume, prompts, loop, window title, raw paths
 src/overlay.blood    changed-only osd-overlay synchronization
-src/input.blood      input sections, key-binding message decoding, JSON property parsers
+src/input.blood      input sections (mouse/keys/text), key-binding decoding, JSON parsers
 src/mpv.blood        own direct libmpv FFI (only module with raw FFI)
 src/controller.blood pure UI state/layout/hit-test/ASS
+src/themes.blood     built-in theme palettes
+src/library.blood    paths/URLs, natural sort, directory scan, M3U, resume store
+src/subtitles.blood  SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
+src/mpris.blood      pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit
 ```
 
-Only `src/mpv.blood` touches raw pointers/FFI. Everything above it uses owned
-Blood values, typed events and the `mpv.Player` wrapper (which stays linear and
-is closed by `main` with `defer mpv.Player.close(move p)`).
+Only `src/mpv.blood` touches raw pointers/FFI. Everything above it uses owned Blood values,
+typed events and the `mpv.Player` wrapper (which stays linear and is closed by `main` with
+`defer mpv.Player.close(move p)`).
 
 ## `src/input.blood`
 
 Pure builders and decoders:
 
-- Sections: `MOUSE_SECTION` (`blood-mp-mouse`) holds mouse bindings;
-  `KEYS_SECTION` (`blood-mp-keys`) holds keyboard bindings. Every line uses
-  `script-binding <client-name>/<binding>` (the client name comes from
-  `mpv.Player.client_name`, observed as `main` on mpv 0.42).
-- Bindings:
-  - `press`: `MBTN_LEFT`; mpv reports the press and release through the same
-    `press` binding with state `dm-`/`um-`/`pm-` (and `uc`/`uc`-style canceled
-    states). A click that starts over empty video toggles pause on release.
-  - `zoom`: `MBTN_LEFT_DBL` (toggle fullscreen).
-  - `up`/`down`: `WHEEL_UP`/`WHEEL_DOWN` (volume over the bar/mute/volume
-    region).
+- Sections: `MOUSE_SECTION` (`blood-mp-mouse`), `KEYS_SECTION` (`blood-mp-keys`) and
+  `TEXT_SECTION` (`blood-mp-text`). Every binding uses
+  `script-binding <client-name>/<binding>` (the client name comes from `mpv.Player.client_name`,
+  observed as `main` on mpv 0.42).
+- Mouse bindings:
+  - `press`: `MBTN_LEFT` (press/release through the same binding with state `dm-`/`um-`/`pm-`
+    and canceled `uc` states; a click over empty video toggles pause on release).
+  - `zoom`: `MBTN_LEFT_DBL` (fullscreen).
+  - `up`/`down`: `WHEEL_UP`/`WHEEL_DOWN` (volume over bar/mute/volume; panel scroll over an open
+    panel).
   - `zoom_in`/`zoom_out`: `Ctrl+WHEEL_UP`/`Ctrl+WHEEL_DOWN` (picture zoom).
   - `close`: `ESC` and `MBTN_RIGHT`.
-  - `key`: `SPACE`/`k`/`K`, `LEFT`/`RIGHT`, `HOME`/`END`, `UP`/`DOWN`, `m`/`M`,
-    `f`/`F`/`F11`, `q`/`Q`, `n`/`N`/`p`/`P`/`>`/`<`, `l`/`L` (playlist panel),
-    `[`/`]` (speed), `+`/`=`/`KP_ADD` and `-`/`_`/`KP_SUBTRACT` (zoom), `z`/`Z`
-    (zoom reset), `v`/`V` (subtitles), `j`/`J` (next subtitle), `a`/`A` (next
-    audio).
-  - `menu`: `TAB` (playlist panel).
-- Section builders: `press_body`, `zoom_body`, `wheel_body`, `zoom_wheel_body`,
-  `close_body`, `key_body`, `menu_body`, `mouse_body`, `keys_body`. Command helpers:
-  `define_section_command` (with `force`), `enable_section_command`,
+- Keyboard bindings (`keys_body`): `SPACE`, `k`/`K`, `LEFT`/`RIGHT`, `HOME`/`END`, `UP`/`DOWN`,
+  `m`/`M`, `f`/`F`/`F11`, `q`/`Q`, `n`/`N`/`p`/`P`/`>`/`<`, `l`/`L`, `[`/`]`, `v`/`V`,
+  `j`/`J`, `a`/`A`, `+`/`=`/`KP_ADD`, `-`/`_`/`KP_SUBTRACT`, `z`/`Z`, `F2`/`F3`/`F4`, `o`/`O`,
+  `ENTER`, `PGUP`, `PGDWN`, `BS`, `Alt+LEFT`, `Alt+RIGHT`, `r`/`R`; plus `TAB` in `menu_body`.
+  mpv key names are canonical (`PGDWN`/`BS`, not `PGDN`/`BACKSPACE`).
+- Text bindings (`TEXT_SECTION`, `text_body`): lowercase/uppercase letters, digits, space,
+  punctuation needed for paths/URLs/search (`.,-_/:?=&%+@#~'\"()[]{};!*\\`), `ENTER`, `BS`, and
+  navigation keys `UP`, `DOWN`, `PGUP`, `PGDWN`, `F2`, `F3`, `F4`. `ESC` is deliberately handled
+  by the mouse/close binding so it cancels/closes instead of typing.
+- Builders: `press_body`, `zoom_body`, `wheel_body`, `zoom_wheel_body`, `close_body`,
+  `key_body`, `menu_body`, `mouse_body`, `keys_body`, `text_body`; commands
+  `define_section_command`, `text_section_command`, `enable_section_command`,
   `disable_section_command` (all return `Vec<str>` for `Player.command`).
-- `decode_message(args)` decodes mpv's `["key-binding", name, state, key,
-  text, scale?, arg?]` client messages into `KeyEvent { name, phase, state,
-  key, text, scale, mouse, canceled }` with helpers `pressed()`,
-  `released()`, `repeated()`. `KeyPhase` is `Down`/`Up`/`Repeat`/`Press`/
-  `Unknown`. It handles the 5-argument form sent by libmpv 0.37–0.39 (scale
-  defaults to `1.0`), 6-argument synthetic/legacy messages and the 7-argument
-  form from 0.40+ (with scale and optional arg); non-`key-binding` and short
-  messages return `None`.
+- `decode_message(args)` decodes mpv's `["key-binding", name, state, key, text, scale?, arg?]`
+  client messages into `KeyEvent { name, phase, state, key, text, scale, mouse, canceled }`
+  with `pressed()`, `released()`, `repeated()`. `KeyPhase` is
+  `Down`/`Up`/`Repeat`/`Press`/`Unknown`. Handles the 5-argument form from libmpv 0.37–0.39
+  (scale defaults to `1.0`), the 6-argument synthetic form (scale at index 5) and the
+  7-argument 0.40+ form (extra arg ignored); non-`key-binding`/short messages return `None`.
 - JSON parsers (via `std.json.Cursor`, zero-copy over `std.bytes.of_str`):
-  - `parse_mouse_pos`: `{"x":..,"y":..,"hover":bool}` (also accepts the
-    `hovered` spelling). Missing fields default to `hovered=false, x=y=-1`.
+  - `parse_mouse_pos`: `{"x":..,"y":..,"hover":bool}` (also accepts `hovered`). Missing fields
+    default to `hovered=false`, `x=y=-1`.
   - `parse_osd_dimensions`: `{"w":..,"h":..,...}`.
-  - `parse_playlist`: array of objects; row label is `title` when non-empty,
-    otherwise `filename`; malformed/non-array gives `None`. Playlist metadata
-    parsing/storage is bounded (entry count and label sizes are capped).
+  - `parse_playlist`: array of objects; label is `title` when non-empty, else `filename`;
+    malformed/trailing garbage/non-array gives `None`. At most 2000 entries and labels capped at
+    1024 bytes (`cap_text` is UTF-8-safe).
 
 ## `src/overlay.blood`
 
 `Overlay` tracks `shown`, `last_ass` and `last_res_y`. `Overlay.plan` is pure
-(`Skip`/`Send`/`Clear`): empty ASS clears only once if something was shown;
-identical ASS at the same PlayResY is skipped; a hidden controller clears the
-overlay with `format: none`. `Overlay.apply` calls
-`mpv.Player.overlay` and only updates remembered state on success; failures
-return `OverlayStatus.Failed(code)` and leave the previous state so the next
-tick can retry. `Overlay.sync(p, state)` computes `state.draw()` and
-`res_y_for(state)` (rounded `state.h` clamped to 100000, 0 when unusable).
+(`Skip`/`Send`/`Clear`): empty ASS clears only once if something was shown; identical ASS at the
+same PlayResY is skipped; a hidden controller clears the overlay with `format: none`.
+`Overlay.apply` calls `mpv.Player.overlay` and only updates remembered state on success;
+failures return `OverlayStatus.Failed(code)` and leave the previous state so the next tick can
+retry. `Overlay.sync(p, state)` computes `state.draw()` and `res_y_for(state)` (rounded `state.h`
+clamped to 100000, 0 when unusable).
 
 ## `src/player.blood`
 
-### Options
+### Options and opening
 
-Option application order is:
+Option application order:
 
 1. `mpv.Player.open` safe defaults: `config=no`, `load-scripts=no`, `ytdl=no`,
    `tls-verify=yes`.
-2. Built-in player defaults: `vo=gpu-next`, `hwdec=auto-safe`, `osc=no`,
-   `osd-bar=no`, `osd-on-seek=no`, `idle=once`, `force-window=yes` (always,
-   including audio-only files and no-input idle), `wayland-app-id=blood-mp`,
-   `x11-name=blood-mp`, `terminal=no`, `input-terminal=no`,
-   `input-default-bindings=yes`, `input-vo-keyboard=yes`, `drag-and-drop=auto`,
-   `auto-window-resize=no`, `keepaspect-window=no`, `title=blood-mp`.
-   (`input-builtin-drag-and-drop` is not passed: it only exists in mpv 0.42,
-   where it defaults to yes, and the built-in handler is always on in 0.37–0.41.)
-3. Validated `mpv.conf` options, if present: blood-mp parses and validates the
-   file itself (profiles/sections are ignored; unsafe options such as scripts,
-   ytdl, config/input loading, IPC/log files and `tls-verify` weakenings cause
-   the file to be ignored with a warning). `input.conf` is **not** loaded.
-4. CLI pass-through options in command-line order, including working aliases
-   `--sub-file`, `--audio-file`, `--external-file`, `--cover-art-file` and
-   `--glsl-shader` (translated to list options; repeated occurrences
-   accumulate).
+2. Built-in player defaults (`build_options`): `vo=gpu-next`, `hwdec=auto-safe`, `osc=no`,
+   `osd-bar=no`, `osd-on-seek=no`, `idle=once`, `force-window=yes` (always, including audio-only
+   and no-input idle), `wayland-app-id=blood-mp`, `x11-name=blood-mp`, `terminal=no`,
+   `input-terminal=no`, `input-default-bindings=yes`, `input-vo-keyboard=yes`,
+   `drag-and-drop=auto`, `auto-window-resize=no`, `keepaspect-window=no`, `title=blood-mp`.
+   (`input-builtin-drag-and-drop` is not passed: it exists only in mpv 0.42 and the built-in
+   handler is always on in 0.37–0.41.)
+3. Validated `mpv.conf` options, if present: blood-mp parses and validates the file itself
+   (profiles/sections ignored; unsafe options such as scripts, ytdl, config/input loading,
+   IPC/log files and `tls-verify` weakenings cause the file to be ignored with a warning).
+   `input.conf` is **not** loaded.
+4. CLI pass-through options in command-line order, including aliases `--sub-file`,
+   `--audio-file`, `--external-file`, `--cover-art-file` and `--glsl-shader` and their list
+   bases. List options are removed from the pre-init option set and applied after initialize via
+   `change-list <base> append` so repeated entries accumulate.
 
-Later options win, so CLI options override both `mpv.conf` and the built-in
-defaults (for example `--vo=null --ao=null` stays effective in headless runs
-even with an `mpv.conf`). Because `config=no` is applied, libmpv never reads
-config/input files behind our back.
+Later scalar options win, so CLI options override `mpv.conf` and built-in defaults (for example
+`--vo=null --ao=null` stays effective in headless runs). `open` wraps `open_raw` (which takes raw
+`std.bytes.Bytes` inputs): after opening and applying list options it installs the mouse and
+keys sections (and defines but **disables** the text section), installs observations, then loads
+the first input with `loadfile <input> replace` and later ones with `loadfile <input> append`.
+Inputs that are valid UTF-8 use `Player.command`; non-UTF-8 Linux paths are passed verbatim with
+`Player.command_bytes`. No inputs leaves mpv idle with `force-window=yes`; `idle=once` exits
+after the playlist finishes. Setup/command failures close the handle and return
+`PlayerError { code, text }`.
 
-### Opening and loading
+### Observed properties
 
-`open(options, inputs)` opens the handle, installs and enables both input
-sections, observes the property table, and issues `loadfile <input> replace`
-for the first input and `loadfile <input> append` for the rest. No inputs
-leaves mpv idle with `force-window=yes`; with `idle=once` it waits for a file
-and exits after playback of a loaded playlist finishes. Audio-only files also
-get a window because `force-window=yes` is always set. Setup/command failures
-close the handle and return `PlayerError { code, text }`.
+`OBSERVED` has 28 tokens (tokens 1–22 are mandatory: a failed observation there aborts open;
+tokens 23–28 are observational extras that tolerate older/unavailable properties):
 
-Observed properties (`OBSERVED` const, token constants `TOK_*`):
-
-| Token | Property | Format | Controller field |
+| Token | Property | Format | Controller / session effect |
 | --- | --- | --- | --- |
-| 1 | `time-pos` | double | `time_pos` |
-| 2 | `duration` | double | `duration` |
+| 1 | `time-pos` | double | `time_pos` (clamped ≥ 0) |
+| 2 | `duration` | double | `duration` (≤ 0/unknown -> 0) |
 | 3 | `pause` | string (`yes`/`no`) | `paused` |
 | 4 | `mute` | string | `muted` |
 | 5 | `volume` | double | `volume` |
-| 6 | `media-title` | string | `title` |
-| 7 | `mouse-pos` | string JSON | `x`, `y`, `hovered` (`leave()` when not hovered) |
+| 6 | `media-title` | string | `title` (capped 2048 bytes) and window title update |
+| 7 | `mouse-pos` | string JSON | `x`, `y`, `hovered` (`leave()` when not hovered); valid hovered motion counts as activity |
 | 8 | `osd-dimensions` | string JSON | `w`, `h` |
 | 9 | `fullscreen` | string | `fullscreen` |
-| 10 | `paused-for-cache` | string | `buffering` (also clears percent when off) |
+| 10 | `paused-for-cache` | string | `buffering` (clears percent when off) |
 | 11 | `cache-buffering-state` | double | `buffering_percent` (0..100) |
-| 12 | `playlist-count` | double | `playlist_count` |
-| 13 | `playlist-pos` | double | `playlist_index` (`-1` clamps to 0) |
-| 14 | `playlist` | string JSON | `playlist` row labels |
-| 15 | `speed` | double | `speed` |
-| 16 | `sub-visibility` | string | `Session.sub_visible` (tracked, not drawn yet) |
+| 12 | `playlist-count` | double | `playlist_count` (round, ≥ 0) |
+| 13 | `playlist-pos` | double | `playlist_index` (clamped) |
+| 14 | `playlist` | string JSON | `playlist` row labels (capped) |
+| 15 | `speed` | double | `speed` (invalid/≤0 -> 1) |
+| 16 | `sub-visibility` | string | `Session.sub_visible` / `State.sub_visible`, subtitle `Off` row sync |
 | 17 | `video-zoom` | double | `zoom` (clamped -10..10) |
-| 18 | `touch-pos/count` | double | `Session.touch_count` (2+ cancels a touch click) |
+| 18 | `touch-pos/count` | double | `Session.touch_count` (2+ cancels touch click) |
 | 19–22 | `touch-pos/0/x`, `0/y`, `1/x`, `1/y` | double | pinch distance → `pending_zoom` |
+| 23 | `track-list` | string JSON | `audio_tracks`, `sub_tracks`, `audio_only` (via `parse_track_list`) |
+| 24 | `path` | string | `Session.media_path` / `media_pending` (see media path handling) |
+| 25 | `sub-delay` | double | `sub_delay` (clamped -10..10) and delay badge |
+| 26 | `sub-text` | string | live subtitle capture into study cues |
+| 27 | `sub-start` | double | live cue start timing |
+| 28 | `sub-end` | double | live cue end timing |
 
-Metadata observed from media/playlist is bounded: `media-title` is capped at
-2048 bytes, playlist rows at 2000 entries with labels capped at 1024 bytes
-(UTF-8-safe truncation). Pure mapping
-helpers `apply_text`, `apply_number`, `apply_unset` mutate a
-`controller.State` and return whether anything changed.
+Metadata observed from media/playlist is bounded: `media-title` is capped at 2048 bytes,
+playlist rows at 2000 entries with labels capped at 1024 bytes, track labels capped at 128 bytes
+(UTF-8-safe truncation). Pure mapping helpers `apply_text`, `apply_number`, `apply_unset` mutate a
+`controller.State` and return whether anything changed; `handle_text`, `handle_number`,
+`handle_unset` add session-specific handling.
+
+Media path handling: `TOK_PATH` sets `media_pending` when the path changes; `Loaded` reads mpv's
+`path` property directly and compares against `Session.media_path`; `process_media_path` resets
+study state/loop, clears the resume prompt, loads sidecar cues for the new path, touches activity
+and marks the UI dirty. `Loaded` also clears idle, syncs secondary subtitles, checks the resume
+prompt, and marks urgent redraw.
 
 ### Touch and zoom
 
-Two touch points (`touch-pos/count >= 2` with both points' x/y known) are
-tracked as a pinch: the distance between the fingers is compared on every
-update, `log2(new_dist / old_dist)` is clamped to ±0.5 per sample and queued in
-`Session.pending_zoom`; the event loop flushes it as `Action.ZoomBy` (`add
-video-zoom`) after each property event. `pinch_zoom_delta` is the pure helper.
-A second finger also calls `controller.cancel_press` so the touch-emulated
-left click cannot toggle pause during a pinch. `video-zoom` observations keep
-`State.zoom` in sync and the controller shows a percentage badge when zoom is
-not 100%. Touchpad pinch is not exposed by mpv; Ctrl+wheel/two-finger scroll
-drives zoom on touchpads.
+Two touch points (`touch-pos/count >= 2` with both points' x/y known) are tracked as a pinch: the
+distance between fingers is compared on every update, `log2(new_dist / old_dist)` is clamped to
+±0.5 per sample and queued in `Session.pending_zoom`; the loop flushes it as `Action.ZoomBy`
+(`add video-zoom ±value`) after each property event. `pinch_zoom_delta` is the pure helper. A
+second finger calls `controller.cancel_press` so the touch-emulated left click cannot toggle pause
+during a pinch. `video-zoom` observations keep `State.zoom` in sync and the controller shows a
+percentage badge when zoom is not 100%. Touchpad pinch is not exposed by mpv; Ctrl+wheel /
+two-finger scroll drives zoom on touchpads.
 
-### Actions → mpv commands
+### Actions → commands and runtime handling
 
-`command_for(action)` is pure; `Session.execute` applies the optimistic
-`State.apply(action)` and runs the command:
+`command_for(action)` is the pure action→mpv-command mapping; `Session.execute` first applies
+the UI-local part (`State.apply`) and then runs either custom runtime handling or `command_for`:
 
-| Controller action | Command |
+| Action | Command / runtime effect |
 | --- | --- |
 | `TogglePause` | `cycle pause` |
-| `SeekTo(t)` | `seek <t> absolute+exact` (clamped to ≥ 0) |
+| `SeekTo(t)` | `seek <t> absolute+exact` (clamped ≥ 0); non-finite -> none |
 | `SeekBy(d)` | `seek <d> relative+exact` |
 | `SetVolume(v)` | `set volume <v>` (clamped 0..100) |
 | `VolumeBy(d)` | `add volume <d>` |
 | `ToggleMute` | `cycle mute` |
 | `ToggleFullscreen` | `cycle fullscreen` |
 | `Next` / `Previous` | `playlist-next` / `playlist-prev` |
-| `PlaylistPlay(i)` | `playlist-play-index <i>` |
+| `PlaylistPlay(i)` | `playlist-play-index <i>` (state selects index, closes menu) |
 | `SpeedBy(d)` | `add speed <d>` |
-| `ToggleSubtitles` / `NextSubtitle` / `NextAudio` | `cycle sub-visibility` / `cycle sub` / `cycle audio` |
+| `ToggleSubtitles` | state toggles `sub_visible` + Off-row sync, then `cycle sub-visibility` |
+| `NextSubtitle` / `NextAudio` | `cycle sub` / `cycle audio` |
 | `ZoomBy(d)` / `ZoomReset` | `add video-zoom <d>` / `set video-zoom 0` |
-| `Quit` | `quit` |
-| `OpenMenu` / `CloseMenu` / `None` | UI only (`State.apply`), no command |
+| `Quit` | `quit`, session exits with `Outcome.Ok` |
+| `PlaylistMove(d)` / `PlaylistPage(d)` | UI selection only (`State.apply`), bounded by playlist count; page = `theme.panel_rows_max` (min 1) |
+| `OpenMenu(target)` | closes other panels, opens playlist/settings/tracks/study; playlist selection resets to current index; study refreshes results |
+| `CloseMenu` | closes all dismissible panels |
+| `PromptOpen` | closes panels/resume prompt, opens open prompt with empty text, enables text section |
+| `PromptCancel` | clears prompt (text section restored on next sync) |
+| `PromptSubmit(text)` | runtime `prompt_submit_runtime` (see below); prompt is closed by `State.apply` first |
+| `ApplySetting(key, value)` | runtime `apply_setting_runtime` (canonicalize, update config/state/mpv, sync secondary subtitles, persist to `config.conf`); error -> error pill |
+| `SettingsMove(d)` | UI settings row selection (clamped 0..11) |
+| `TracksMove(d)` | UI selection in current tab |
+| `TracksTab(d)` | UI tab switch/selection (`<0` decrements, `>=0` selects/clamps 0..1; changing tab resets selection) |
+| `TrackPick(tab, id)` | runtime sets `aid`/`sid` (`no` for -1), updates selected flags, closes tracks panel, re-syncs secondary subtitle; errors -> pill |
+| `StudyMove(d)` | UI study result selection |
+| `StudyJump(t)` | runtime closes study panel, seeks to `t` exact, updates `time_pos` |
+| `StudyReplay` | runtime seeks to `max(0, cue.start - 0.25)`, unpauses if paused, latches loop cue when looping |
+| `StudyToggleLoop` | toggles `study_loop_line`; latches current study cue when turning on, clears latch when off |
+| `ResumeAccept(t)` | runtime seeks to `t` exact, unpauses, updates stored resume entry if present |
+| `ResumeDismiss` | runtime unpauses and clears the current media's resume entry |
 
-Non-finite seek/volume values produce no command. Numbers are formatted with
-`format_number` (fixed 3 decimals, trailing zeros trimmed; `0` for `-0` and
-non-finite). Failed commands set `Session.last_error` and the in-window
-`State.error` pill instead of failing silently.
+Non-finite seek/volume values produce no command. Numbers are formatted with `format_number`
+(fixed 3 decimals, trailing zeros trimmed; `0` for `-0`/non-finite). Failed commands set
+`Session.last_error` and the in-window `State.error` pill instead of failing silently; a
+successful command clears both.
 
-### Input bindings in the loop
+### Configuration, live reload and persistence
 
-`Session.handle_message` decodes `key-binding` messages (5/6/7-argument shapes,
-see `input.blood`):
+`Session.configure(cfg, config_text, config_path, resume_path, home)` stores the parsed config
+snapshot, last known-good text, config path (None with `--no-config`), resume path and home
+directory, and calls `blood_mp.apply_config_state(state, cfg)` which populates:
 
-- `press`: on `pressed()` refreshes the pointer and calls `controller.press`;
-  on `released()` calls `controller.release` (emitting `SeekTo`/`SetVolume` for
-  drags and `TogglePause` for a click that started on empty video); on
-  canceled states cancels the drag/click.
-- `zoom`: pressed toggles fullscreen.
-- `up`/`down`: pressed/repeated calls `controller.wheel` with ±`scale`
-  (default 1); acts only when the pointer is over the bar/mute/volume area.
-- `zoom_in`/`zoom_out`: pressed/repeated emits `ZoomBy(±0.1 * scale)`.
-- `close`: pressed closes an open menu (`controller.key_action("ESC")`);
-  otherwise hides the controller explicitly. A hide does not count as activity,
-  so the next loop tick does not immediately fade the controls back in.
-- `menu`: pressed maps to `controller.key_action("TAB")` (toggle menu).
-- `key`: pressed/repeated maps `ev.key` through `controller.key_action`
-  (`SPACE`/`k` pause, left/right seek, up/down volume, `Home`/`End` jump,
-  `m` mute, `f`/`F11` fullscreen, `q` quit, `n`/`p`/`<`/`>` previous/next,
-  `l` playlist panel, `[`/`]` speed, `v` subtitles, `j` next subtitle,
-  `a` next audio, zoom keys; `TAB` and `ESC` are handled by the dedicated
-  bindings above).
-- Mouse movement (`mouse-pos` updates) counts as activity and wakes hidden
-  controls; a click/wheel while hidden is applied rather than swallowed.
-  Drag-and-drop is handled by mpv's built-in handler (`drag-and-drop=auto`):
-  dropped files replace the playlist and the observed playlist properties update
-  the panel.
+- `theme` via `theme_from_config` (`ui-style` palette + `ui-scale` 0.5–3.0, `ui-accent` RGB,
+  `ui-hide-delay` 0–3600, `ui-fade` 0–10, `ui-font`) and `state.look_name`;
+- `visibility` (`auto`/`always`/`never`, default `auto`), `hide_previous`, `hide_next`,
+  `hide_volume`;
+- `sub_font_size` (0–200), `sub_background`, `sub_secondary`, `sub_delay` (-10..10).
 
-All input bindings touch activity so the controller fades in.
+`apply_config_props(p, cfg)` applies mpv properties derived from `sub-*`/`osd-*` entries:
+`sub-background` maps to `sub-back-color` + `sub-border-style`, `sub-font-size` 0 maps to 38,
+`sub-delay` clamps ±10, `sub-secondary` is handled by track selection, and other `sub-*`/`osd-*`
+keys are passed verbatim; unknown mpv properties are ignored (successful count returned).
 
-### Event loop and auto-hide
+Persistence: `Session.persist_setting(key, value)` canonicalizes via `canonical_setting`
+(allowed keys: `ui-style`, `ui-visibility`, `ui-scale`, `ui-hide-delay`, `ui-fade`, `ui-font`,
+`ui-accent`, `ui-hide-previous/next/volume`, `sub-background`, `sub-secondary`, `sub-font-size`,
+`sub-delay`), updates `config.conf` through `Config.set_key` (comments preserved), creates parent
+directories, writes via `Config.save`, updates `config_text`/`config_last_read` and reparses
+`config`. With no config path it returns `""` (applies in-session only). Failures return a
+message that `apply_setting_runtime` surfaces in the error pill. `apply_setting_runtime` also
+updates the live state/theme/mpv properties immediately and re-syncs `secondary-sid` for
+`sub-secondary` (showing `No second subtitle track` when unavailable).
 
-`run(p, mut session)` drives the loop using `std.sys.Clock.now()` for
-monotonic time:
+Live reload: every `CONFIG_POLL_NS` = 750 ms (and adapted into `wait_timeout`), if
+`last_config_check_ns` is set, `maybe_reload_config` re-reads `config.conf` and compares text to
+`config_last_read`. On change:
 
-1. Compute `dt` and auto-hide `want_visible` (active while menu open, a drag
-   is held, pointer is over a control, paused, buffering, or an error pill is
-   shown; otherwise visible for `theme.hide_delay` seconds after the last
-   activity), then advance the fade via `Session.advance(dt, want_visible)`.
-   When `ui-fade` is 0 (`theme.fade_seconds == 0`), `advance` snaps immediately
-   instead of fading.
-2. Overlay rendering is dirty-gated (`Session.render_dirty`/`render_urgent`):
-   `State.draw()` and `overlay.sync()` run only when a field that affects
-   drawing changed (or the fade/visibility changed); hidden states whose
-   overlay is already cleared skip drawing entirely. Actions, key/button
-   input, errors and `Loaded`/`Seeked` mark the render urgent and draw
-   immediately. Time-only progress updates (`time_pos`/`duration`) are
-   coalesced to at most one render per `TIME_RENDER_INTERVAL_NS` (125 ms,
-   ~8 Hz); `Seeked` and user actions bypass the throttle. Pointer motion over
-   empty video updates `x`/`y` without forcing a redraw unless hover target,
-   tooltip/preview or a drag changes. Within `Overlay.apply`, the mpv
-   `osd-overlay` command is still issued only when the ASS/PlayResY changes.
-3. `mpv.Player.wait(timeout)` uses 33 ms only while a fade animation is in
-   flight; otherwise the wait cap is 250 ms, shortened to the next auto-hide
-   deadline or pending throttled time render when sooner (mpv events still
-   wake the wait immediately). Then drain up to 256 `poll()` events.
-4. Events: observed property updates map into state (and mark dirty only when
-   the observed value actually changed); `Loaded` sets `loaded_any`, touches
-   activity and marks urgent; `Seeked` touches activity (shows the controller)
-   and marks urgent; `Message` decodes input as above; `Ended(Failed(msg))`
-   records the failure (stderr/error pill) and skips to the next playlist entry
-   when one remains; if no valid entry can be played the run ends with
-   `Outcome.Failed(msg)`; `Shutdown` ends the loop (normal end-of-playlist with
-   `idle=once`, or user quit). A `Quit` action sends `quit` and exits with
-   `Outcome.Ok`.
-5. Command failures, playback failures and input errors update
-   `Session.last_error` and `controller.State.error` (the in-window error pill)
-   as well as stderr diagnostics for terminal launches. The final overlay sync
-   runs before returning.
+- valid parse: resets pseudo-properties that disappeared from the old config (`sub-delay=0`,
+  `sub-font-size=38`, `sub-background=no`), calls `apply_config_state` and `apply_config_props`,
+  re-syncs secondary subtitles, clears prior `Config` errors, stores the new config and marks
+  dirty;
+- parse error: keeps the previous config/state, sets `last_error = "Config reload failed: ..."`
+  and error pill `Config error: <message>`;
+- read failure (file exists but unreadable): sets `Config reload failed: cannot read <path>` /
+  pill `Config error: cannot read <basename>`;
+- missing file: treated as empty text (defaults), clearing config errors.
 
-`Outcome` is `Ok` or `Failed(str)` with `exit_code()` (0/1) and `message()`.
+Editing `mpv.conf` is not live-reloaded. Config polling stops when there is no config path
+(`--no-config`).
+
+### Text section wiring
+
+`State.text_active()` is true while the open prompt (`prompt_kind != None`) or the dialogue study
+panel (`study_open`) is active. After every executed action, `sync_text_section` compares that
+with `Session.text_section_on`: when text becomes active it sends `disable-section
+blood-mp-keys` + `enable-section blood-mp-text`; when it becomes inactive it disables the text
+section and re-enables the keys section. The mouse section stays enabled throughout (so clicks
+and `Esc`/right-click keep working).
+
+`TEXT_BINDING` events on press/repeat:
+
+- `ENTER` -> `controller.key_action(state, "ENTER")` and execute;
+- `UP`/`DOWN`/`PGUP`/`PGDWN`/`F2`/`F3`/`F4` -> `key_action` and execute;
+- `BS` -> `State.text_backspace()`; refresh study results if study is open, else mark dirty;
+- any other key with non-empty `ev.text` -> `State.text_append(ev.text)`; refresh study if open,
+  else mark dirty.
+
+`KEY_BINDING` events while text is active use the same routing for those special keys. `ESC`
+arrives through the close binding: `key_action("ESC")` returns `PromptCancel` for a prompt or
+`CloseMenu` for study (etc.), which `Session.execute` applies, and `sync_text_section` restores
+the keys section. A blank prompt submission emits nothing (`key_action` returns `None`).
+
+### Dialogue study and live subtitle capture
+
+Study state lives in `Session` (`cues`, `cues_from_sidecar`, `sidecar_name`, live-capture fields,
+`last_live_cue`, `loop_cue`) and `controller.State` (`study_open`, `study_query`,
+`study_results`, `study_index`, `study_loop_line`, `study_status`).
+
+- `refresh_study` runs `subtitles.search(cues, query, 50)` and fills `study_results` as
+  `controller.StudyRow { start, end, text }` (`start`/`end` used for jump/replay/loop), resets
+  `study_index = 0`, and sets `study_status`: `No matches for "<q>"`, `N matches`,
+  `No subtitle lines available`, `Loaded N lines from <file>`, or `Captured N live lines`.
+- `load_media_cues(path)` clears cues/study source/live fields and loop state. For local paths
+  (`is_resumable_path`) it lists the media directory and uses `subtitles.load_sidecar` (first
+  candidate with cues); on success it sets `cues_from_sidecar`, records the chosen sidecar name
+  and status. Otherwise status is `No sidecar subtitles (.srt/.ass) — playing lines are captured
+  live` (also used for non-local/empty paths).
+- Live capture: `handle_sub_text` cleans/caps `sub-text` (512 bytes), ignores duplicate active
+  text, creates a cue from `sub-start`/`sub-end` (or `time-pos` fallback), and appends via
+  `append_live_cue` when there is no sidecar (dedup: same text within 50 ms; cap
+  `MAX_CUES=5000`, oldest removed). `update_live_cue_times` follows `sub-start`/`sub-end` events
+  for the active cue; empty/unset `sub-text` finalizes it (`finish_live_cue`). When study is open,
+  appending refreshes results; otherwise status is updated to `Captured N live lines`.
+- `current_study_cue`: selected study result if the study panel has results; otherwise the cue
+  containing `time_pos`; otherwise the latest cue started before `time_pos`; otherwise the active
+  or last live cue.
+- `study_jump_runtime`: closes study, runs `seek <t> absolute+exact`, updates `time_pos`.
+- `study_replay_runtime`: uses `loop_restart_time(cue)` = `max(0, cue.start - 0.25)`, seeks
+  exact, unpauses if paused, and latches `loop_cue` when looping.
+- `study_toggle_loop_runtime`: when `study_loop_line` is on and no cue is latched, latches
+  `current_study_cue`; when off, clears `loop_cue`.
+- `enforce_loop` runs every loop tick and after property events: if `study_loop_line` is on and
+  `time_pos > cue.end + 0.25` or `< cue.start - 1.0`, it seeks back to the replay start
+  (`loop_should_restart`, `loop_restart_time`).
+- Changing path (`process_media_path`) resets study state and closes the panel; reloading the
+  same path in `Loaded` also closes study and clears loop state.
+
+### Open prompt
+
+`PromptOpen` opens the prompt with empty text. On `PromptSubmit(raw)` the runtime trims the
+input; blank input returns no error (prompt already closed). Then:
+
+- `library.is_url(text)` (known schemes `http`, `https`, `rtsp`, `rtmp(s)`, `ftp`, `sftp`,
+  `smb`, `file`, `mms(h)`, `magnet:?`; case-insensitive) -> `loadfile <url> replace`;
+- otherwise `library.expand_path(text, home)` expands `~` / `~/...`, then `std.sys.Fs.stat`:
+  - missing -> error `Not found: <path>`;
+  - directory -> `library.scan_media_dir` (regular, non-hidden, recognized media extensions
+    directly inside, natural-sorted); empty -> `No media files in folder`; otherwise load entries
+    with `loadfile replace` / `append` (cap 5000 entries);
+  - file with a playlist extension (`.m3u`, `.m3u8`, `.pls`; `library.is_playlist_path`) ->
+    `library.load_playlist` (bounded 4 MiB, relative paths resolved against playlist directory,
+    `#EXTINF` titles parsed, cap 5000); unreadable/malformed -> `Cannot read playlist: <name>`;
+    empty -> `No media files in playlist`; otherwise load entries;
+  - any other file -> `loadfile <path> replace`.
+
+Errors go through `Session.last_error` / `State.error` (error pill) and stderr on exit.
+
+### Playlist, tracks, idle, compact audio and window title
+
+- **Playlist:** `playlist-count/pos/playlist` observations update controller state. Opening the
+  playlist panel resets `playlist_selected` to the current index; `PlaylistMove/Page` change
+  selection; `PlaylistPlay(i)` runs `playlist-play-index <i>` and closes the panel. `Enter` plays
+  the selected row; clicking a row does the same. Wheel over the open panel emits `PlaylistMove`.
+  `playlist_selected` follows `playlist_index` only while the panel is closed.
+- **Tracks:** `parse_track_list` produces `TrackInfo` entries (id/type/title/lang/codec/selected/
+  external/albumart/image) and flags `has_video` (excluding albumart/image), `has_audio`,
+  `has_sub`. `audio_track_items` labels tracks from title, then `lang (codec)`, then lang, then
+  codec, then `Audio N`, capped at 128 bytes. `subtitle_track_items` returns `[]` when there are
+  no subtitle tracks; otherwise an `Off` row (`id=-1`, selected when hidden or none selected)
+  followed by each subtitle track. `is_audio_only_list` is true when there is at least one track
+  and no real video track; this drives the compact audio card. `pick_track_runtime` sets `aid`
+  or `sid` (`no` for -1), updates selected flags/Off-row sync, closes the tracks panel, and
+  re-syncs secondary subtitles for subtitle picks.
+- **Dual subtitles:** `secondary_subtitle_id` picks the first subtitle track (`id >= 0`) whose id
+  differs from the selected primary subtitle id, or -1. `sync_secondary_subtitle` sets mpv
+  `secondary-sid` to that id when `sub_secondary` is on (or `no` when off); if no second track
+  exists it sets `no` and returns `No second subtitle track`, which becomes `last_error`/error
+  pill until cleared. Sync runs after track-list changes, subtitle picks, settings changes,
+  config reload and `Loaded`.
+- **Idle:** `Session.new` starts with `state.idle = true` (no inputs). `Loaded` clears idle;
+  `Ended(Finished)` sets idle again only when there is no next playlist entry. In the idle state
+  the controller shows a centered card (no bar), empty-video clicks do not toggle pause, and the
+  `Open…` button/`o` opens the prompt. Idle is always modal (kept visible independent of
+  auto-hide/visibility, unless explicitly hidden).
+- **Compact audio:** `audio_only` is set from `track-list`; the controller draws a centered card
+  (title, time, seek bar, full controls) instead of the bottom bar. Window creation still uses
+  `force-window=yes`.
+- **Window title:** `window_title(media_title)` replaces control characters (< 0x20 and 0x7f) with
+  spaces, lossy-converts to UTF-8, trims, caps the source at 200 bytes, trims again, and returns
+  `<title> — blood-mp` (em dash) or `blood-mp` when empty. `apply_window_title` sets mpv's
+  `title` property only when the composed title changes; called on `media-title` text/unset
+  events.
+
+### Resume store
+
+Path resolution (`main.resume_path_from`): `${XDG_STATE_HOME}/blood-mp/resume.tsv` when
+`XDG_STATE_HOME` is non-empty and absolute, else `$HOME/.local/state/blood-mp/resume.tsv` when
+`HOME` is non-empty, else none. `library` serializes/parses a bounded TSV (escaped keys, max 200
+entries, key max 4096 bytes, file read cap 2 MiB); `upsert_resume` updates by trimmed key and
+keeps most-recent order.
+
+- Only local resumable paths are stored: `is_resumable_path` excludes empty paths, `-`, known
+  URLs (`library.is_url`) and anything containing `://` (covers `av://`/pseudo paths).
+- **Prompt:** after `Loaded` for resumable media, `maybe_prompt_resume` checks the store once per
+  path transition (`resume_prompted_key`). If an entry satisfies `should_prompt_resume(pos, dur)`
+  — `pos > 5.0` s, and if duration is known `pos < dur - 2.0` and `dur > pos + 5.0` — it pauses
+  mpv (`set pause yes`), sets `resume_prompt`, `resume_position`, `resume_duration`, touches
+  activity and marks dirty. The controller shows `Continue from <m:ss>?` with Resume/Start over.
+  `ResumeAccept` seeks to the saved position, unpauses, updates the entry's position and duration
+  and rewrites the store; `ResumeDismiss` unpauses and removes the entry. `Esc` dismisses the
+  prompt.
+- **Save:** `save_resume(now, force)` skips non-resumable media. Without `force`, it runs at most
+  every 5 s (`RESUME_SAVE_INTERVAL_NS`) and skips while paused or idle. `resume_progress`:
+  - `Clear` when position ≥ `duration - 3.0` s (known duration);
+  - `Save` when position ≥ 5.0 s and (duration unknown or position < duration - 3.0);
+  - `Skip` otherwise.
+  Save upserts `{key: resume_key(path), position, duration, updated: wall-clock seconds}` and
+  writes the store (creating the parent directory). Clear removes the entry if present. The loop
+  calls it non-forced every tick (throttled); `Ended` calls it forced (and `Finished` then clears
+  the entry for the finished media); final exit forces one last save. Write failures set
+  `last_error = "Cannot save resume state: <path>"` and attempt to create the directory.
+- URLs, stdin and pseudo inputs never prompt or save.
+
+### Input handling in the loop
+
+`Session.handle_message` decodes `key-binding` messages and dispatches:
+
+- **Close** (`ESC`/`MBTN_RIGHT`): on press, `key_action("ESC")`; if it yields `CloseMenu`,
+  `PromptCancel` or `ResumeDismiss`, touch activity and execute it (closing the topmost panel,
+  cancelling prompt, or dismissing resume). Otherwise hide the controller explicitly
+  (`State.hide`, `hidden_by_user = true`, re-anchor `last_activity_ns`, mark dirty); the hide is
+  not fresh activity and releases do not wake controls.
+- **Mouse press/release** (`press`): before press/release, read `mouse-pos` directly
+  (`refresh_pointer`) because property events can lag key messages. On press: canceled states
+  call `cancel_press`; otherwise if hidden call `State.show()` first so hit-testing works on the
+  first click, then `controller.press` and execute any returned action (seek/volume drags stay
+  held). On release: `controller.release` emits `SeekTo`/`SetVolume` for drags or `TogglePause`
+  for a click that started over empty video; canceled states cancel the press.
+- **Double click** (`zoom`): toggle fullscreen.
+- **Wheel** (`up`/`down`): on press/repeat, show controls if hidden, then `controller.wheel(x, y,
+  ±scale)` (scale defaults 1). Volume over `Bar`/`Mute`/`Volume`; panel selection over
+  `Row`/`Panel`/`SettingRow`/`TrackRow`/`TrackTab`/`StudyRow`; ignored elsewhere.
+- **Ctrl+wheel** (`zoom_in`/`zoom_out`): `ZoomBy(±0.1 * scale)`.
+- **Menu** (`TAB`): `key_action("TAB")` toggles playlist panel.
+- **Key** (`key`): `key_action(state, ev.key)` when text is not active; when text is active,
+  special keys route as described above (`ESC` arrives through close).
+- **Text** (`text`): as described above.
+- All input except the explicit hide path calls `Session.touch(now_ns)` (clears
+  `hidden_by_user`); mouse movement over the window (`mouse-pos` hovered with valid
+  coordinates) also counts as activity. Drag-and-drop is mpv's built-in handler
+  (`drag-and-drop=auto`); dropped files replace the playlist and observations update the panel.
+
+Controller key semantics are documented in [`CONTROLLER.md`](CONTROLLER.md#input-and-actions).
+In short: `Space`/`k` pause, arrows seek/volume or panel navigation depending on context,
+`Home`/`End`, `m`, `f`/`F`/`F11`, `[`/`]`, zoom keys, `v`/`j`/`a`, `n`/`p`/`<`/`>`, playlist
+`Tab`/`l`/`PgUp`/`PgDn`/`Enter`, `F2`/`F3`/`F4`, `o`, `Enter`, `r`, `Alt+Left`/`Alt+Right`
+(subtitle delay ∓0.1 s), `Esc`, `q`, `BS`.
+
+### Event loop, visibility and rendering
+
+`run(p, mut session)` uses `std.sys.Clock.now()` for monotonic time. Setup: seed
+`last_activity_ns`, set `last_config_check_ns` when a config path exists, load the resume store
+if available, prime the overlay, then loop:
+
+1. Compute `now`/`dt`; call `maybe_reload_config`, `save_resume(now, false)`, `enforce_loop`.
+2. Compute `want_visible = Session.want_visible(now)`:
+   - `hidden_by_user` (explicit Esc/right-click hide) always wins until fresh activity clears it;
+   - `ui-visibility=never` -> only modal UI (prompt, resume prompt, playlist/settings/tracks/study
+     panels, idle screen, non-empty error pill);
+   - `ui-visibility=always` -> visible unless explicitly hidden;
+   - `auto` (default): visible while a panel/prompt/resume/idle is open, a drag is held, pointer
+     hovers a control, paused, buffering, or an error pill is shown; otherwise visible for
+     `theme.hide_delay` seconds after the last activity.
+3. `Session.advance(dt, want_visible)` animates `state.fade` (`ui-fade=0` snaps), marking dirty
+   only when visibility/fade changes.
+4. `sync_overlay`: skip when not dirty; skip drawing when hidden and already cleared; draw/send
+   when due. `render_due` allows immediate draws for urgent changes (`mark_dirty`), and coalesces
+   time-only changes (`time_pos`/`duration`, `mark_time_dirty`) to one render per
+   `TIME_RENDER_INTERVAL_NS` = 125 ms (~8 Hz). Failed sends stay dirty for retry.
+5. Wait via `mpv.Player.wait(p, timeout)` where `wait_timeout` returns 33 ms while a fade
+   animation is in flight; otherwise 250 ms capped by the next auto-hide deadline, pending
+   throttled time render or config poll deadline (mpv events wake the wait immediately).
+6. Handle the event, then drain up to 256 additional events via `poll()` (bounded per iteration).
+   - `.Text`: handle state mapping (and `media-title` -> window title); process a pending media
+     path; track-list changes sync secondary subtitles; flush pinch.
+   - `.Number`: state mapping (`time_pos`/`duration` time-dirty, others urgent); enforce loop;
+     flush pinch.
+   - `.Unset`: state/intercept mapping (media-title -> window title; track-list -> sync
+     secondary; touch/path/sub fields reset appropriately); flush pinch.
+   - `.Loaded`: mark `loaded_any`, clear idle, read `path` and process new path (or close study on
+     same-path reload), sync secondary, maybe prompt resume, touch and mark dirty.
+   - `.Seeked`: touch activity, mark dirty. `.PlaybackRestart`: no-op.
+   - `.Ended(Failed(msg))`: save resume forced, set `last_error`/pill `Playback error: <msg>`;
+     continue with the next playlist entry if one exists (`has_playlist_entry`), else end with
+     `Outcome.Failed(msg)`.
+   - `.Ended(Finished)`: save resume forced, clear the finished media's resume entry, set idle
+     when no next entry remains.
+   - Other end reasons (Stopped/Quit/etc.): save resume forced.
+   - `.Message`: input handling (can request quit). `.Shutdown`: return `Outcome.Ok`.
+7. On loop exit (quit/failure), force one final resume save and sync the overlay once.
+   `Outcome` is `Ok` or `Failed(str)` with `exit_code()` (0/1) and `message()`.
+
+Non-fatal command/playback/config errors are kept in `Session.last_error` and the error pill;
+`main` prints `Outcome.message()` or, if `Outcome.Ok` and `last_error != ""`, the last error to
+stderr on exit. The error pill is rendered verbatim (escaped/truncated) and is not a hit target.
+
+## MPRIS integration (v0.1 contract)
+
+`src/mpris.blood` implements MPRIS 2.2 and ScreenSaver inhibit in pure Blood with no new FFI
+symbols. The runtime integration (landing with the v0.1 release) wires it into the loop as
+follows (see [`MPRIS.md`](MPRIS.md) for the full object model):
+
+- `Mpris.connect()` at startup (optional): connection failure disables MPRIS silently and never
+  affects playback.
+- The session-bus socket is included in the event loop (poll alongside mpv events) and
+  `Mpris.poll(0)`/`poll(timeout_ms)` returns `MprisCommand` values which are mapped to the same
+  player/controller actions (play/pause/stop, next/prev, seek/set position, volume/rate,
+  fullscreen, loop/shuffle, `OpenUri`, `Raise`, `Quit`).
+- Player state is pushed back with `Mpris.set_state` (metadata from track list/media title,
+  status from paused/idle/loading, position, volume, rate, fullscreen, capabilities, loop/shuffle)
+  so `PropertiesChanged` signals are emitted for changed properties; `Position` is not signalled.
+- While playing, `Mpris.inhibit(true)` requests a ScreenSaver inhibit and `inhibit(false)`
+  releases it on pause/stop/exit (best effort).
+- The connection is closed on exit; no bus is required for any other feature.
 
 ## `src/main.blood`
 
 Order of operations:
 
-1. `std.os.args()` → `Cli.parse`. Parse errors print `CliError.report()` to
-   stderr and exit **2** (no libmpv initialization).
-2. `--help` / `--version` print `Cli.help_text()` / `Cli.version_text()` and
-   exit **0** before opening libmpv or reading config.
-3. Without `--no-config`, resolve the directory with `Config.dir_from(cli.config_dir,
-   $XDG_CONFIG_HOME, $HOME)`:
-   - `config.conf` (if present): read and `Config.parse`; read/parse errors are
-     printed to stderr and exit **2**. Config reads are bounded (oversized files
-     are rejected).
-   - `mpv.conf` (if present): read, parsed and validated by blood-mp itself.
-     Unsafe options (the CLI denylist plus `tls-verify`, including list-action
-     suffixes/aliases) cause the file to be ignored with a stderr warning;
-     profiles/sections are ignored. Valid options are applied between player
-     defaults and CLI pass-through options (CLI wins).
-   - `input.conf` is not loaded.
-4. `theme_from_config(cfg)` maps `ui-scale`, `ui-accent` (6 or 8 hex digits,
-   RGB used), `ui-hide-delay`, `ui-fade` (seconds; `0` disables fading) and
-   `ui-font` onto `look.Theme`; unknown keys and invalid values are ignored
-   (other `ui-*` / subtitle / OSD keys are stored but not applied yet).
-5. Build options via `player` (built-in defaults → validated `mpv.conf` → CLI
-   pass-through) and run inside `provide { mpv.Lib, std.Unsafe }`: open the
-   player, create `Session.new(theme, now)`, run the loop, print
-   `Outcome.message()` to stderr on failure (command/playback errors also set
-   the in-window error pill), close the handle.
+1. `std.os.args_bytes()` → `Cli.parse_bytes` so non-UTF-8 positional paths survive as raw bytes.
+   Parse errors print `CliError.report()` to stderr and exit **2** (no libmpv initialization).
+2. `--help` / `--version` print `Cli.help_text()` / `Cli.version_text()` and exit **0** before
+   opening libmpv or reading config.
+3. Unless `cli.no_config`, resolve the config directory with
+   `Config.dir_from(cli.config_dir, $XDG_CONFIG_HOME, $HOME)`:
+   - `config.conf` (if present): read and `Config.parse`; read/parse errors are printed to stderr
+     with the path and exit **2**. Config reads are bounded (oversized files rejected).
+   - `mpv.conf` (if present): read, parsed and validated by blood-mp itself. Unsafe options
+     (CLI denylist plus `tls-verify`, including list-action suffixes/aliases) cause the file to
+     be ignored with a stderr warning; profiles/sections ignored. Valid options are applied
+     between player defaults and CLI pass-through options (CLI wins).
+   - an existing `input.conf` is reported as ignored on stderr.
+4. Compute the resume path from `XDG_STATE_HOME`/`HOME` (independent of `--no-config`), build the
+   theme with `theme_from_config(cfg)`, and build options with
+   `player.build_options(mpv_conf_opts, cli.option_pairs())`.
+5. Inside `provide { mpv.Lib, std.Unsafe }`: open the player via `player.open_raw(options,
+   cli.inputs_raw)` (failure prints the libmpv error and exits **1**), create
+   `Session.new(theme, now)`, call `Session.configure(cfg, config_text, config_path,
+   resume_path, home)`, apply `sub-*`/`osd-*` config properties with `apply_config_props`,
+   seed `last_config_check_ns`, run `player.run(p, mut session)`, print
+   `Outcome.message()` (or `last_error` on success) to stderr, and return
+   `Outcome.exit_code(outcome)` (`0`/`1`).
 
-Exit codes: `0` normal/help/version, `1` libmpv open failure or
-playback/load failure, `2` CLI or config error. There are no separate 3/4
-codes.
+Exit codes: `0` normal/help/version, `1` libmpv open failure or playback/load failure, `2` CLI or
+startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-139 tests live in `src/*_tests.blood`; run `blood test` (or `nix develop --
-blood test`). Key suites:
+**276+ tests** live in `src/*_tests.blood` (276 before the MPRIS runtime wiring, which adds a
+few); run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally. Key
+suites:
 
-- `src/input_tests.blood`: section bodies/command helpers, key-binding message
-  decoding (5/6/7-arg shapes, press/release/repeat/canceled/bad scale/non-binding),
+- `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding
+  message decoding (5/6/7-arg shapes, press/release/repeat/canceled/bad scale/non-binding),
   mouse-pos/osd-dimensions/playlist JSON parsing.
-- `src/overlay_tests.blood`: pure plan transitions, PlayResY calculation,
-  headless overlay send/skip/clear/error with libmpv (`vo=null ao=null`).
-- `src/player_tests.blood`: option ordering/defaults, action→command mapping,
-  number formatting, property mapping, session helpers, mpv.conf validation and
-  precedence, CLI alias/list accumulation, headless integration tests
-  (generated `av://lavfi` media, observed state, clean loop exit, missing-file
-  failure, playlist failure continuation, auto-hide/visibility, error pill,
-  idle player with synthetic input).
-- `src/controller_tests.blood`, `src/look_tests.blood`, `src/ass_tests.blood`:
-  controller state/layout/hit-test/actions/drawing (including error pill and
-  edge-case inputs), theme helpers, ASS builders.
-- `src/cli_tests.blood`, `src/config_tests.blood`, `src/main_tests.blood`:
-  CLI parsing/denylist/help/version, config parsing/getters/save/paths,
-  `theme_from_config` mapping and fallbacks (`ui-fade=0` included).
-- `src/mpv_tests.blood`: FFI/lifecycle/observations/overlay on headless libmpv.
+- `src/overlay_tests.blood`: pure plan transitions, PlayResY calculation, headless overlay
+  send/skip/clear/error with libmpv (`vo=null ao=null`).
+- `src/player_tests.blood`: option ordering/defaults, action→command mapping, number formatting,
+  property mapping, session helpers, mpv.conf validation and precedence, CLI alias/list
+  accumulation, settings/persistence/live reload, track list/dual subtitles, study sidecar/live
+  capture/search/loop, prompt/folder/M3U loading, resume store, window title, raw input, text
+  section, and headless integration tests (generated `av://lavfi` media, observed state, clean
+  loop exit, missing-file failure, playlist failure continuation, auto-hide/visibility, error
+  pill, idle player with synthetic input).
+- `src/controller_tests.blood`, `src/look_tests.blood`, `src/ass_tests.blood`,
+  `src/themes_tests.blood`: controller state/layout/hit-test/actions/drawing including all panels,
+  idle/resume/audio cards, text input, settings/tracks/study/playlist navigation, themes and
+  theme presets, ASS builders, edge cases and degenerate inputs.
+- `src/cli_tests.blood`, `src/config_tests.blood`, `src/main_tests.blood`: CLI parsing/denylist/
+  help/version and raw bytes, config parsing/getters/save/paths, theme/config mapping,
+  `resume_path_from`, persistence helpers.
+- `src/library_tests.blood`: URLs/file URLs, `~` expansion, natural sort, directory scanning,
+  M3U parse/serialize/save/load, resume serialization/upsert/load/save, recent files.
+- `src/subtitles_tests.blood`: SRT/VTT/ASS/SSA parsing, text cleanup, timestamps, sidecar
+  discovery priority, search semantics, replay lead-in, caps.
+- `src/mpris_tests.blood`: D-Bus wire encoding/decoding, property/method dispatch, `PlayerState`,
+  `PropertiesChanged`, address parsing, private `dbus-daemon` integration.
+- `src/mpv_tests.blood`: FFI/lifecycle/observations/commands/overlay on headless libmpv.
 
 ## Known gaps / next steps
 
-- No menus for audio/subtitle track selection, chapters, speed or settings yet;
-  `sub-visibility` is observed into `Session.sub_visible` but not drawn. Hotkeys
-  cover subtitles/audio cycling (`v`/`j`/`a`), speed (`[`/`]`), zoom and the
-  playlist panel.
-- Playlist panel rows are click-only; there is no independent panel scroll or
-  keyboard row navigation, and the panel caps at 8 rows. Tracks/chapters menus
-  remain future work.
-- `input.conf` is not loaded; keys in the enabled `force` sections override
-  mpv's default bindings for the keys we bind (other mpv defaults such as `s`
-  screenshot, `0`/`9`, speed/seek defaults remain active). `mpv.conf`
-  profiles/sections are ignored.
-- `config.conf` applies only the documented five `ui-*` keys; subtitle/OSD keys
-  are stored but ignored, and there is no settings UI/persistence or live
-  reload yet.
-- `State.draw()` runs every loop tick (overlay sends are change-gated, but ASS
-  generation is not cached); fade animations depend on the 33 ms tick while
-  visible unless `ui-fade=0` snaps.
-- `blood test` native pure/FFI tests need `libmpv.so.2` discoverable by the
-  native test loader; on NixOS without a system loader path run inside
-  `nix develop` (the `BLOOD_CC` wrapper adds an RPATH) — see `SETUP.md`.
+- **Playlist editing:** loading M3U via the open prompt and `library.save_playlist` exist, but
+  there is no add/remove/reorder/save UI, recent-files UI, or file-browser panel; playlist panel
+  selection is capped (default 8 visible rows, hard cap 64).
+- **Study:** embedded subtitle search is live-capture only (no container subtitle extraction);
+  sidecar search requires a local directory sidecar; no OCR, fuzzy search, or clip export.
+- **Menus/modes:** no chapters menu, no speed menu, no global A-B loop or loop/shuffle UI, no
+  audio/subtitle delay or sync menu beyond the subtitle delay/rows documented; dual-subtitle
+  secondary track is auto-picked (no explicit secondary picker).
+- **Config:** `mpv.conf` is not live-reloaded; only `config.conf` polls; `ui-accent` and
+  `ui-font` are file-only (no settings row). With `--no-config`, settings apply in-session but
+  are not persisted.
+- **MPRIS:** requires a session bus using a path socket (`unix:abstract=...` unsupported by Blood
+  0.0.26 std); `HasTrackList=false`; runtime wiring lands with the v0.1 release.
+- **Input:** `input.conf` is never loaded; forced sections override mpv default bindings for the
+  keys we bind (other mpv defaults stay active). Touchpad pinch is not exposed by mpv; touchscreen
+  pinch uses `touch-pos`. Drag-and-drop is mpv's built-in handler (`drag-and-drop=auto`); no
+  custom drop overlay, and Wayland modifier behavior for Shift+drop is not guaranteed.
+- **Rendering:** `State.draw()` generates the full ASS payload on dirty renders (overlay sends
+  are change-gated, time updates throttled to ~8 Hz); there is no cached/incremental ASS
+  single-buffer optimization. Fades tick at 33 ms; `ui-fade=0` snaps. Text widths are estimated
+  rather than measured via `compute_bounds`.
+- **Platforms:** aarch64-linux is declared by the flake/package but not built in CI; x86_64
+  release artifacts only; no custom window/renderer, TUI, macOS or Windows target.
+- `blood test` native pure/FFI tests need `libmpv.so.2` discoverable by the native test loader;
+  on NixOS without a system loader path run inside `nix develop` (the `BLOOD_CC` wrapper adds an
+  RPATH) — see `SETUP.md`.
