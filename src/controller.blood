@@ -57,6 +57,9 @@ pub struct State {
     pub w: f64 = 0.0
     pub h: f64 = 0.0
     pub title: str = ""
+    /// User-facing error message shown in a pill above the bar/title. Empty hides it;
+    /// rendered verbatim (escaped/truncated), with no clickable hit area.
+    pub error: str = ""
     pub time_pos: f64 = 0.0
     /// Seconds; 0 or non-finite means unknown (no progress / seek disabled).
     pub duration: f64 = 0.0
@@ -123,6 +126,7 @@ pub struct Layout {
     pub fullscreen: Rect = Rect {},
     pub menu: Rect = Rect {},
     pub title: Rect = Rect {},
+    pub error_pill: Rect = Rect {},
     pub time: Rect = Rect {},
     pub panel: Rect = Rect {},
     pub panel_header: Rect = Rect {},
@@ -136,6 +140,8 @@ pub struct Layout {
     pub spots: Vec<Spot> = [],
     /// Title already truncated to fit its chip (raw text, escape when drawing).
     pub title_text: str = "",
+    /// Error message already truncated to fit its pill (raw text, escape when drawing).
+    pub error_text: str = "",
     /// "current / total" (or just current) when there is room, else "".
     pub time_text: str = "",
     pub show_volume: bool = false,
@@ -150,6 +156,58 @@ pub const WHEEL_VOLUME_STEP: f64 = 5.0
 /// Keys `key_action` understands: mpv-style names ("SPACE", "LEFT", "ESC", ...) plus
 /// the one-letter bindings "m", "f", "q", "n", "p".
 const SEEK_STEP: f64 = 5.0
+
+/// Hard cap on playlist rows materialized by `State.layout` so degenerate themes
+/// or enormous playlists cannot allocate unbounded row vectors.
+const MAX_PANEL_ROWS: u64 = 64
+
+priv fn min_u64(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+/// Clamp/sanitize numeric theme fields so degenerate themes (NaN, infinities,
+/// negative lengths, huge row counts) cannot trap or allocate pathologically.
+/// Finite values in the normal range pass through unchanged.
+priv fn sanitize_theme(mut th: look.Theme) {
+    th.bar_height = look.length(th.bar_height, 64.0)
+    th.bar_margin = look.length(th.bar_margin, 16.0)
+    th.bar_padding = look.length(th.bar_padding, 10.0)
+    th.bar_padding_y = look.length(th.bar_padding_y, 4.0)
+    th.bar_radius = look.length(th.bar_radius, 14.0)
+    th.bar_gap = look.length(th.bar_gap, 2.0)
+    th.button = look.length(th.button, 34.0)
+    th.seek_top = look.length(th.seek_top, 3.0)
+    th.seek_height = look.length(th.seek_height, 22.0)
+    th.seek_track = look.length(th.seek_track, 4.0)
+    th.seek_knob = look.length(th.seek_knob, 5.5)
+    th.volume_gap = look.length(th.volume_gap, 4.0)
+    th.volume_width = look.length(th.volume_width, 72.0)
+    th.volume_knob = look.length(th.volume_knob, 4.0)
+    th.volume_track = look.length(th.volume_track, 3.0)
+    th.text_size = look.positive_length(th.text_size, 14.0)
+    th.small_size = look.positive_length(th.small_size, 12.0)
+    th.title_size = look.positive_length(th.title_size, 18.0)
+    th.title_height = look.length(th.title_height, 34.0)
+    th.title_gap = look.length(th.title_gap, 10.0)
+    th.title_pad_left = look.length(th.title_pad_left, 11.0)
+    th.title_pad_right = look.length(th.title_pad_right, 12.0)
+    th.title_dot = look.length(th.title_dot, 3.5)
+    th.title_dot_gap = look.length(th.title_dot_gap, 7.0)
+    th.panel_width = look.length(th.panel_width, 300.0)
+    th.panel_padding = look.length(th.panel_padding, 10.0)
+    th.panel_header = look.length(th.panel_header, 32.0)
+    th.panel_row = look.positive_length(th.panel_row, 34.0)
+    if th.panel_rows_max > MAX_PANEL_ROWS { th.panel_rows_max = MAX_PANEL_ROWS }
+    th.panel_gap = look.length(th.panel_gap, 8.0)
+    th.panel_radius = look.length(th.panel_radius, 12.0)
+    th.tooltip_height = look.length(th.tooltip_height, 28.0)
+    th.tooltip_gap = look.length(th.tooltip_gap, 10.0)
+    th.tooltip_padding = look.length(th.tooltip_padding, 10.0)
+    th.buffering_height = look.length(th.buffering_height, 34.0)
+    th.buffering_padding = look.length(th.buffering_padding, 16.0)
+    th.badge_height = look.length(th.badge_height, 26.0)
+    th.badge_padding = look.length(th.badge_padding, 10.0)
+}
 
 // ---- Rect / Layout helpers ---------------------------------------------------------
 
@@ -173,7 +231,7 @@ pub fn State.enabled(s: State, target: Target) -> bool {
         .Fullscreen => true
         .Menu => true
         .Previous => s.playlist_count > 1 && s.playlist_index > 0
-        .Next => s.playlist_count > 1 && s.playlist_index + 1 < s.playlist_count
+        .Next => s.playlist_count > 1 && s.playlist_index < s.playlist_count.saturating_sub(1)
         .Seek => s.duration.is_finite() && s.duration > 0.0
         .Row(i) => i < s.playlist_count
         .None => false
@@ -207,8 +265,16 @@ pub fn State.set_visible(mut s: State, on: bool) {
 /// Advance the fade towards `want` (true = shown, false = hidden) by `dt` seconds.
 /// Keeps `visible` true while fading out and clears it once the fade reaches 0.
 pub fn State.advance(mut s: State, dt: f64, want: bool) {
+    let configured = s.theme.fade_seconds
+    // `ui-fade=0` (finite zero) disables animation: snap immediately, with no
+    // dependence on a positive timestep.
+    if configured.is_finite() && configured == 0.0 {
+        s.visible = want
+        s.fade = if want { 1.0 } else { 0.0 }
+        return
+    }
     if !(dt > 0.0) || !dt.is_finite() { return }
-    let duration = if s.theme.fade_seconds.is_finite() && s.theme.fade_seconds > 0.0 { s.theme.fade_seconds } else { 0.18 }
+    let duration = if configured.is_finite() && configured > 0.0 { configured } else { 0.18 }
     let step = dt / duration
     let current = look.clamp01(s.fade)
     if want {
@@ -256,8 +322,11 @@ pub fn State.apply(mut s: State, action: Action) {
         .ToggleFullscreen => s.fullscreen = !s.fullscreen
         .SeekTo(t) => {
             if t.is_finite() {
-                let upper = if s.duration.is_finite() && s.duration > 0.0 { s.duration } else { t }
-                s.time_pos = std.f64.clamp(t, 0.0, upper)
+                if s.duration.is_finite() && s.duration > 0.0 {
+                    s.time_pos = std.f64.clamp(t, 0.0, s.duration)
+                } else {
+                    s.time_pos = std.f64.max(t, 0.0)
+                }
             }
         }
         .OpenMenu(_) => s.open_menu()
@@ -297,6 +366,7 @@ pub fn State.layout(s: State) -> Layout {
     let u = s.theme.scale_for(w, h)
     if !(u > 0.0) { return Layout { w, h, scale: 0.0 } }
     let th = s.theme.clone()
+    sanitize_theme(mut th)
     let margin = margin_for(th, u, w, h)
     let bar_h = th.bar_height * u
     let bar_w = std.f64.max(w - 2.0 * margin, 0.0)
@@ -374,11 +444,18 @@ pub fn State.layout(s: State) -> Layout {
         let room_above = bar.y - pgap - margin
         let body_room = room_above - 2.0 * ppad - header_h
         if pw > 2.0 * ppad + 20.0 * u && body_room >= rh * 0.5 {
-            let fit_rows = std.f64.floor(std.f64.max(body_room, 0.0) / rh).to_u64()
-            let max_rows = std.f64.min(fit_rows.to_f64(), th.panel_rows_max.to_f64()).to_u64()
+            let fit_f = std.f64.floor(std.f64.max(body_room, 0.0) / rh)
+            let fit_rows = if fit_f >= MAX_PANEL_ROWS.to_f64() {
+                MAX_PANEL_ROWS
+            } else if fit_f > 0.0 {
+                fit_f.to_u64()
+            } else {
+                0u64
+            }
+            let max_rows = min_u64(fit_rows, th.panel_rows_max)
             if max_rows >= 1 {
                 let count = s.playlist_count
-                let visible = std.f64.min(count.to_f64(), max_rows.to_f64()).to_u64()
+                let visible = min_u64(count, max_rows)
                 let content_rows = if count == 0 { 1u64 } else { visible }
                 let ph = 2.0 * ppad + header_h + content_rows.to_f64() * rh
                 panel = Rect { x: bar.x + bar.w - pw, y: bar.y - pgap - ph, w: pw, h: ph }
@@ -386,17 +463,19 @@ pub fn State.layout(s: State) -> Layout {
                 row_count = visible
                 row_height = rh
                 if count > visible && visible > 0 {
-                    let idx = std.f64.min(s.playlist_index.to_f64(), (count - 1).to_f64()).to_u64()
-                    let centered = if idx > visible / 2 { idx - visible / 2 } else { 0 }
+                    let last = count - 1
+                    let idx = if s.playlist_index > last { last } else { s.playlist_index }
+                    let half = visible / 2
+                    let centered = if idx > half { idx - half } else { 0 }
                     let max_first = count - visible
-                    row_first = std.f64.min(centered.to_f64(), max_first.to_f64()).to_u64()
+                    row_first = if centered > max_first { max_first } else { centered }
                 }
                 let rx = panel.x + ppad * 0.5
                 let rw = std.f64.max(pw - ppad, 0.0)
                 let rows_y = panel.y + ppad + header_h
                 for i in 0..visible {
                     let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
-                    rows.push(Spot { target: Target.Row(row_first + i), rect: rr })
+                    rows.push(Spot { target: Target.Row(row_first.saturating_add(i)), rect: rr })
                 }
             }
         }
@@ -420,6 +499,35 @@ pub fn State.layout(s: State) -> Layout {
                 let tw = std.f64.min(text_width(label, title_size) + chrome, max_w)
                 title = Rect { x: margin + (avail_w - tw) / 2.0, y: title_y, w: tw, h: title_h }
                 title_text = label
+            }
+        }
+    }
+
+    // Error pill: centered above the title chip (or above the bar when there is no
+    // title), staying left of an open playlist panel. Hidden when there is no room;
+    // purely informational, so it never adds a hit spot.
+    let error_pill = Rect {}
+    let error_text = ""
+    if s.error != "" {
+        let err_size = th.text_size * u
+        let err_h = th.tooltip_height * u
+        let err_pad = th.tooltip_padding * u
+        let err_gap = 8.0 * u
+        let panel_edge = if panel.w > 0.0 { panel.x - margin } else { w - margin }
+        let err_avail_w = std.f64.max(panel_edge - margin, 0.0)
+        let err_max_w = std.f64.min(err_avail_w, w * 0.8)
+        let err_room = err_max_w - 2.0 * err_pad
+        let bottom_anchor = if title.w > 0.0 { title.y - err_gap } else { bar.y - th.title_gap * u }
+        let err_y = bottom_anchor - err_h
+        if err_h > 0.0 && err_h >= err_size && err_room > 4.0 * u && err_y >= margin && bottom_anchor <= bar.y {
+            let label = truncate(s.error, err_size, err_room)
+            if label != "" {
+                let tw = text_width(label, err_size)
+                let pw = std.f64.min(tw + 2.0 * err_pad, err_max_w)
+                if pw > 2.0 * err_pad {
+                    error_pill = Rect { x: margin + (err_avail_w - pw) / 2.0, y: err_y, w: pw, h: err_h }
+                    error_text = label
+                }
             }
         }
     }
@@ -469,6 +577,7 @@ pub fn State.layout(s: State) -> Layout {
         fullscreen,
         menu,
         title,
+        error_pill,
         time,
         panel,
         panel_header,
@@ -478,6 +587,7 @@ pub fn State.layout(s: State) -> Layout {
         rows,
         spots,
         title_text,
+        error_text,
         time_text,
         show_volume,
         show_previous,
@@ -496,27 +606,37 @@ priv fn hit_spots(l: Layout, x: f64, y: f64) -> Target {
     Target.None
 }
 
+priv fn hit_layout(l: Layout, x: f64, y: f64) -> Target {
+    if !x.is_finite() || !y.is_finite() { return Target.None }
+    if !(x >= 0.0) || !(y >= 0.0) || x >= l.w || y >= l.h { return Target.None }
+    hit_spots(l, x, y)
+}
+
 /// Target under (`x`, `y`); `None` when hidden, outside the viewport or over empty video.
 pub fn hit(s: State, x: f64, y: f64) -> Target {
     if !s.shown() { return Target.None }
-    if !(x >= 0.0) || !(y >= 0.0) || x >= s.w || y >= s.h { return Target.None }
-    hit_spots(s.layout(), x, y)
+    hit_layout(s.layout(), x, y)
 }
 
 /// Target under the stored pointer when `hovered` is true.
 pub fn State.hover_target(s: State) -> Target {
     if !s.hovered || !s.shown() { return Target.None }
-    hit(s, s.x, s.y)
+    hit_layout(s.layout(), s.x, s.y)
+}
+
+priv fn seek_seconds_in(s: State, l: Layout, x: f64) -> f64 {
+    if !s.duration.is_finite() || s.duration <= 0.0 { return 0.0 }
+    l.seek.fraction(x) * s.duration
 }
 
 /// Seconds represented by a click at `x` on the seek bar (0 when duration is unknown).
 pub fn seek_seconds(s: State, x: f64) -> f64 {
     if !s.duration.is_finite() || s.duration <= 0.0 { return 0.0 }
-    s.layout().seek.fraction(x) * s.duration
+    seek_seconds_in(s, s.layout(), x)
 }
 
 priv fn volume_fraction(s: State, l: Layout, x: f64) -> f64 {
-    let knob = s.theme.volume_knob * l.scale
+    let knob = look.length(s.theme.volume_knob, 4.0) * l.scale
     let w = l.volume.w - 2.0 * knob
     if !(w > 0.0) || !x.is_finite() { return 0.0 }
     look.clamp01((x - (l.volume.x + knob)) / w)
@@ -546,7 +666,7 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
             if !(l.volume.w > 0.0) {
                 Action.None
             } else {
-                Action.SetVolume(volume_at(s, x))
+                Action.SetVolume(volume_fraction(s, l, x) * 100.0)
             }
         }
         .Play => Action.TogglePause
@@ -590,12 +710,12 @@ pub fn release(mut s: State, x: f64, y: f64) -> Action {
     s.press_video = false
     if held == Target.Seek {
         if !s.duration.is_finite() || s.duration <= 0.0 { return Action.None }
-        return Action.SeekTo(seek_seconds(s, x))
+        return Action.SeekTo(seek_seconds_in(s, s.layout(), x))
     }
     if held == Target.Volume {
         let l = s.layout()
         if !(l.volume.w > 0.0) { return Action.None }
-        return Action.SetVolume(volume_at(s, x))
+        return Action.SetVolume(volume_fraction(s, l, x) * 100.0)
     }
     if video_click {
         return Action.TogglePause
@@ -613,10 +733,12 @@ pub fn cancel_press(mut s: State) {
 /// `delta * WHEEL_VOLUME_STEP` percent, negative lowers it.
 pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
     if !delta.is_finite() || delta == 0.0 { return Action.None }
+    let step = delta * WHEEL_VOLUME_STEP
+    if !step.is_finite() { return Action.None }
     match hit(s, x, y) {
-        .Bar => Action.VolumeBy(delta * WHEEL_VOLUME_STEP)
-        .Mute => Action.VolumeBy(delta * WHEEL_VOLUME_STEP)
-        .Volume => Action.VolumeBy(delta * WHEEL_VOLUME_STEP)
+        .Bar => Action.VolumeBy(step),
+        .Mute => Action.VolumeBy(step),
+        .Volume => Action.VolumeBy(step),
         _ => Action.None,
     }
 }
@@ -675,10 +797,20 @@ priv fn mono_width(text: str, size: f64) -> f64 {
 }
 
 /// Cut `text` to about `room` pixels, ending in an ellipsis when shortened. Returned text
-/// is still raw: escape it with `ass.escape` before drawing.
+/// is still raw: escape it with `ass.escape` before drawing. Scans only until the width
+/// budget is exceeded, so huge titles/labels cost O(visible text), not O(input size).
 pub fn truncate(text: str, size: f64, room: f64) -> str {
     if !(room > 0.0) || !(size > 0.0) || !size.is_finite() { return "" }
-    if text_width(text, size) <= room { return text.clone() }
+    // The full text fits when its width never exceeds the room. Early-exit as soon as it
+    // does not; zero contribution from later characters cannot make it fit again.
+    let cells = 0.0
+    let fits = for c in std.text.chars(text) {
+        cells += std.text.char_width(c).to_f64()
+        if cells * size * SANS_CELL > room { break false }
+    } else {
+        true
+    }
+    if fits { return text.clone() }
     let ellipsis = "…"
     let ew = text_width(ellipsis, size)
     if room < ew { return "" }
@@ -726,29 +858,31 @@ pub fn speed_label(speed: f64) -> str {
 
 priv fn emit_shape(mut out: str, fade: f64, ink: look.Ink, opacity: f64, extra: str, path: str) {
     if path == "" { return }
-    let tinted = ink.fade(opacity * fade)
-    if tinted.opacity <= 0.0 { return }
-    let tags = "${ass.reset()}\\an7\\pos(0,0)\\q2${ass.border(0.0)}${ass.shadow(0.0)}${ass.primary(tinted.rgb)}${ass.primary_alpha(tinted.opacity)}$extra"
+    let amount = look.clamp01(ink.opacity * look.clamp01(opacity * fade))
+    if amount <= 0.0 { return }
+    let tags = "${ass.reset()}\\an7\\pos(0,0)\\q2${ass.border(0.0)}${ass.shadow(0.0)}${ass.primary(ink.rgb)}${ass.primary_alpha(amount)}$extra"
     out.push(ass.drawing(tags, path))
     out.push("\n")
 }
 
 priv fn emit_text(mut out: str, s: State, fade: f64, x: f64, y: f64, anchor: u64, size: f64, ink: look.Ink, opacity: f64, bold: bool, mono: bool, content: str) {
     if content == "" { return }
-    let tinted = ink.fade(opacity * fade)
-    if tinted.opacity <= 0.0 { return }
-    let family = if mono { s.theme.mono.clone() } else { s.theme.font.clone() }
-    let tags = "${ass.reset()}${ass.align(anchor)}${ass.pos(x, y)}\\q2${ass.border(0.0)}${ass.shadow(0.0)}${ass.font(family)}${ass.font_size(size)}${ass.bold(bold)}${ass.primary(tinted.rgb)}${ass.primary_alpha(tinted.opacity)}"
+    let amount = look.clamp01(ink.opacity * look.clamp01(opacity * fade))
+    if amount <= 0.0 { return }
+    let family = if mono { s.theme.mono } else { s.theme.font }
+    let tags = "${ass.reset()}${ass.align(anchor)}${ass.pos(x, y)}\\q2${ass.border(0.0)}${ass.shadow(0.0)}${ass.font(family)}${ass.font_size(size)}${ass.bold(bold)}${ass.primary(ink.rgb)}${ass.primary_alpha(amount)}"
     out.push(ass.event(tags, ass.text("", content)))
     out.push("\n")
 }
 
-priv fn row_label(s: State, index: u64) -> str {
+/// Truncated playlist row label without cloning the full title first.
+priv fn row_label_fit(s: State, index: u64, size: f64, room: f64) -> str {
     if index < s.playlist.len() {
-        let title = s.playlist[index].clone()
-        if title != "" { return title }
+        let title = s.playlist[index]
+        if title != "" { return truncate(title, size, room) }
     }
-    "Item ${index + 1}"
+    let fallback = "Item ${index.saturating_add(1)}"
+    truncate(fallback, size, room)
 }
 
 priv fn center(r: Rect) -> (f64, f64) {
@@ -849,9 +983,10 @@ pub fn State.draw(s: State) -> str {
     if !(l.scale > 0.0) || !(l.bar.w > 0.0) || !(l.bar.h > 0.0) { return "" }
     let u = l.scale
     let th = s.theme.clone()
+    sanitize_theme(mut th)
     let fade = look.clamp01(s.fade)
     let margin = margin_for(th, u, l.w, l.h)
-    let over = s.hover_target()
+    let over = if s.hovered { hit_layout(l, s.x, s.y) } else { Target.None }
     let out = ""
 
     // Title chip.
@@ -868,6 +1003,16 @@ pub fn State.draw(s: State) -> str {
         emit_text(mut out, s, fade, tx, r.y + r.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
     }
 
+    // Error pill: dark high-contrast chip above the title/bar with an accent ring.
+    if l.error_pill.w > 0.0 && l.error_pill.h > 0.0 && l.error_text != "" {
+        let r = l.error_pill
+        let radius = r.h / 2.0
+        emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(6.0 * u), ass.rounded_rect_path(r.x, r.y + 2.0 * u, r.w, r.h, radius))
+        emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(r.x - 1.5 * u, r.y - 1.5 * u, r.w + 3.0 * u, r.h + 3.0 * u, radius + 1.5 * u))
+        emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(r.x, r.y, r.w, r.h, radius))
+        emit_text(mut out, s, fade, r.x + r.w / 2.0, r.y + r.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, l.error_text)
+    }
+
     // Top-right status badges, stacked: speed (when not 1x), zoom (when not 100%).
     let badges: Vec<str> = []
     if !speed_is_normal(s.speed) { badges.push(speed_label(s.speed)) }
@@ -876,7 +1021,7 @@ pub fn State.draw(s: State) -> str {
         let size = th.small_size * u
         let bh = th.badge_height * u
         for i in 0..badges.len() {
-            let label = badges[i].clone()
+            let label = badges[i]
             let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
             let bx = l.w - margin - bw
             let by = margin + i.to_f64() * (bh + 6.0 * u)
@@ -900,8 +1045,9 @@ pub fn State.draw(s: State) -> str {
         let hdr = l.panel_header
         emit_text(mut out, s, fade, hdr.x, hdr.y + hdr.h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Playlist")
         if s.playlist_count > 0 {
-            let idx = std.f64.min(s.playlist_index.to_f64(), (s.playlist_count - 1).to_f64()).to_u64()
-            emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx + 1} / ${s.playlist_count}")
+            let last = s.playlist_count - 1
+            let idx = if s.playlist_index > last { last } else { s.playlist_index }
+            emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx.saturating_add(1)} / ${s.playlist_count}")
         }
         let div_y = hdr.y + hdr.h - 1.0 * u
         emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
@@ -912,7 +1058,7 @@ pub fn State.draw(s: State) -> str {
             for i in 0..l.rows.len() {
                 let spot = l.rows[i]
                 let r = spot.rect
-                let index = l.row_first + i
+                let index = l.row_first.saturating_add(i)
                 let current = index == s.playlist_index
                 let hover = over == spot.target
                 if current {
@@ -925,7 +1071,7 @@ pub fn State.draw(s: State) -> str {
                 }
                 let label_size = th.text_size * u
                 let room = std.f64.max(r.w - 26.0 * u, 0.0)
-                let label = truncate(row_label(s, index), label_size, room)
+                let label = row_label_fit(s, index, label_size, room)
                 let op = if current || hover { 1.0 } else { 0.82 }
                 emit_text(mut out, s, fade, r.x + 16.0 * u, r.y + r.h / 2.0, 4, label_size, th.text, op, current, false, label)
             }
