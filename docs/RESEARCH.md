@@ -1,14 +1,17 @@
 # Research: blood-mp — a libmpv-based player in Blood
 
 Date: 2026-12-29
-Status: **research complete; M0 spike not yet run**
+Status: **research complete; M0 spike run (see [`SPIKE.md`](SPIKE.md)); v1 implemented and in
+active development** (hardening/audit fixes in progress). The architecture decisions below are
+implemented in v1; notes that are now historical have been updated.
 Name: `blood-mp` (Blood Media Player)
 
 ## 1. Recommendation (TL;DR)
 
-1. **Playback:** libmpv (local mpv **0.42.0**, client API **2.6**) through **our own minimal direct
-   FFI bindings in `src/mpv.blood`**. No external Blood packages, no C bridge files, no C headers
-   copied. Blood toolchain: **0.0.26**.
+1. **Playback:** libmpv (local mpv **0.42.0**, client API **2.6**; supported floor libmpv
+   **0.37+**, client API 2.x) through **our own minimal direct FFI bindings in
+   `src/mpv.blood`**. No external Blood packages, no C bridge files, no C headers copied. Blood
+   toolchain: **0.0.26**.
 2. **v1 architecture:** **mpv owns the video window; Blood owns the player.**
    - Video/audio/subtitles/hardware decode/Wayland output come from mpv (`vo=gpu-next`,
      `hwdec=auto-safe`).
@@ -16,20 +19,21 @@ Name: `blood-mp` (Blood Media Player)
      by mpv via the `osd-overlay` command.
    - Mouse and keyboard gestures use **mpv input sections** (`define-section` +
      `script-binding <client>/...`) and arrive in Blood as `MPV_EVENT_CLIENT_MESSAGE`.
-   - This approach is proven in a small Blood prototype and matches how mpv front-ends usually
-     work.
+   - This approach was proven in the M0 spike and is implemented in the v1 runtime (see
+     [`SPIKE.md`](SPIKE.md)).
 3. **Do not** write decoders, a custom GPU video renderer, or an embedded window for v1.
 4. **Product focus of blood-mp:**
    - Linux/**Wayland-first** on **niri and Hyprland**.
-   - **First-class Nix flake + dev shell**, later NixOS/Home Manager modules; no external Blood
-     dependency, only `libmpv`/mpv as a runtime library.
-   - **Tanjun Desktop integration** (IPC group, launch actions, optional palette/fonts).
+   - **First-class Nix flake + dev shell**, NixOS and Home Manager modules, desktop entry/icon;
+     no external Blood dependency, only `libmpv` (from `mpv-unwrapped`) as a runtime library.
+   - **Tanjun Desktop integration** (IPC group, launch actions, optional palette/fonts) later.
    - First-party UX: playlist/queue panel, chapters, subtitle/track pickers, resume, A-B loop,
      config hot-reload, visible hardware-decode state.
    - Clean MIT code, reproducible Nix builds, real tests/benchmarks against mpv.
-5. **First implementation task is the M0 spike** in [`PLAN.md`](PLAN.md): write the minimal
+5. **The M0 spike was the first implementation task** in [`PLAN.md`](PLAN.md): minimal
    `src/mpv.blood`, link `libmpv`, open a video in mpv's own window under niri, draw an ASS
-   overlay, and receive a mouse click from an input section.
+   overlay, and receive a mouse click from an input section. Its findings are in
+   [`SPIKE.md`](SPIKE.md); v1 builds on it.
 
 ## 2. Why our own direct libmpv bindings (decision)
 
@@ -40,7 +44,7 @@ We deliberately avoid external Blood wrapper packages for libmpv:
 | Extra external Blood package to fetch/pin/lock; pre-1.0 API churn can break app code | Zero external Blood deps; only our repo + Blood std |
 | May ship a C bridge requiring a C compiler | No C sources; Blood `extern service` declarations + `std.ffi` |
 | May need `mpv/client.h` discoverable (Blood strips `CPATH` and rejects escaping header paths, requiring header copying/vendoring in Nix) | **No headers needed**: we declare the C ABI symbols/constants ourselves; only link `-lmpv` |
-| May require a newer client API than needed | We choose the stable client API subset we call; decide/test the supported mpv floor after M0 |
+| May require a newer client API than needed | We choose the stable client API subset we call; supported floor tested: libmpv 0.37+ (client API 2.x; `key-binding` messages come as 5 args on 0.37–0.39 and 7 args on 0.40+) |
 | Large surface we do not need | Declare only the symbols we use; smaller audited set, explicit `package.blood` allowlist |
 | Nix packaging carries bridge/header workarounds | Nix only needs the Blood toolchain/clang/lld + `mpv` lib at link time; patchelf/RPATH to `libmpv.so.2` at runtime |
 
@@ -67,14 +71,17 @@ one small `src/mpv.blood`, use a tiny symbol set, expose an owned wrapper, and t
 
 - The flake (`flake.nix`, `nix/blood.nix`, `nix/package.nix`, `nix/devshell.nix`) downloads the
   official Blood 0.0.26 tarball, wraps it with `proot`/glibc, sets `BLOOD_CC`, links against
-  `mpv`'s lib directory via `LIBRARY_PATH`, and records `libmpv.so.2` through
-  `autoPatchelfHook`/`runtimeDependencies`.
+  `mpv-unwrapped`'s lib directory via `LIBRARY_PATH`, and records `libmpv.so.2` through
+  `autoPatchelfHook`/`runtimeDependencies`. Linking `mpv-unwrapped` keeps the runtime closure to
+  libmpv (~717 MiB) instead of `mpv-with-scripts`/yt-dlp (~964 MiB). Package builds are
+  native-only (no cross-compilation) on x86_64-linux/aarch64-linux.
 - The app's `package.blood` declares an explicit `Ffi { symbols: [...], linux: Link { libs: ["mpv"] } }`
   allowlist. Keep exact symbols, not `mpv_*` wildcards.
 - CI uses `anomalyco/blood/.github/actions/setup-blood@v0.0.26` on `ubuntu-24.04` with
-  `clang lld libmpv-dev`.
-- **API floor:** start against installed mpv 0.42 / client API 2.6; stay within widely available
-  stable symbols where possible; decide/test the supported floor after M0.
+  `clang lld libmpv-dev` (libmpv 0.37), runs headless playback/CLI smoke checks, validates the
+  desktop entry, runs shellcheck and has a Nix job.
+- **API floor:** tested against libmpv 0.37 (CI) and 0.42 / client API 2.6 (local); client API
+  2.x is supported, including the 5-arg and 7-arg `key-binding` message shapes.
 
 ## 4. Architecture
 
@@ -136,53 +143,65 @@ Keep it deliberately small and audited:
   `compute_bounds=true` to measure drawn edges. Redraw only when controller state changes.
 - **Input sections:** `define-section <name> "<bindings>" force`; `enable-section` /
   `disable-section`. Bindings use `script-binding <client-name>/<binding-name>` (client name from
-  `mpv_client_name`). mpv sends `MPV_EVENT_CLIENT_MESSAGE` with `["key-binding", name, state, key,
-  text, scale]`; states start with `d`/`u`/`r`/`p`. Use bindings `press`, `zoom`, `up`, `down`,
-  `close` and observe `mouse-pos`.
+  `mpv_client_name`). mpv sends `MPV_EVENT_CLIENT_MESSAGE` with the `key-binding` payload:
+  5 args `{key-binding, name, state, key, text}` on libmpv 0.37–0.39 (scale defaults to 1.0) and
+  7 args `{key-binding, name, state, key, text, scale, arg}` on 0.40+; states start with
+  `d`/`u`/`r`/`p`, with optional mouse/canceled flags. Use bindings `press`, `zoom`, `up`, `down`,
+  `zoom_in`, `zoom_out`, `close`, `menu`, `key` and observe `mouse-pos`.
 - **State:** observe `time-pos`, `duration`, `pause`, `mute`, `volume`, `media-title`,
   `mouse-pos`, `osd-dimensions`, `track-list`, `chapter-list`, `playlist-count`,
-  `playlist-pos`, `fullscreen`, `window-maximized`, `osd-font`, `buffering`, `speed`, etc. Read
-  with properties when needed.
-- **Event loop:** `mpv_wait_event(handle, timeout_seconds)`; use bounded waits (e.g. 16–50 ms while
-  animating, 250 ms idle) and schedule fades/hide in Blood. `mpv_wakeup` optional later.
+  `playlist-pos`, `playlist`, `fullscreen`, `window-maximized`, `osd-font`, `buffering`, `speed`,
+  `sub-visibility`, `video-zoom`, `touch-pos/*`, etc. Read with properties when needed.
+- **Event loop:** `mpv_wait_event(handle, timeout_seconds)`; bounded waits (33 ms while
+  visible/fading, 250 ms while hidden) with fades/hide scheduled in Blood; `mpv_wakeup` optional
+  later.
 - **Fonts/layout:** ASS uses `osd-font`; tolerate font metric differences; keep layout responsive
-  with pure layout functions.
-- **Config:** `~/.config/blood-mp/` (respect `XDG_CONFIG_HOME`):
-  `config.conf` (ours, comments preserved), optional `mpv.conf`, optional `input.conf`;
-  `--config-dir=DIR`, `--no-config`. Default libmpv setup: no config/scripts, `ytdl=no`,
-  TLS verify on; opt into our files explicitly.
+  with pure layout functions. The controller draws an in-window error pill for command/playback
+  failures.
+- **Config:** `~/.config/blood-mp/` (respect `XDG_CONFIG_HOME`): `config.conf` (ours;
+  `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade`, `ui-font` applied, unknown keys stored
+  and ignored; `ui-fade=0` disables fading); optional `mpv.conf` parsed/validated by blood-mp
+  and applied between player defaults and CLI options (CLI wins; profiles/sections ignored);
+  `input.conf` is not loaded; `--config-dir=DIR`, `--no-config`. Default libmpv setup: no
+  config/scripts (`config=no`), `ytdl=no`, TLS verify on.
 - **Defaults to test:** `vo=gpu-next`, `gpu-api=vulkan` (compare with OpenGL locally),
   `hwdec=auto-safe`, `osc=no`, `osd-bar=no`, `osd-on-seek=no`, `idle=once`, `force-window=yes`
-  when launched without a file, `wayland-app-id=blood-mp`, `x11-name=blood-mp`,
+  (always, including audio-only files), `wayland-app-id=blood-mp`, `x11-name=blood-mp`,
   `input-default-bindings=yes`, `input-vo-keyboard=yes`, `input-terminal=no`, `terminal=no`,
-  `auto-window-resize=no`, `keepaspect-window=no`, `title=...`.
+  `drag-and-drop=auto`, `auto-window-resize=no`, `keepaspect-window=no`, `title=...`.
 - **CLI:** `blood-mp [options] [--] FILE|URL...`, `--help`, `--version`, `--config-dir`,
   `--no-config`, mpv-style `--name=value`/`--no-name` pass-through with an explicit allowlist/deny
-  list (`run`, `script`, `script-opts`, `input-ipc-server`, `log-file` are dangerous).
-- **Exit codes:** 0 normal; 1 file/load failure; 2 bad CLI; 3 libmpv init failure; 4 mpv stopped
-  early; documented in README/help.
+  list (`run`, `script`, `script-opts`, `input-ipc-server`, `log-file`, etc. are dangerous).
+  Documented aliases (`--sub-file`, `--audio-file`, `--external-file`, `--cover-art-file`,
+  `--glsl-shader`) work and repeated list options accumulate.
+- **Exit codes:** 0 normal/help/version; 1 playback or libmpv failure; 2 bad CLI or config
+  error. (No separate 3/4 codes.) Documented in README/help.
 - **Security:** media is untrusted input to FFmpeg/libmpv; no scripts/ytdl by default; validate
-  options; never log authenticated URLs; keep the FFI symbol list tight.
+  CLI/mpv.conf options; never log authenticated URLs; keep the FFI symbol list tight; metadata
+  and config sizes are capped.
 
-### 4.5 Planned module layout
+### 4.5 Module layout (implemented)
 
 ```
 src/mpv.blood           our direct libmpv FFI + owned wrapper (only file with externs/raw ptrs)
-src/main.blood          entry, CLI parse, exit codes, wiring
-src/player.blood        playback façade over mpv.blood (playlist, state snapshots, options)
+src/main.blood          entry, CLI/config wiring, exit codes
+src/cli.blood           CLI parsing, help/version, denied-option policy
+src/config.blood        config.conf parsing/getters, comments-preserving save, paths
+src/player.blood        playback façade over mpv.blood (playlist, state snapshots, options, loop)
 src/controller.blood    pure: State → ASS events, Layout, hit testing, target actions
-src/look.blood          default theme, config template, scalar parsing
+src/look.blood          default theme, scalar helpers
 src/overlay.blood       osd-overlay + measurement helpers (on top of mpv.blood)
 src/input.blood         input section definitions + client-message decoding
-src/config.blood        config/mpv.conf/input.conf loading, comments-preserving save, hot reload
 src/ass.blood           ASS event/string builders
-tests/                  unit tests for pure modules; integration tests for CLI/mpv
-nix/                    flake package/devShell, later NixOS + Home Manager modules
-packaging/              later: tarball/AppImage, desktop file, icons
+src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI tests)
+nix/                    package/devShell, NixOS + Home Manager modules, MIME list
+packaging/              desktop entry and icon
+scripts/dev             fast dev loop (build/test/run/install-desktop/uninstall-desktop)
 ```
 
 Keep `controller.blood` and friends **free of mpv types** so they are unit-testable without a
-display or libmpv. Only `src/mpv.blood` touches raw pointers/FFI.
+display or libmpv. Only `src/mpv.blood` touches raw pointers/FFI. The planned modules are
+implemented; config persistence/settings UI and input.conf support are not part of v1.
 
 ## 5. Requirements / feature scope
 
@@ -207,7 +226,9 @@ display or libmpv. Only `src/mpv.blood` touches raw pointers/FFI.
 - Stream URLs (HLS/DASH via mpv), cache/buffer indicator, network settings without credential
   leaks.
 - Look/settings menu with live config reload; multiple built-in looks.
-- NixOS + Home Manager modules, desktop file, MIME associations.
+- NixOS + Home Manager modules, desktop file, MIME associations. (Implemented; MIME defaults
+  are opt-in via `defaultForVideo = true`, and Home Manager owns/backs up `mimeapps.list` when
+  enabled.)
 - Tanjun Desktop integration (launcher/IPC, optional palette/font sync).
 - MPRIS/D-Bus controls if feasible in Blood.
 - Benchmarks vs mpv (startup, memory, CPU, dropped frames) in `bench/`.
@@ -239,12 +260,14 @@ display or libmpv. Only `src/mpv.blood` touches raw pointers/FFI.
 2. **FFI/binding tests (headless libmpv):** create player with `vo=null`, `ao=null`; load generated
    media (ffmpeg `testsrc`/`sine`); check events, properties, commands, end-file reasons, error
    codes, overlay command accepted, input sections accepted; memory/ownership tests.
-3. **Wayland/UI integration:** nested/headless compositor (headless Sway/Weston/niri depending
-   on availability); **never disturb the user's live niri session without asking**.
+3. **Wayland/UI integration:** headless playback/input tests and manual niri verification;
+   nested/headless compositor runs remain an optional extra; **never disturb the user's live niri
+   session without asking**.
 4. **Differential vs mpv:** same files/options; playback completion, wall time, memory, CPU,
    dropped frames.
-5. **Sanitizers/CI:** `blood test` unit tests; `--asan/--ubsan/--tsan` where supported; Nix build
-   check on Linux; later macOS.
+5. **Sanitizers/CI:** 112 Blood tests colocated in `src/*_tests.blood`; `--asan/--ubsan` run
+   locally where supported; CI runs Linux tests, headless smoke/CLI exit checks, desktop
+   validation, shellcheck and a Nix job; later macOS.
 
 ## 8. Open questions for the owner
 

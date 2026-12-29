@@ -5,7 +5,19 @@ All raw pointers, `extern` declarations and C struct layouts live in `src/mpv.bl
 use owned Blood values and typed events.
 
 `package.blood` lists the exact 20 libmpv/libc symbols declared in `mpv.Lib` and links
-`Link { libs: ["mpv"] }`. Built/tested against mpv **0.42.0**, libmpv client API **2.6.0**.
+`Link { libs: ["mpv"] }`. Built/tested against mpv **0.42.0** / libmpv client API **2.6.0**
+locally and libmpv **0.37** in CI; supported client API range is **2.x** (libmpv 0.37+). The
+binding is our own direct FFI layer and is wired into the full runtime (`player.blood`,
+`overlay.blood`, `input.blood`, `main.blood`) — see [`RUNTIME.md`](RUNTIME.md).
+
+Version matrix notes:
+
+- `Player.open` works across the supported libmpv range; the client API version is reported by
+  `api_version()`.
+- `osd-overlay`/`osd-dimensions`/property observations are stable across 0.37–0.42.
+- Input `key-binding` client messages have a 5-argument shape on libmpv 0.37–0.39 (no scale/arg;
+  scale defaults to 1.0) and a 7-argument shape on 0.40+; `src/input.blood` decodes both (plus
+  the 6-argument synthetic form), so input works on both sides of that change.
 
 ## Wiring
 
@@ -25,7 +37,9 @@ provide { mpv.Lib, std.Unsafe } {
 
 `Player` is a **linear** owning wrapper around `mpv_handle*`: it cannot be copied implicitly and
 must be consumed exactly once with `Player.close(move p)`. `Player.open` cleans up the handle
-itself on any option/init failure.
+itself on any option/init failure. Because `SAFE_DEFAULTS` includes `config=no`, libmpv does not
+implicitly load `mpv.conf`/`input.conf`; the app parses/validates `mpv.conf` itself and never
+loads `input.conf`.
 
 ## Constants
 
@@ -98,9 +112,9 @@ this order:
 
 | Function | Behavior |
 | --- | --- |
-| `api_version() -> (u32, u32)` | libmpv client API `(major, minor)`; returns `(2, 6)` on mpv 0.42. |
+| `api_version() -> (u32, u32)` | libmpv client API `(major, minor)`; returns `(2, 6)` on mpv 0.42 and a 2.x pair on supported 0.37+ versions. |
 | `error_text(code: i32) -> str` | Owned `mpv_error_string` copy (`"success"`, `"option not found"`, ...). |
-| `Player.open(options: [(str, str)]) -> Result<Player, PlayerError>` | Create handle, apply `SAFE_DEFAULTS` then `options` in order, initialise. On failure closes handle and returns `Err` with the mpv code/text. |
+| `Player.open(options: [(str, str)]) -> Result<Player, PlayerError>` | Create handle, apply `SAFE_DEFAULTS` then `options` in order, initialise. On failure closes handle and returns `Err` with the mpv code/text. Caller options (built-in defaults → validated `mpv.conf` → CLI) therefore win in order. |
 | `Player.close(move p: Player)` | `mpv_terminate_destroy`, consuming `Player`. |
 | `Player.client_name(p) -> str` | Owned `mpv_client_name` (needed for `script-binding <name>/...` and `script-message-to <name>`). Observed `"main"` on mpv 0.42. |
 | `Player.set_property(p, name, value) -> i32` | `mpv_set_property_string`; 0 on success, negative mpv error otherwise. |
@@ -122,7 +136,7 @@ this order:
 nodes and eight key pointers are built in one `malloc` block; data/keys come from a short-lived
 arena; the result node is freed with `mpv_free_node_contents` after copying bounds `x0/y0/x1/y1`.
 
-## Observed headless behavior (mpv 0.42.0, `vo=null ao=null idle=yes`)
+## Observed headless behavior (mpv 0.42.0 local; CI libmpv 0.37, `vo=null ao=null idle=yes`)
 
 Covered by `src/mpv_tests.blood`:
 
@@ -151,23 +165,28 @@ Covered by `src/mpv_tests.blood`:
 - `osd-overlay` through `command_node` is accepted with `vo=null`: visible overlay returns 0,
   clear (`none`) returns 0, and `measure` returns status 0. On this machine `measure` of
   `Hello` at `res_y=720` produced bounds `16,18,704,57` from mpv's fallback canvas; the test
-  asserts only the stable shape (positive width/height inside the canvas). An empty measure
-  yields zero bounds. NUL in ASS data returns `-4`.
+  asserts only the stable shape (positive width/height inside the canvas), not version-specific
+  pixel values. An empty measure yields zero bounds. NUL in ASS data returns `-4`.
+- Error strings may vary slightly across libmpv versions; tests assert the code mappings and
+  non-empty text where appropriate.
 
-## Notes / gaps for integration
+## Notes / gaps
 
-- `src/main.blood` is intentionally minimal (prints the client API version, opens/closes one
-  player with safe defaults, exits non-zero on failure); CLI/UI/player façade wiring is owned by
-  other modules.
+- `src/mpv.blood` is the only raw-FFI module and is used by the full runtime (`player.blood`,
+  `overlay.blood`, `input.blood`, `main.blood`); see [`RUNTIME.md`](RUNTIME.md). It is not a
+  standalone stub.
 - No async command/property APIs, no log-message requests, no custom `mpv_create_client`
   handles, no render API, and no file-path option helper yet. Additional raw symbols must be
   added to both `mpv.Lib` and the `package.blood` `ffi.symbols` allowlist.
 - Event ids not modelled explicitly (e.g. `EVENT_START_FILE`, video/audio reconfig) decode to
   `Event.Other`.
-- `blood-lint.json` allows `unwired_export` because this slice is a public binding layer whose
-  callers (controller/player/overlay modules) arrive in later slices.
+- The repository's `blood-lint.json` may carry an `unwired_export` allowance for public helper
+  APIs; these are library-facing wrappers (several are covered by tests or kept for future
+  integration), not a sign that the binding layer is unused. The runtime calls into `mpv.Lib`
+  through `Player`.
 - Blood 0.0.26 test runner note: native test processes that only use pure logic are given a
   sanitised environment (without `LD_LIBRARY_PATH`) while tests using FFI/host effects inherit
-  the host environment. Since the test binary links `libmpv.so.2`, all tests in
-  `src/mpv_tests.blood` provide `mpv.Lib` / `std.Unsafe` (directly or through `api_version()` /
-  `Player`) so they run with the host `LD_LIBRARY_PATH`.
+  the host environment. Since the test binary links `libmpv.so.2`, tests in
+  `src/mpv_tests.blood` (and other FFI tests) provide `mpv.Lib` / `std.Unsafe` (directly or
+  through `api_version()` / `Player`) so they run with the host `LD_LIBRARY_PATH`. The full
+  suite is 112 tests in `src/*_tests.blood`.

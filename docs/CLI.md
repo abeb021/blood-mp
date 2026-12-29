@@ -1,8 +1,8 @@
 # CLI and configuration
 
 This document describes the command-line interface (`src/cli.blood`) and configuration handling
-(`src/config.blood`) of `blood-mp`. Both modules are pure Blood (std only, no mpv/FFI); `main.blood`
-wires them to libmpv later.
+(`src/config.blood`) of `blood-mp`. Both modules are pure Blood (std only, no mpv/FFI);
+`src/main.blood` wires them to the runtime in [`RUNTIME.md`](RUNTIME.md).
 
 ## Usage
 
@@ -23,9 +23,9 @@ blood-mp [options] [--] [FILE|URL ...]
 | --- | --- |
 | `-h`, `--help` | Print help and exit. |
 | `-V`, `--version` | Print the version and exit. |
-| `--config-dir <DIR>` | Use `<DIR>` for `config.conf`, `mpv.conf`, `input.conf`. |
+| `--config-dir <DIR>` | Use `<DIR>` for `config.conf` and optional `mpv.conf`. |
 | `--config-dir=<DIR>` | Same, `=` form. |
-| `--no-config` | Ignore all configuration files. |
+| `--no-config` | Ignore `config.conf` and `mpv.conf`. |
 
 Details:
 
@@ -38,6 +38,8 @@ Details:
   `no_config` is true.
 - `--config-dir=` (empty value) is an error.
 - Values are literal: no `~` expansion, no quote stripping, no trimming.
+- `input.conf` is never loaded by blood-mp (see [Configuration](#configuration)); `--input-conf` is
+  denied as a pass-through option.
 
 ### mpv pass-through options
 
@@ -56,7 +58,15 @@ Any other argument starting with `--` is parsed mpv-style and collected in order
   value; `Cli.option_pairs()` returns ordered `(name, value)` pairs.
 - Option names must match `[A-Za-z][A-Za-z0-9_-]*` (without the leading `--`). `--no-` is
   stripped for the canonical `name`; `--no-foo=bar` is rejected as malformed.
-- **Policy decision:** unknown but well-formed options are accepted and passed through to mpv (like mpv's own command line), not rejected. A security denylist rejects dangerous options instead.
+- **Policy decision:** unknown but well-formed options are accepted and passed through to mpv (like
+  mpv's own command line), not rejected. A security denylist rejects dangerous options instead.
+- **CLI-only aliases work:** `--sub-file`, `--audio-file`, `--external-file`,
+  `--cover-art-file` and `--glsl-shader` are translated by the runtime to libmpv's list options
+  (`sub-files`, `audio-files`, `external-files`, `cover-art-files`, `glsl-shaders`). Repeated
+  list options (including these aliases) accumulate in command-line order instead of overwriting
+  earlier values.
+- `mpv.conf` options are applied between the built-in player defaults and CLI pass-through
+  options, so CLI options win (see [Configuration](#configuration)).
 
 ### Security denylist
 
@@ -76,14 +86,20 @@ libmpv). Matching is case-sensitive on the canonical name (leading `--` and `no-
 Rules:
 
 - The `no-` / `--no-...` form of a denied option is denied as well (`--no-script`).
-- The `-append` form of a denied name is denied as well (`--script-opts-append`,
-  `--scripts-append`, `--log-file-append`).
+- mpv list-action suffixes are normalized before comparison: `-append`, `-add`, `-set`, `-pre`,
+  `-toggle`, `-clr`, `-del` and `-remove` variants of a denied name are denied as well (for
+  example `--script-opts-append`, `--scripts-add`, `--log-file-append`).
+- mpv aliases are covered: `script-opt` (alias of `script-opts`), `load-console` and the
+  deprecated `load-osd-console` are denied. The `ytdl` prefix rule covers `ytdl-*` variants.
 - Our own `--config-dir` / `--no-config` flags are parsed before pass-through and are not affected;
   `--no-config-dir` is denied as a pass-through.
-- `--sub-file` (and other subtitle/media file options) is intentionally allowed: external subtitle
-  files are normal local input. `input-default-bindings` and `input-vo-keyboard` are allowed.
+- `--sub-file` (and other subtitle/media file options) is intentionally allowed and works:
+  external subtitle/audio files are normal local input. `input-default-bindings` and
+  `input-vo-keyboard` are allowed.
 - Rationale: blocking external commands (`run`), scripts, IPC, arbitrary log/config file
   I/O/loading, and URL downloader hooks by default (see `AGENTS.md` / `docs/RESEARCH.md`).
+- `mpv.conf` is validated with the same policy plus `tls-verify` (so a config file cannot weaken
+  TLS verification); a file with any unsafe option is ignored with a warning.
 
 ### Errors and exit behavior
 
@@ -104,13 +120,21 @@ blood-mp: --config-dir needs a value
 Try 'blood-mp --help' for more information.
 ```
 
-`CliError.exit_code()` is `2` (bad command line). Planned exit-code contract for `main`: `0` normal
-/ help / version, `1` file or load failure, `2` bad CLI, `3` libmpv init failure, `4` mpv stopped
-early. Bad CLI errors are reported on stderr before any player/FFI setup.
+`CliError.exit_code()` is `2` (bad command line). Actual exit-code contract for `main`:
+
+- `0` — normal exit, `--help`, `--version`
+- `1` — playback/load failure or libmpv open failure
+- `2` — bad CLI or configuration error (unreadable/malformed `config.conf`, etc.)
+
+There are no separate exit codes 3/4 (libmpv init and playback failures both map to 1). Bad CLI
+errors are reported on stderr before any player/FFI setup; `config.conf` errors are also reported
+with the file path on stderr with exit code 2.
 
 ## Configuration
 
 ### Directory resolution
+
+Default location: `$XDG_CONFIG_HOME/blood-mp` (typically `~/.config/blood-mp`). Resolution order:
 
 1. Explicit `--config-dir` (if non-empty).
 2. `$XDG_CONFIG_HOME/blood-mp` if `XDG_CONFIG_HOME` is non-empty and absolute (relative values are
@@ -118,19 +142,20 @@ early. Bad CLI errors are reported on stderr before any player/FFI setup.
 3. `$HOME/.config/blood-mp` if `HOME` is non-empty.
 4. Otherwise `None` (no config directory; defaults only).
 
-`--no-config` disables loading all three files regardless of directory resolution.
+`--no-config` disables loading `config.conf` and `mpv.conf` regardless of directory resolution.
 
 Files under the resolved directory:
 
 | File | Owner / handling |
 | --- | --- |
-| `config.conf` | Ours: parsed/updated by `src/config.blood`. |
-| `mpv.conf` | Optional mpv-native options; only its path is prepared for libmpv, not parsed here. |
-| `input.conf` | Optional mpv-native key bindings; only its path is prepared, not parsed here. |
+| `config.conf` | Ours: parsed by `src/config.blood`; only the supported `ui-*` keys are applied. |
+| `mpv.conf` | Optional mpv-native options. Parsed and validated by blood-mp, then applied between player defaults and CLI options (CLI wins). Profiles/sections are ignored; unsafe options cause the file to be ignored with a warning. |
+| `input.conf` | **Not loaded.** blood-mp uses its own input sections; `--input-conf` is denied. |
 
 `ConfigPaths.at(dir)` builds the three paths. `ConfigPaths.optional(paths)` checks existence and
-returns `(mpv.conf path, input.conf path)` with `None` for missing files. Missing `config.conf` is
-not an error (`Config.load` returns an empty config).
+returns `(mpv.conf path, input.conf path)` with `None` for missing files; `main` reads the
+`mpv.conf` path only. Missing `config.conf` is not an error (`Config.load` returns an empty
+config). Config reads are bounded; excessively large config files are rejected.
 
 ### `config.conf` format
 
@@ -140,18 +165,16 @@ UTF-8 text, one `key=value` per line (a leading UTF-8 BOM is ignored; LF and CRL
 # blood-mp settings
 ; semicolon comments work too
 
-ui-style=blood
-ui-accent=DC1F3A
 ui-scale=1.25
-ui-visibility=auto
-ui-hide-delay=1.5
-sub-font=Noto Sans
-sub-color=#FFFFFFFF
+ui-accent=E5383B
+ui-hide-delay=2.5
+ui-fade=0.18
+ui-font=Noto Sans
 ```
 
 - Blank/whitespace-only lines are skipped.
 - Comments are lines whose first non-whitespace character is `#` or `;`.
-- **No inline comments:** `#` and `;` inside a value are literal data. `sub-font=Noto Sans #1`
+- **No inline comments:** `#` and `;` inside a value are literal data. `ui-font=Noto Sans #1`
   has value `Noto Sans #1`. Put comments on their own lines.
 - **No quote processing:** quotes are ordinary characters. Everything after the first `=` to the
   end of the line is the value.
@@ -162,15 +185,28 @@ sub-color=#FFFFFFFF
   `ConfigError` carrying the 1-based line number (for example `line 4: expected key=value`).
 - Duplicate keys are allowed; the **last** value wins. The entry keeps the position of the first
   occurrence in `Config.entries`.
-- The schema is intentionally open: any syntactically valid key is stored and queryable, including
-  future `ui-*` keys and mpv-style option names. Expected UI keys (owned by look/config UI later)
-  include `ui-style`, `ui-accent`, `ui-text`, `ui-panel`, `ui-shade`, `ui-scale`, `ui-round`,
-  `ui-line`, `ui-rows`, `ui-bevel`, `ui-stamp`, `ui-font`, `ui-hide-delay`, `ui-fade`,
-  `ui-visibility`, `ui-hide`, plus subtitle keys such as `sub-scale`, `sub-font`, `sub-font-size`,
-  `sub-color`, `sub-border-style`, `sub-outline-size`, `sub-shadow-offset`, and osd keys such as
-  `osd-font`, `osd-font-size`.
 
-### Getters
+### Supported keys
+
+Only these `config.conf` keys are applied to the player:
+
+| Key | Behavior |
+| --- | --- |
+| `ui-scale` | UI scale multiplier; finite positive values are clamped to `0.5..3.0`. |
+| `ui-accent` | Accent color as `RRGGBB` or `AARRGGBB` hex (optional `#`); the alpha byte is ignored and the RGB is used. |
+| `ui-hide-delay` | Seconds without activity before controls hide; finite values `>= 0` are clamped to `0..3600`. |
+| `ui-fade` | Fade duration in seconds; finite values `>= 0` are clamped to `0..10`; `0` disables fade animation (the controller snaps). |
+| `ui-font` | Body font family; trimmed non-empty strings only (mono font stays `Noto Sans Mono`). |
+
+Invalid values for these keys fall back to the default theme. The schema is intentionally open:
+any syntactically valid key is stored and queryable, so unknown keys and future keys are kept as
+generic `key=value` entries and ignored by the player (typos do not produce a warning). Reserved
+keys that are parsed but **not applied yet**: `ui-style`, `ui-text`, `ui-panel`, `ui-shade`,
+`ui-round`, `ui-line`, `ui-rows`, `ui-bevel`, `ui-stamp`, `ui-visibility`, `ui-hide`; subtitle
+keys `sub-scale`, `sub-font`, `sub-font-size`, `sub-color`, `sub-border-style`,
+`sub-outline-size`, `sub-shadow-offset`; OSD keys `osd-font`, `osd-font-size`.
+
+### Getter helpers
 
 | Call | Behavior |
 | --- | --- |
@@ -183,7 +219,7 @@ sub-color=#FFFFFFFF
 The value parsers are also available directly as `Config.parse_bool`, `Config.parse_f64` and
 `Config.parse_color`.
 
-### Updating `config.conf` (comments-preserving)
+### Updating `config.conf` (comments-preserving, library helper)
 
 `Config.set_key(text, key, value)` returns the updated text:
 
@@ -203,7 +239,8 @@ The value parsers are also available directly as `Config.parse_bool`, `Config.pa
 
 `set_key` is pure; use `Config.save(path, text)` to write it. `Config.load(path)` reads and parses a
 file (missing file -> empty config; malformed file -> `ConfigError` with line number). `Config.save`
-does not create parent directories.
+does not create parent directories. These persistence helpers are not yet used by a settings UI or
+live reload; the running player reads `config.conf` once at startup.
 
 ## Examples
 
@@ -212,6 +249,8 @@ blood-mp movie.mkv
 blood-mp first.mkv second.mkv third.mkv            # playlist in order
 blood-mp --hwdec=auto-safe --no-osc movie.mkv
 blood-mp movie.mkv --sub-file=subs/movie.en.srt    # options after inputs
+blood-mp movie.mkv --sub-file=subs/en.srt --sub-file=subs/de.srt   # list options accumulate
+blood-mp --audio-file=commentary.flac movie.mkv
 blood-mp --config-dir ~/mpv-cfg movie.mkv
 blood-mp --config-dir=/tmp/blood-mp --no-config -  # stdin movie, no config files
 blood-mp -- -weird-file.mkv                        # file named -weird-file.mkv
@@ -223,6 +262,8 @@ Rejected examples (exit 2, stderr report):
 
 ```sh
 blood-mp --script=/tmp/evil.lua          # DeniedOption (script)
+blood-mp --scripts-add=/tmp/evil.lua     # DeniedOption (scripts)
+blood-mp --script-opt=a=b                # DeniedOption (script-opt alias)
 blood-mp --run=sh                        # DeniedOption (run)
 blood-mp --ytdl=yes                      # DeniedOption (ytdl)
 blood-mp --config-dir                    # MissingValue
