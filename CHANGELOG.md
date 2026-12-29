@@ -9,55 +9,112 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
-## [0.1.0] - 2026-12-29
+## [0.1.0] - 2026-12-30
 
-Initial release: a native Linux/Wayland media player written in Blood 0.0.26 on top of libmpv.
+Initial release: a native Linux/Wayland media player written in Blood 0.0.26 on top of
+**mpv/libmpv + FFmpeg + libass**. blood-mp owns the controller, config, panels and study tools;
+the playback engine and subtitle/overlay rendering come from libmpv, FFmpeg and libass.
 
 ### Added
 
 - Direct libmpv FFI binding in `src/mpv.blood` (explicit symbol allowlist, `Link { libs: ["mpv"] }`,
   typed events); no C bridge, no copied headers and no external Blood dependencies. Supports
   libmpv 0.37–0.42 (client API 2.x), including both the 5-argument (0.37–0.39) and 7-argument
-  (0.40+) key-binding client messages.
+  (0.40+) key-binding client messages, and `command_bytes` for non-UTF-8 Linux paths.
 - mpv-owned video window (native Wayland on niri/Hyprland, `vo=gpu-next`, `hwdec=auto-safe`,
   `force-window=yes` for audio-only files) with a Blood-generated ASS controller overlay:
-  bottom control bar, clickable seek/volume controls, auto-hide/fade, bottom-center title chip,
-  playlist panel, tooltips/badges and an in-window error pill.
-- Playback of local files, URLs and stdin (`-`); multiple inputs form a playlist; files can be
-  dropped onto the window; failed playlist entries are skipped when a later entry can play.
-- Controls: play/pause (`Space`/`k` or click on the video), seek, volume/mute, speed, fullscreen,
-  subtitles/audio track cycling, screenshot, playlist next/previous, drag seek/volume knobs,
-  double-click fullscreen.
-- Zoom: keyboard `+`/`-`/`z`, Ctrl+wheel and two-finger scroll, and two-finger touch pinch.
+  bottom control bar, seek tooltips, clickable seek/volume controls, auto-hide/fade, title chip,
+  speed/zoom/subtitle badges, buffering pill and an in-window error pill.
+- **Settings & themes panel (`F2`)** with 12 rows: five built-in palettes (`blood`, `clean`,
+  `minimal`, `contrast`, `crimson`), `ui-visibility` (`auto`/`always`/`never`), UI scale, hide
+  delay, fade, show/hide prev/next/volume, subtitle size/background, dual subtitles and subtitle
+  delay. Changes apply live and persist to `config.conf` with a comment/order/line-ending
+  preserving editor; external `config.conf` edits reload automatically (~750 ms poll). Invalid
+  reloads keep the previous config and show an error pill.
+- **Tracks panel (`F3`)** with Audio/Subtitles tabs, an `Off` row for subtitles, click/keyboard
+  track picking (`aid`/`sid`), automatic secondary subtitle selection (`secondary-sid`) for
+  dual subtitles, and `CC` / `CC off` / `CC2` / delay status badges.
+- **Dialogue study panel (`F4`)**: sidecar discovery next to local media (`.srt`, `.vtt`,
+  `.ass`, `.ssa`, `.sub`; exact names first, then qualified variants), live capture of rendered
+  embedded subtitles via `sub-text`/`sub-start`/`sub-end`, case-insensitive word-AND search and
+  timestamp lookup (up to 50 results), `Enter` to jump, `r` to replay the selected/current line
+  with a 250 ms lead-in, `l` to toggle line loop, and status notes for sidecar/live sources.
+- **Open prompt (`o`)**: open URLs, files, folders (scanned in natural order for media files)
+  and M3U/M3U8 playlists (`.pls` via the same line-based reader), with leading `~`/`~/`
+  expansion; errors surface in the error pill.
+- **Playlist keyboard and scroll**: `Tab`/`l` panel with `Up`/`Down` selection, `PgUp`/`PgDn`
+  paging, `Enter` to play the selected row, click-to-play and mouse-wheel scrolling; selection
+  follows playback when the panel is closed.
+- **Idle screen, resume and compact audio mode**: launching with no inputs (or after the last
+  entry finishes) shows a centered idle card with an Open action; local playback progress is
+  saved to `${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv` and offered via a
+  Resume/Start over prompt; audio-only/album-art-only inputs get a compact centered audio card
+  with the full controller.
+- **MPRIS 2.2 and ScreenSaver inhibit** in pure Blood (`src/mpris.blood`, no new FFI or D-Bus
+  dependencies): v0.1 exports `org.mpris.MediaPlayer2.blood_mp` on the session bus for
+  `playerctl`/media keys, with `Metadata`, `PlaybackStatus`, `Position`, `Volume`, `Rate`,
+  `LoopStatus`, `Shuffle`, capability flags, `Seek`, `SetPosition`, `OpenUri`, `Play`/`Pause`/
+  `PlayPause`/`Stop`/`Next`/`Previous`, `Raise`, `Quit`, writable properties and
+  `PropertiesChanged` signals; `org.freedesktop.ScreenSaver` inhibition is held while playing.
+  MPRIS is optional: if no session bus is reachable the player runs normally.
+- Dynamic window title `<media-title> — blood-mp` (sanitized, capped, fallback `blood-mp`), and
+  raw-byte positional arguments so non-UTF-8 Linux filenames play.
 - CLI: `--help`, `--version`, `--config-dir`, `--no-config`, `--`, mpv-style option pass-through
   and exit codes `0` (ok/help/version), `1` (playback/libmpv failure) and `2` (CLI/config error).
-- Configuration: `config.conf` keys `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade`
-  (`0` disables fading) and `ui-font`; validated `mpv.conf` applied between built-in player
-  defaults and CLI options (CLI wins; profiles/sections ignored); `input.conf` is never loaded.
-- Packaging and distribution: desktop entry and scalable icon; Nix flake package and dev shell;
-  NixOS and Home Manager modules with MIME associations; release tarball, self-contained
-  AppImage, `SHA256SUMS`, `install.sh` installer and a tag-driven release workflow.
-- 139 Blood tests covering CLI, config, controller/layout/hit-testing, ASS output, overlay,
-  player and libmpv FFI; CI runs Linux checks/tests/headless smoke tests and a Nix flake/build job.
+- Configuration: `config.conf` keys `ui-style`, `ui-accent`, `ui-scale`, `ui-hide-delay`,
+  `ui-fade` (`0` disables fading), `ui-font`, `ui-visibility`, `ui-hide-previous/next/volume`,
+  `sub-font-size`, `sub-background`, `sub-secondary`, `sub-delay`, plus `sub-*`/`osd-*`
+  pass-through to mpv; validated `mpv.conf` applied between built-in player defaults and CLI
+  options (CLI wins; profiles/sections ignored); `input.conf` is never loaded.
+- Controls: click-to-pause, drag seek/volume, wheel volume, zoom keyboard/Ctrl+wheel/touch
+  pinch, double-click fullscreen, subtitle/audio cycling, `Alt+Left/Right` subtitle delay,
+  `Up`/`Down` context navigation and a dedicated text input section while typing in prompts or
+  study search.
+- Packaging and release: desktop entry (Comment mentions libmpv) and scalable icon; Nix flake
+  package, dev shell, NixOS and Home Manager modules with MIME associations; tag-driven release
+  workflow producing `blood-mp-<version>-x86_64-linux.tar.gz` (requires system `libmpv.so.2`),
+  self-contained `blood-mp-<version>-x86_64.AppImage` (bundles libmpv and non-glibc deps),
+  `SHA256SUMS`, and `install.sh` (`curl | sh`, SHA-256 verification, `--version`, `--prefix`,
+  `--uninstall`, local tarball support).
+- Verification and docs tooling: headless Xvfb + nested sway GUI smoke with pixel-diff checks
+  (`scripts/gui-smoke.sh`), compatibility fixture matrix (`scripts/compat.sh`,
+  `docs/COMPATIBILITY.md`), single-host benchmark (`scripts/bench.sh`, `docs/BENCHMARKS.md`),
+  headless screenshot/GIF generator (`scripts/screenshots.sh`), CI Linux (libmpv 0.37) + Nix
+  (mpv 0.42) workflows, GUI smoke workflow, release workflow and GitHub Pages workflow.
+- Static landing page in `site/` (no external assets/fonts/analytics, no build step,
+  progressive-enhancement local JS) deployed to https://abeb021.github.io/blood-mp/ with local
+  screenshots in `site/assets`.
+- **276+ Blood tests** covering CLI, config, controller/layout/hit-testing, ASS output, themes,
+  overlay, input, player/runtime, library/M3U/resume, subtitle study, MPRIS wire protocol and
+  dispatch (plus a private dbus-daemon integration test) and libmpv FFI; ASan/UBSan runs pass
+  locally.
 
 ### Changed
 
-- Hardened runtime: `mpv.conf` parser/validator, accumulating list options, capped metadata and
-  config reads, error surfacing through stderr plus the controller error pill, and reliable
-  control visibility (mouse movement wakes controls, `Esc`/right-click hides them, first
-  click/wheel works while hidden).
-- Controller and overlay polish: pointer-following seek knob dragging with an expanded hit area,
-  safer layout/truncation, dirty-gated overlay redraws, throttled time updates and idle waits.
+- Runtime integration wires settings/live reload, tracks/dual subtitles, study sidecar + live
+  capture, open prompt/folders/M3U, playlist selection, idle screen, resume store, compact audio,
+  dynamic window title, raw path loading and MPRIS; observed properties expanded to 28 tokens
+  (`track-list`, `path`, `sub-delay`, `sub-text`, `sub-start`, `sub-end`).
+- Controller exposes settings/tracks/study/prompt/playlist/idle/resume/audio-card state, layout,
+  hit targets, actions and drawing; wheel over open panels scrolls the panel; status badges
+  cover subtitles and delay.
+- Hardened runtime: `mpv.conf` parser/validator, accumulating list options, capped metadata,
+  playlist, subtitle, M3U, resume and config reads, error surfacing through stderr plus the
+  error pill, and reliable control visibility (mouse movement wakes controls, `Esc`/right-click
+  closes panels/prompts or hides the controls, first click/wheel works while hidden).
+- Controller/overlay optimization: pointer-driven dirty gating, throttled time updates (~8 Hz),
+  dirty-gated overlay sends, fade-aware 33 ms ticks and 250 ms idle waits.
 - Nix package links `mpv-unwrapped` (no yt-dlp/script wrapper), uses `autoPatchelfHook` for
-  `libmpv.so.2`, runs lint/tests in `checkPhase` through the RPATH-injecting compiler wrapper,
-  and builds natively for x86_64-linux/aarch64-linux.
+  `libmpv.so.2`, runs lint and tests (276+) in `checkPhase` through the RPATH-injecting compiler
+  wrapper, and declares native x86_64-linux/aarch64-linux support.
 
 ### Fixed
 
-- Compatibility with libmpv 0.37–0.42: removed the mpv 0.42-only `input-builtin-drag-and-drop`
-  option and handle old/new key-binding client message shapes.
+- Compatibility with libmpv 0.37–0.42: removed the mpv 0.42-only
+  `input-builtin-drag-and-drop` option and handle old/new key-binding client message shapes.
 - Playlist continuation after failed entries, zoom/touch handling, drag-and-drop defaults,
-  seek-knob hit testing, fade-related visibility edge cases and error-pill state updates.
+  seek-knob hit testing, fade-related visibility edge cases, error-pill state updates, subtitle
+  delay/`Off` row sync, live-cue deduplication and config reload rollback on parse errors.
 - Nix/CI packaging fixes, MIME module defaults (Home Manager `defaultForVideo` opt-in, NixOS
   default gated on `xdg.mime.enable`) and dev desktop entry path quoting.
 
@@ -68,10 +125,19 @@ Initial release: a native Linux/Wayland media player written in Blood 0.0.26 on 
   list-action suffixes and `no-` forms.
 - Safe libmpv defaults: `config=no`, `load-scripts=no`, `ytdl=no`; `input.conf` is not loaded and
   unsafe `mpv.conf` files are ignored with a warning.
+- Bounded parsing throughout (media titles, playlist rows, subtitle cues, M3U entries, resume
+  entries/keys, config reads, D-Bus frame size) and MPRIS argument/property validation; no new
+  C/FFI or scripting surface for MPRIS.
 
 ### Notes
 
-- Linux x86_64 release tarballs require a system `libmpv.so.2` at runtime; the AppImage bundles
-  libmpv and its non-glibc dependencies. NixOS/Home Manager users should use the flake package.
+- Linux x86_64 release tarballs require a system `libmpv.so.2` (0.37+) at runtime; the AppImage
+  bundles libmpv and its non-glibc dependencies (system glibc is still required). NixOS/Home
+  Manager users should use the flake package, which links `mpv-unwrapped`.
+- MPRIS requires a D-Bus session bus; abstract-only socket addresses are not supported by Blood
+  0.0.26's standard library, so path sockets (`DBUS_SESSION_BUS_ADDRESS=unix:path=...`, or
+  `$XDG_RUNTIME_DIR/bus`) are used.
+- libmpv/client API 0.37 (CI, Ubuntu 24.04) through 0.42.0 (local/Nix) is tested; aarch64-linux
+  is declared by the flake/package but is not built in CI.
 
 [0.1.0]: https://github.com/abeb021/blood-mp/releases/tag/v0.1.0

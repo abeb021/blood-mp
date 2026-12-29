@@ -2,8 +2,10 @@
 
 Headless comparison of `blood-mp` against the system `mpv` on the same host and
 libmpv build. These numbers characterize startup and headless playback only;
-they are **not** a GPU/GUI rendering benchmark and are specific to the machine
-and run below.
+they are **not** a GPU/GUI rendering benchmark and are **single-host**
+measurements specific to the machine and run below — do not treat them as
+cross-machine claims. Run `scripts/bench.sh` locally for your own hardware and
+software.
 
 ## How to reproduce
 
@@ -24,7 +26,8 @@ scripts/bench.sh
 
 - **Date:** 2026-12-29
 - **blood-mp:** `0.1.0`, built from `3277ef7` (branch `w1/verify`; `src/` identical to
-  `3277ef7`) with Blood 0.0.26, clang 23.1.7, lld 23.1.7, linked against the
+  `3277ef7`; recorded before the final v0.1 runtime-integration merge, whose playback path and
+  player defaults are unchanged) with Blood 0.0.26, clang 23.1.7, lld 23.1.7, linked against the
   system libmpv 0.42.0 (client API 2.6.0).
 - **Reference:** system `mpv v0.42.0` (`/run/current-system/sw/bin/mpv`), same
   libmpv/FFmpeg stack.
@@ -90,6 +93,7 @@ variation from CPU frequency scaling and host load.
   overlay CPU is not included in this table.
 - **Synthetic media only.** `lavfi` testsrc2 is not representative of real
   codecs, containers, subtitles, hardware decoding, or seek-heavy workloads.
-- **Do not treat these as cross-machine claims.** They are single-host
-  measurements on the machine above, taken while the host was shared. Run
-  `scripts/bench.sh` locally for your own hardware/software.
+- **Single-host measurements only.** Everything on this page was measured on the
+  one machine above while it was shared; wall-clock figures vary with load and
+  should not be generalized to other hardware, distributions, or libmpv builds.
+  Run `scripts/bench.sh` locally for your own setup and compare like-for-like.

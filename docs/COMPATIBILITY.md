@@ -27,7 +27,11 @@ scripts/compat.sh
 Recorded on **2026-12-29** on this machine:
 
 - **blood-mp:** `0.1.0`, built from `3277ef7` (branch `w1/verify`; `src/`
-  identical to `3277ef7`) with Blood 0.0.26, clang/lld 23.1.7.
+  identical to `3277ef7`; recorded before the final v0.1 runtime-integration
+  merge, whose playback path is unchanged) with Blood 0.0.26, clang/lld 23.1.7.
+  Newer v0.1 features (settings/study/M3U/resume/MPRIS) are covered by Blood
+  unit/integration tests, not by this fixture matrix; re-run `scripts/compat.sh`
+  for a current build before quoting results.
 - **libmpv:** 0.42.0 (client API 2.6.0), from the host `mpv v0.42.0` stack on
   NixOS 27.05, x86_64, kernel 7.4.0.
 - **ffmpeg:** 9.1, with `libx264`, `aac`, built-in `mpeg4`, `libmp3lame`,
@@ -98,35 +102,44 @@ single input exits 1.
 
 ## CI and libmpv 0.37
 
-- The existing [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on
   `ubuntu-24.04`, which provides **libmpv 0.37** (`libmpv-dev`), and exercises
-  headless lavfi smoke playback and CLI exit codes there.
-- The new [`.github/workflows/gui-smoke.yml`](../.github/workflows/gui-smoke.yml)
-  also runs on `ubuntu-24.04` with Ubuntu's `libmpv-dev` (0.37). It runs
+  headless lavfi smoke playback, CLI exit codes, tests and a Nix job (mpv 0.42).
+- [`.github/workflows/gui-smoke.yml`](../.github/workflows/gui-smoke.yml) also
+  runs on `ubuntu-24.04` with Ubuntu's `libmpv-dev` (0.37). It runs
   `scripts/gui-smoke.sh` (libmpv 0.37 with `vo=wlshm` under headless sway) and
   `scripts/compat.sh` (the fixture matrix above; missing encoders would appear
   as `skipped`).
 - Those Ubuntu 24.04 / libmpv 0.37 jobs are configured for CI but were **not**
   executed on this NixOS host; every result/hash on this page was measured
   locally with libmpv 0.42.0. No separate libmpv 0.37 results are recorded
-  here. The supported floor is libmpv 0.37+ (client API 2.x).
+  here. The supported floor is libmpv 0.37+ (client API 2.x); 0.42.0 is the
+  newest tested.
 
 ## Not tested / known gaps
 
 The following were **not** exercised by this matrix; treat them as untested
-rather than supported or unsupported:
+rather than supported or unsupported. Some are implemented and covered by Blood
+unit/integration tests, but not by the headless fixture run recorded here:
 
 - Other codecs/containers: HEVC/H.265, AV1, VP9, Opus (the WebM fixture uses
   VP8 + Vorbis), MPEG-TS, AVI, MOV/QuickTime, FLV, Ogg/Theora, M4A, ALAC,
   WMA, AC-3/DTS, multi-channel audio, HDR/10-bit, 4K, variable frame rate.
 - Real-world long files, seeking/scrubbing, multiple audio/subtitle streams,
-  subtitle files (SRT/ASS), cover art, chapters, and embedded fonts.
-- Network/stream URLs, `ytdl`, playlist files (`.m3u`), stdin (`-`),
-  drag-and-drop, and external subtitle/audio files beyond the repeated
-  `--audio-file` alias check above.
+  subtitle files (SRT/VTT/ASS/SSA/SUB), cover art, chapters, embedded fonts.
+  (Subtitle parsing/sidecar discovery/search and dual subtitles are unit-tested
+  in `src/subtitles_tests.blood`/`src/player_tests.blood` but not in this
+  matrix.)
+- Network/stream URLs, `ytdl`, playlist files (`.m3u`/`.m3u8`), stdin (`-`),
+  drag-and-drop, open-prompt folder/M3U loading, resume prompting/store,
+  settings persistence/live reload, MPRIS/D-Bus behavior, and external
+  subtitle/audio files beyond the repeated `--audio-file` alias check above.
+  (M3U/resume/library, config/settings reload, study and MPRIS have Blood test
+  coverage; see their docs.)
 - GUI/display playback of these fixtures (`vo=wlshm`/`gpu-next`), hardware
   decoding, and Wayland compositor integration. GUI smoke testing uses lavfi
-  `testsrc2`/`sine` only.
+  `testsrc2`/`sine` only (play/pause pixel diff, playlist toggle, audio window,
+  exit codes); the screenshots script uses lavfi `testsrc2`/`smptebars`/`sine`.
 - Other architectures (only x86_64 Linux was run), other compositors, and
   libmpv builds older than 0.42 (including the CI 0.37 run, which is not
   recorded here).

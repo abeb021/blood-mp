@@ -1,73 +1,119 @@
 # blood-mp
 
-**Blood Media Player** — a fast, native media player for Linux/Wayland built on **libmpv** and
-written in **Blood**.
+**Blood Media Player** — a fast, native media player for Linux/Wayland built on **mpv/libmpv**
+(with **FFmpeg** codecs and **libass** subtitle rendering) and written in **Blood**.
 
-> Early development (version 0.1.0). Binary: `blood-mp`.
+> **v0.1.0** · Linux x86_64 release tarball and AppImage · Nix flake and modules · MIT
+
+## Screenshots
+
+![blood-mp playing video with the auto-hiding controller, title chip and badges](docs/screenshots/main.webp)
+
+| Dialogue study (`F4`) | Settings & themes (`F2`) |
+| --- | --- |
+| ![Dialogue search panel open over dual subtitles](docs/screenshots/study.webp) | ![Settings and themes panel with style, visibility, scale, fade and subtitle rows](docs/screenshots/settings.webp) |
+
+![Animated demo of the controller auto-hiding and waking on pointer movement](docs/screenshots/demo.gif)
+
+The full gallery (`main`, `playlist`, `settings`, `study`, `tracks`, `audio`, `idle` and
+`demo.gif`) lives in [`docs/screenshots/`](docs/screenshots), is captured headlessly (Xvfb +
+nested sway), and is also published on the landing page at
+<https://abeb021.github.io/blood-mp/>.
 
 ## Status
 
-**v1 usable, in active development.** The v1 runtime, configuration, packaging and tests are in
-place; hardening and audit fixes (robustness, UX polish, Nix/CI) are in progress.
+**v0.1.0 is release-ready** with **276+ automated Blood tests** (ASan/UBSan runs pass locally)
+and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), a headless Wayland GUI smoke test,
+tag-driven release builds and GitHub Pages deployment.
 
 What works now:
 
-- Local files, URLs and `-` (stdin); multiple inputs form a playlist; drag-and-drop files onto
-  the window.
-- mpv-owned video window (native Wayland on niri/Hyprland), Blood ASS controller overlay,
-  bottom-center title chip, playlist panel.
-- Click on the video toggles pause; zoom via keys, Ctrl+wheel/two-finger scroll and two-finger
-  touch pinch; speed, subtitle and audio hotkeys.
-- Auto-hiding controls: mouse movement wakes them, `Esc`/right-click closes the panel or hides
-  the controls, and the first click/wheel works even while they are hidden.
-- Audio-only files still get a window (`force-window=yes`).
-- In-window error pill plus stderr messages for command/playback failures; failed playlist
-  entries are skipped when a later entry can play.
-- `config.conf` keys `ui-scale`, `ui-accent`, `ui-hide-delay`, `ui-fade` (0 disables fading),
-  `ui-font`; `mpv.conf` is parsed/validated by blood-mp and applied between player defaults and
-  CLI options (CLI wins; profiles/sections are ignored). `input.conf` is not loaded.
-- Nix package, dev shell, NixOS/Home Manager modules, desktop entry/icon; 139 Blood tests.
+- **Playback engine:** local files, URLs and `-` (stdin); multiple inputs form a playlist;
+  drag-and-drop replaces the playlist. Audio-only inputs (including album-art-only files) get a
+  real window and a compact audio card.
+- **Interface:** mpv-owned video window (native Wayland on niri/Hyprland), Blood ASS controller
+  overlay, bottom-center title chip, clickable bar, seek/volume drag, wheel, auto-hide/fade.
+- **Settings & themes (`F2`):** 5 built-in themes (`blood`, `clean`, `minimal`, `contrast`,
+  `crimson`), visibility modes, UI scale, hide delay, fade, button visibility and subtitle
+  appearance/delay. Changes apply live, persist to `config.conf` without losing comments, and
+  external edits reload automatically (~750 ms poll).
+- **Tracks (`F3`):** audio and subtitle tracks in one panel (tabs), an `Off` row for subtitles,
+  dual subtitles via a secondary subtitle track, and CC/CC2/delay status badges.
+- **Dialogue study (`F4`):** search subtitles from a sidecar (`.srt`, `.vtt`, `.ass`, `.ssa`,
+  `.sub`) or live-captured embedded subtitles; search words or timestamps; jump to a line,
+  replay it with a 250 ms lead-in, and loop the selected line. See [`docs/STUDY.md`](docs/STUDY.md).
+- **Open prompt (`o`):** open URLs, files, folders (scanned for media in natural order) or
+  M3U/M3U8 playlists with `~` expansion.
+- **Playlist panel (`Tab` / `l`):** click, keyboard selection (`Up`/`Down`, `PgUp`/`PgDn`,
+  `Enter`) and wheel scrolling; the panel follows playback.
+- **Idle, resume and compact audio:** launching with no inputs shows an idle screen with an
+  Open action; local files resume from a persistent store with a prompt; compact audio mode.
+- **Window title and paths:** the window title follows the current media
+  (`<media-title> — blood-mp`); non-UTF-8 Linux filenames are passed to libmpv as raw bytes.
+- **MPRIS 2.2:** exported on the session bus as `org.mpris.MediaPlayer2.blood_mp` for
+  `playerctl`, media keys, status bars/lock screens, with metadata, playback status, seek,
+  volume, fullscreen, loop/shuffle, `OpenUri`, `Quit`, and ScreenSaver inhibition while
+  playing. See [`docs/MPRIS.md`](docs/MPRIS.md).
+- **Error surface:** in-window error pill plus stderr messages for command/playback/config
+  failures; failed playlist entries are skipped when a later entry can play.
+- **Configuration:** `config.conf` with the supported `ui-*` and `sub-*` keys plus `sub-*` /
+  `osd-*` pass-through to mpv; validated `mpv.conf` applied between player defaults and CLI
+  options (CLI wins; profiles/sections ignored); `input.conf` is never loaded.
+- **Packaging and site:** Nix package, dev shell, NixOS/Home Manager modules, desktop
+  entry/icon, Linux x86_64 tarball, self-contained AppImage, `SHA256SUMS`, `install.sh`,
+  tag-driven release workflow, and a static GitHub Pages landing page.
 
 Read first:
 
 - [`docs/RESEARCH.md`](docs/RESEARCH.md) — architecture decision, requirements, risks
-- [`docs/PLAN.md`](docs/PLAN.md) — milestones, completed M0/M1, remaining work
-- [`docs/SPIKE.md`](docs/SPIKE.md) — M0/v1 verification record: versions, findings, limits
-- [`docs/SETUP.md`](docs/SETUP.md) — build, Nix modules and development setup
+- [`docs/PLAN.md`](docs/PLAN.md) — milestones, completed v0.1 scope, remaining work
+- [`docs/SPIKE.md`](docs/SPIKE.md) — M0/v0.1 verification record: versions, findings, limits
+- [`docs/SETUP.md`](docs/SETUP.md) — build, Nix modules, verification tooling and development setup
 - [`docs/CLI.md`](docs/CLI.md) — command line and configuration reference
-- [`docs/RUNTIME.md`](docs/RUNTIME.md) — player/overlay/input runtime details
+- [`docs/RUNTIME.md`](docs/RUNTIME.md) — player/overlay/input/runtime details
 - [`docs/CONTROLLER.md`](docs/CONTROLLER.md) — controller state, layout, input and ASS API
+- [`docs/STUDY.md`](docs/STUDY.md) — dialogue study, subtitles and dual subtitles
+- [`docs/MPRIS.md`](docs/MPRIS.md) — MPRIS 2.2 and media-key integration
 - [`docs/MPV_API.md`](docs/MPV_API.md) — direct libmpv FFI binding API
+- [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — single-host startup/headless playback comparison
+- [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — format/input compatibility matrix
 
 ## What it is
 
-A libmpv front-end that keeps mpv's playback engine (formats, codecs, hardware decode, GPU
-rendering, subtitles, audio, network streams) and replaces its interface with a controller
-written in Blood:
+A front-end built on **mpv/libmpv** that keeps the proven playback engine — FFmpeg for codecs,
+containers and filtering, libass for subtitle shaping/rendering, and mpv's `gpu-next` output
+for GPU video rendering — and replaces mpv's interface with a controller written in Blood:
 
-- **v1:** mpv owns the video window (native Wayland on niri/Hyprland); Blood draws the
-  controller and menus as an ASS overlay via `osd-overlay`, and handles mouse/keyboard input
-  through mpv input sections and client messages.
+- **v1 architecture:** mpv owns the video window (native Wayland on niri/Hyprland); Blood draws
+  the controller, panels and overlays as ASS via `osd-overlay`, and handles mouse/keyboard input
+  through mpv input sections and client messages. Blood does not implement decoders or a video
+  renderer.
 - **Zero external Blood dependencies:** our own minimal direct libmpv FFI in `src/mpv.blood`
-  (`extern` declarations + `Link { libs: ["mpv"] }`), no C bridge, no C headers copied.
+  (`extern` declarations + `Link { libs: ["mpv"] }`), no C bridge, no C headers copied, no
+  external Blood packages.
+- **Pure Blood controller and features:** controller/layout/ASS, themes, playlist/path/resume
+  library, subtitle study, and MPRIS/D-Bus are plain Blood modules testable without a display;
+  MPRIS uses Blood's standard sockets/poll support rather than a new C dependency.
 - **NixOS/Nix first-class:** flake package, dev shell, desktop entry/icon, and NixOS/Home
   Manager modules (`nixosModules.default`, `homeManagerModules.default`); the Nix build only
   needs the Blood toolchain/clang/lld and `libmpv` (linked from `mpv-unwrapped`) at link/runtime.
-- **No custom codecs:** libmpv/FFmpeg does decoding and output.
+- **No custom codecs:** FFmpeg/libmpv handles decoding, demuxing, subtitles and output.
 
 ## Stack
 
 | Piece | Choice |
 | --- | --- |
 | Language | Blood 0.0.26 (pinned) |
-| Playback | libmpv 2.x (local mpv 0.42.0 / client API 2.6; CI libmpv 0.37), **own direct FFI bindings** in `src/mpv.blood` |
+| Playback engine | **mpv/libmpv + FFmpeg + libass**: libmpv 2.x (local mpv 0.42.0 / client API 2.6; CI libmpv 0.37), **own direct FFI bindings** in `src/mpv.blood` |
 | External Blood deps | **none** (only Blood std) |
-| C bridge | **none**; `package.blood` declares exact `mpv_*` symbols, links `-lmpv` |
-| Video output (v1) | mpv's own window (`vo=gpu-next`, native Wayland, `hwdec=auto-safe`) |
+| C bridge | **none**; `package.blood` declares an exact `mpv_*` symbol allowlist, links `-lmpv` |
+| Video output (v1) | mpv's own window (`vo=gpu-next`, native Wayland, `hwdec=auto-safe`, `force-window=yes`) |
 | UI (v1) | ASS overlay rendered by mpv/libass (`osd-overlay`), layout/draw/hit-test in pure Blood |
-| Input | mpv input sections (`define-section`, `script-binding <client>/...`) → client messages |
-| Packaging | Nix flake + dev shell, NixOS/Home Manager modules, desktop entry/icon; Linux tarball/AppImage later |
-| License | MIT |
+| Input | mpv input sections (`define-section`, `script-binding <client>/...`) → client messages; a text section while typing in prompts/study |
+| MPRIS | Pure-Blood D-Bus wire protocol + session-bus client in `src/mpris.blood` over Blood std sockets/poll (no new FFI symbols) |
+| Packaging | Nix flake + dev shell, NixOS/Home Manager modules, desktop entry/icon; Linux x86_64 tarball, self-contained AppImage, `SHA256SUMS`, `install.sh`, tag-driven release workflow |
+| Website | Static HTML/CSS site in `site/` deployed by GitHub Pages workflow (no external assets or build step) |
+| License | MIT (runtime libraries linked dynamically under their own licenses) |
 
 ## Build / Development
 
@@ -77,7 +123,7 @@ manual toolchain setup.
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test
+blood check && blood lint && blood test   # 276+ tests
 blood build -o build/blood-mp
 
 nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry/icon
@@ -85,7 +131,8 @@ nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop
 ```
 
 The Nix package links `mpv-unwrapped` so only libmpv (not mpv's script/yt-dlp wrapper) is in the
-runtime closure (~717 MiB on x86_64-linux).
+runtime closure (~717 MiB on x86_64-linux). Package builds are native-only (`x86_64-linux` and
+`aarch64-linux` are declared; CI currently verifies x86_64-linux).
 
 On NixOS or Home Manager, import `nixosModules.default` or `homeManagerModules.default` and set
 `programs.blood-mp.enable = true`; see [`docs/SETUP.md`](docs/SETUP.md) for snippets, MIME
@@ -101,7 +148,7 @@ associations under `xdg.mimeApps`.
 
 ```sh
 scripts/dev build            # blood check + blood build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests
+scripts/dev test             # blood check + lint + tests (276+)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -114,41 +161,209 @@ For Home Manager, `programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/b
 installs a `blood-mp-dev` **command** (not a desktop entry); use `scripts/dev install-desktop`
 for a launcher.
 
+## Install
+
+### Nix
+
+```sh
+nix run github:abeb021/blood-mp
+```
+
+Or add the flake and enable the NixOS / Home Manager module (full snippets and MIME notes in
+[`docs/SETUP.md`](docs/SETUP.md)):
+
+```nix
+# NixOS
+programs.blood-mp.enable = true;          # defaultForVideo defaults to true
+# Home Manager
+programs.blood-mp.enable = true;          # defaultForVideo opt-in (default false)
+```
+
+### Release tarball, AppImage and `install.sh`
+
+Linux x86_64 release artifacts are attached to
+[GitHub Releases](https://github.com/abeb021/blood-mp/releases):
+
+- `blood-mp-<version>-x86_64-linux.tar.gz` — binary plus desktop entry, icon and docs. **Requires
+  a system `libmpv.so.2`** (0.37+) at runtime.
+- `blood-mp-<version>-x86_64.AppImage` — **self-contained**: bundles libmpv and its non-glibc
+  shared-library dependencies (still uses the system glibc). Run it directly or with
+  `--appimage-extract-and-run` on systems without FUSE.
+- `SHA256SUMS` — checksums for both artifacts.
+
+The installer downloads and verifies the tarball (SHA-256) and installs under `$HOME/.local` by
+default:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abeb021/blood-mp/main/install.sh | sh
+# options:
+#   --version VER, --prefix DIR, --uninstall, -h/--help
+#   --local-tarball PATH [--local-sha256sums PATH]   (also --file)
+# environment: XDG_DATA_HOME, BLOOD_MP_BASE_URL (or BLOOD_MP_RELEASE_URL)
+```
+
+It installs `bin/blood-mp`, `share/applications/blood-mp.desktop` (with `Exec`/`TryExec` updated
+for the prefix), the scalable icon and docs (`LICENSE`, `README.md`, `CHANGELOG.md`). Use
+`--uninstall` with the same `--prefix`/`XDG_DATA_HOME` to remove them. For a self-contained
+alternative, download the AppImage instead of the tarball.
+
 ## Controls
 
-| Key / mouse | Action |
-| --- | --- |
-| `Space` / `k` | Play or pause |
-| Click on the video | Play or pause (a second finger cancels the tap on touchscreens) |
-| `←` / `→` | Seek 5 s back or forward |
-| `Home` / `End` | Jump to start or end |
-| `↑` / `↓` | Volume +5% / -5% |
-| `m` | Mute |
-| `f` / `F11` | Fullscreen |
-| `[` / `]` | Speed -0.1x / +0.1x |
-| `+` / `=` (or keypad `+`) | Zoom in 10% (video-zoom +0.1) |
-| `-` / `_` (or keypad `-`) | Zoom out 10% |
-| `z` | Reset zoom to 100% |
-| `Ctrl` + mouse wheel / two-finger scroll | Zoom in / out |
-| Two-finger pinch on a touchscreen | Zoom in / out |
-| `v` | Subtitles on/off |
-| `j` | Next subtitle track |
-| `a` | Next audio track |
-| `n` / `p` or `>` / `<` | Next / previous playlist entry |
-| `Tab` / `l` | Open or close the playlist panel |
-| `Esc` or right click | Close the panel, otherwise hide the controls |
-| `s` | Screenshot (mpv default) |
-| `q` | Quit |
-| Drag seek circle / volume knob | Seek / set volume, committed on release |
-| Double click | Fullscreen |
-| Mouse wheel over the bar, mute button or volume slider | Volume +5% / -5% (other regions ignore wheel) |
-| Drop files on the window | Replace the playlist (multiple files form a playlist) |
+`input.conf` is never loaded — blood-mp uses its own input sections, so these bindings are
+always the same. Uppercase/Shift aliases are bound for most letter shortcuts. Player hotkeys
+that blood-mp does not rebind, such as `s` for screenshots, keep their mpv defaults.
 
-The media title is shown in a bottom-center chip above the bar (truncated to fit; centered in
-the area left of an open playlist panel). Playlist panel rows can be clicked to play an entry;
-the panel follows the current entry and shows up to 8 rows (no independent scroll or keyboard
-row navigation yet). Uppercase/Shift aliases are bound for most letter shortcuts; see
-[`docs/RUNTIME.md`](docs/RUNTIME.md).
+| Context | Key / mouse | Action |
+| --- | --- | --- |
+| Playback | `Space` / `k` | Play or pause |
+| Playback | Click on the video | Play or pause (a second finger cancels the tap on touchscreens) |
+| Playback | `←` / `→` | Seek 5 s back or forward |
+| Playback | `Home` / `End` | Jump to start or end |
+| Playback | `n` / `p` or `>` / `<` | Next / previous playlist entry |
+| Playback | `Tab` / `l` | Open or close the playlist panel (`l` toggles line loop while study is open) |
+| Playback | `o` | Open prompt: file, folder, or URL |
+| Playback | `Enter` | Contextual: submit prompt, accept resume, jump to study line, pick track, play selected playlist row, advance/toggle setting |
+| Playback | `r` | Replay the selected study line/result, or the current/last subtitle line |
+| Playback | `Alt`+`←` / `Alt`+`→` | Subtitle delay −0.1 s / +0.1 s |
+| Playback | `Esc` or right click | Close the open panel/prompt/study/settings/tracks/menu (or dismiss the resume prompt), otherwise hide the controls |
+| Playback | `s` | Screenshot (mpv default) |
+| Playback | `q` | Quit |
+| Playback | Drop files on the window | Replace the playlist with the dropped files |
+| Volume & speed | `↑` / `↓` | Volume +5% / −5% when no panel is open; navigate rows/selection inside panels |
+| Volume & speed | `m` | Mute / unmute |
+| Volume & speed | `f` / `F` / `F11` or double click | Toggle fullscreen |
+| Volume & speed | `[` / `]` | Speed −0.1× / +0.1× |
+| Picture | `+` / `=` / keypad `+` | Zoom in 10% (`video-zoom +0.1`) |
+| Picture | `-` / `_` / keypad `-` | Zoom out 10% |
+| Picture | `z` | Reset zoom to 100% |
+| Picture | `Ctrl` + wheel / two-finger scroll | Zoom in / out |
+| Picture | Two-finger pinch on a touchscreen | Zoom in / out (touchpad pinch is not exposed by mpv) |
+| Subtitles & tracks | `v` | Subtitles on / off |
+| Subtitles & tracks | `j` / `a` | Next subtitle / next audio track |
+| Subtitles & tracks | `F2` | Settings & themes panel |
+| Subtitles & tracks | `F3` | Audio/subtitle tracks panel |
+| Subtitles & tracks | `F4` | Dialogue search / study panel |
+| Playlist panel | `↑` / `↓`, `PgUp` / `PgDn`, `Enter` | Select row / page / play selected row |
+| Playlist panel | Click row / wheel over panel | Play row / scroll selection |
+| Settings panel | `↑` / `↓`, `←` / `→` or `Enter` | Select row / adjust or toggle value (click a row advances/toggles) |
+| Tracks panel | `←` / `→` or click tabs, `↑` / `↓`, `Enter` | Switch Audio/Subtitles tab, select track, apply track (click also picks) |
+| Study panel | Type, `Backspace`, `↑` / `↓`, `Enter`, `r`, `l`, `Esc` | Search, select result, jump to line and close, replay line, toggle line loop, close |
+| Open prompt | Type, `Backspace`, `Enter`, `Esc` | Enter URL/path/folder/M3U (~ expanded), open, cancel |
+| Resume prompt | `Enter` / click Resume, `Esc` / click Start over | Seek to saved position, or dismiss and clear the saved position |
+| Mouse | Drag seek circle / volume knob | Seek / set volume, committed on release |
+| Mouse | Wheel over bar, mute button or volume slider | Volume +5% / −5% (wheel elsewhere is ignored; over an open panel it scrolls the panel) |
+| Mouse & touch | Click bar buttons | Play/pause, prev/next, mute, fullscreen, playlist, settings; click a panel row to activate it |
+
+While a prompt or dialogue-search box is open, typing is routed through a dedicated mpv text
+input section (letters, digits, punctuation, space, Backspace, Enter); the normal keys section is
+temporarily disabled so text does not trigger playback shortcuts. See
+[`docs/RUNTIME.md`](docs/RUNTIME.md) for the exact binding list.
+
+## Panels and features
+
+### Settings & themes (`F2`)
+
+The settings panel has 12 rows, adjusted with `←`/`→` or `Enter` (or by clicking a row):
+
+| Row | `config.conf` key | Values |
+| --- | --- | --- |
+| Style | `ui-style` | `blood`, `clean`, `minimal`, `contrast`, `crimson` (palette only; layout unchanged) |
+| Visibility | `ui-visibility` | `auto`, `always`, `never` |
+| UI scale | `ui-scale` | 0.50–3.00, step 0.05 |
+| Hide delay | `ui-hide-delay` | 0–10 s, step 0.25 (config accepts 0–3600) |
+| Fade | `ui-fade` | 0–1 s, step 0.02 (config accepts 0–10; `0` disables fading) |
+| Hide previous | `ui-hide-previous` | `yes` / `no` |
+| Hide next | `ui-hide-next` | `yes` / `no` |
+| Hide volume | `ui-hide-volume` | `yes` / `no` |
+| Subtitle size | `sub-font-size` | 0–200 (`0` = Default, mpv default 38) |
+| Subtitle background | `sub-background` | `yes` / `no` (background box vs outline+shadow) |
+| Dual subtitles | `sub-secondary` | `yes` / `no` (secondary subtitle track via mpv `secondary-sid`) |
+| Subtitle delay | `sub-delay` | −10.0…+10.0 s, step 0.1 s |
+
+Changes apply immediately and are saved to `config.conf` through a comment-preserving editor
+(`Config.set_key`); `--no-config` disables loading, reload and saving. `ui-accent` and `ui-font`
+are edited in `config.conf` and picked up by live reload. A reload poll runs every ~750 ms; a
+malformed edit keeps the previous config and shows an error pill until fixed.
+
+### Tracks and dual subtitles (`F3`)
+
+The tracks panel switches between **Audio** and **Subtitles** tabs (`←`/`→` or click). Subtitle
+rows include an **Off** row when the file has subtitle tracks. Selecting a track sets mpv's
+`aid`/`sid` and closes the panel. With **Dual subtitles** enabled, mpv's `secondary-sid` is set to
+the first non-primary subtitle track; if no second subtitle track exists the player reports
+`No second subtitle track` in the error pill. `v` toggles primary subtitles, `j` cycles subtitle
+tracks, `a` cycles audio tracks. Status badges show speed, zoom, `CC` / `CC off`, `CC2` and the
+subtitle delay when non-zero.
+
+### Dialogue study (`F4`)
+
+Press `F4` to open **Dialogue search**. For local files, blood-mp looks for a sidecar subtitle
+file next to the media: exact matches first (`<stem>.srt`, `.vtt`, `.ass`, `.ssa`, `.sub`), then
+qualified variants such as `<stem>.en.srt`. If no sidecar is found, subtitle lines are captured
+live from mpv's `sub-text`/`sub-start`/`sub-end` as they are rendered during playback (so an
+embedded subtitle must be played once to be captured). Search accepts words (all words must
+match, case-insensitive) or a timestamp (`42`, `42:18`, `1:02:03`, `1:02:03.5`); up to 50 results
+are shown. `Enter` jumps to the selected line and closes the panel, `r` (or the global `r`)
+replays the selected/current line with a 250 ms lead-in, and `l` while study is open toggles a
+line loop that re-seeks when playback drifts outside the cue. `Esc` closes. See
+[`docs/STUDY.md`](docs/STUDY.md) for details and limits.
+
+### Open prompt, folders and M3U
+
+`o` (or the idle screen's **Open…** button) opens a prompt accepting:
+
+- URLs (`http://`, `https://`, `rtsp://`, `rtmp(s)://`, `ftp://`, `sftp://`, `smb://`, `file://`,
+  `mms(h)://`, `magnet:?…`) passed to libmpv;
+- files and folders, with leading `~` / `~/` expanded to `$HOME`; a folder is scanned for
+  regular non-hidden media files directly inside it in natural sort order;
+- M3U/M3U8 playlists (relative entries resolve against the playlist's directory; the loader also
+  accepts `.pls` paths with the same line-based M3U parser); at most 5000 entries.
+
+Errors such as `Not found: …`, `No media files in folder`, `No media files in playlist` or
+`Cannot read playlist: …` are reported through the error pill when the controller is drawn and
+via stderr. Loading a new path closes an open study panel and resets its query/loop state.
+
+### Idle, resume and compact audio
+
+- **Idle:** launching with no inputs (or finishing the last playlist entry) shows the centered
+  idle card with a drop hint, shortcut hints and an **Open…** button; dropping files or opening
+  media starts playback.
+- **Resume:** playback progress for local files is stored in
+  `${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv` (XDG_STATE_HOME must be absolute;
+  fallback `$HOME/.local/state/blood-mp/resume.tsv`). Entries are saved while playing every 5 s
+  once position ≥ 5 s, and on end/exit (cleared near the end, ≥ 3 s before duration); at most 200
+  entries are kept. Loading a local file with a saved position > 5 s (and > 5 s remaining, at
+  least 2 s before the end) pauses playback and offers **Resume** (`Enter`/click) or **Start
+  over** (`Esc`/click, which clears the saved position). URLs, stdin and pseudo-paths are not
+  stored. `--no-config` does not disable the resume store.
+- **Compact audio:** when the track list has no real video track (audio only, or only album art),
+  the controller switches to a centered audio card with title, time, seek bar and full controls;
+  `force-window=yes` keeps a real window for audio.
+
+### MPRIS and media keys
+
+v0.1 exports **MPRIS 2.2** on the D-Bus session bus as
+`org.mpris.MediaPlayer2.blood_mp` (object `/org/mpris/MediaPlayer2`), so `playerctl`, desktop
+media keys, status bars and lock screens can drive and observe the player:
+
+- Reads: `PlaybackStatus`, `Metadata` (`mpris:trackid`, `mpris:length`, `xesam:title`,
+  `xesam:artist`, `xesam:album`, `mpris:artUrl`), `Position`, `Volume`, `Rate`, `LoopStatus`,
+  `Shuffle`, capability flags, root `Identity`/`DesktopEntry`/`Fullscreen`/etc.
+- Controls: `PlayPause`/`Play`/`Pause`/`Stop`/`Next`/`Previous`, `Seek`, `SetPosition`,
+  `OpenUri`, `Raise`, `Quit`; writable properties `Volume`, `Rate`, `Fullscreen`, `LoopStatus`,
+  `Shuffle`.
+- ScreenSaver inhibition (`org.freedesktop.ScreenSaver` `Inhibit`/`UnInhibit`) is held while
+  playing and released while paused/stopped.
+- If no session bus is reachable, playback continues normally without MPRIS. The D-Bus wire
+  implementation is pure Blood (`src/mpris.blood`). See [`docs/MPRIS.md`](docs/MPRIS.md).
+
+### Window title and non-UTF-8 filenames
+
+The mpv window title follows the current media title as `<media-title> — blood-mp` (control
+characters replaced with spaces, source capped at 200 bytes, fallback `blood-mp`). Positional
+arguments on Linux are preserved as raw bytes and passed to libmpv through
+`Player.command_bytes`, so filenames that are not valid UTF-8 still play (option tokens must be
+UTF-8).
 
 ## Configuration
 
@@ -159,17 +374,54 @@ Config directory: `$XDG_CONFIG_HOME/blood-mp` (default `~/.config/blood-mp`); ov
 
 | Key | Meaning |
 | --- | --- |
+| `ui-style` | Theme preset: `blood` (default), `clean`, `minimal`, `contrast`, `crimson`; palette only, layout stays fixed |
+| `ui-accent` | Accent color, `RRGGBB` or `AARRGGBB` (alpha ignored); overrides the palette accent |
 | `ui-scale` | UI scale multiplier (clamped 0.5–3.0) |
-| `ui-accent` | Accent color, `RRGGBB` or `AARRGGBB` (alpha is ignored) |
 | `ui-hide-delay` | Seconds without activity before controls hide (0–3600) |
 | `ui-fade` | Fade seconds (0–10; `0` disables fade animation) |
-| `ui-font` | Body font family (non-empty) |
+| `ui-font` | Body font family (non-empty; mono font stays `Noto Sans Mono`) |
+| `ui-visibility` | `auto` (default), `always` (stay visible until explicitly hidden), `never` (only panels, prompts, idle screen and error pill show) |
+| `ui-hide-previous` / `ui-hide-next` / `ui-hide-volume` | `yes`/`no` (default `no`) to hide those bar controls |
+| `sub-font-size` | Subtitle font size 0–200 (`0` = Default) |
+| `sub-background` | `yes`/`no`: background box vs outline-and-shadow |
+| `sub-secondary` | `yes`/`no`: enable a secondary subtitle track (dual subtitles) |
+| `sub-delay` | Subtitle delay −10…+10 s |
 
-Unknown keys are ignored by the player (the parser keeps generic `key=value` entries, and the
-comments-preserving save API exists as a library helper). `mpv.conf` in the same directory is
-parsed and validated by blood-mp and applied between the built-in player defaults and CLI
-options (CLI options win; profiles/sections are ignored). `input.conf` is not loaded — blood-mp
-uses its own input sections. See [`docs/CLI.md`](docs/CLI.md) for details.
+Any other `sub-*` or `osd-*` key is passed through to mpv as a property at startup and on live
+reload (unknown mpv properties are ignored). Unknown keys outside those families are stored but
+ignored by the player. `mpv.conf` in the same directory is parsed and validated by blood-mp and
+applied between the built-in player defaults and CLI options (CLI options win; profiles/sections
+are ignored; unsafe files are ignored with a warning). `input.conf` is never loaded.
+
+`config.conf` edits made in an editor are picked up within ~750 ms (live reload) and the
+settings panel writes back with comments/order/line endings preserved. `mpv.conf` is read at
+startup only. See [`docs/CLI.md`](docs/CLI.md) for the file format, parser rules and full key
+reference.
+
+## Verification and release tooling
+
+- **Tests:** `blood test` runs 276+ colocated tests in `src/*_tests.blood` covering CLI, config,
+  controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
+  integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
+  private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally.
+- **CI (`.github/workflows/`):**
+  - `ci.yml` — Linux (Ubuntu 24.04, libmpv 0.37): check, lint, tests, build, headless smoke, CLI
+    exit codes, desktop entry/shellcheck/dev-script checks; Nix job: flake check, formatter check,
+    package build (mpv 0.42) and smoke test.
+  - `gui-smoke.yml` — headless Xvfb + nested sway (libmpv 0.37, `vo=wlshm`): runs
+    `scripts/gui-smoke.sh` (pixel-diff play/pause/resume, playlist toggle, audio-only window,
+    clean quit, CLI exit codes) and `scripts/compat.sh`.
+  - `release.yml` — tag `v*` (or manual dry run): builds, tests, produces tarball + AppImage +
+    `SHA256SUMS`, verifies `install.sh` and the AppImage, and creates the GitHub release.
+  - `pages.yml` — publishes `site/` to GitHub Pages (repository Settings → Pages → Source:
+    **GitHub Actions**); live at <https://abeb021.github.io/blood-mp/>.
+- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh` (see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)),
+  `scripts/compat.sh` (see [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)),
+  `scripts/screenshots.sh` (headless screenshots/GIF), `scripts/release`, `install.sh`.
+- **Landing page:** static HTML/CSS in `site/` with local screenshots in `site/assets`; no
+  external assets/fonts/analytics and no build step. A small local progressive-enhancement script
+  adds theme toggle, install tabs, copy buttons and the screenshot lightbox; content remains
+  readable with JavaScript disabled.
 
 ## Docs
 
@@ -177,14 +429,20 @@ uses its own input sections. See [`docs/CLI.md`](docs/CLI.md) for details.
 - [CLI and configuration](docs/CLI.md)
 - [Runtime](docs/RUNTIME.md)
 - [Controller API](docs/CONTROLLER.md)
+- [Dialogue study & subtitles](docs/STUDY.md)
+- [MPRIS integration](docs/MPRIS.md)
 - [libmpv binding API](docs/MPV_API.md)
+- [Benchmarks](docs/BENCHMARKS.md)
+- [Compatibility](docs/COMPATIBILITY.md)
 - [Research](docs/RESEARCH.md)
 - [Plan](docs/PLAN.md)
-- [M0/v1 spike record](docs/SPIKE.md)
+- [M0/v0.1 spike record](docs/SPIKE.md)
 - [Agent notes](AGENTS.md)
 
 ## License
 
-[MIT](LICENSE) for this repository's code. libmpv, FFmpeg and other runtime libraries carry
-their own licenses (LGPL/GPL depending on the build); blood-mp links them dynamically and does
-not vendor them, so Nix/your distribution handles them as separate packages.
+[MIT](LICENSE) for this repository's code. The playback engine is **mpv/libmpv**, with **FFmpeg**
+and **libass** (and other runtime libraries) linked dynamically and carrying their own licenses
+(LGPL/GPL depending on the build); blood-mp does not vendor them, so Nix or your distribution
+provides them as separate packages. blood-mp is not affiliated with the mpv, FFmpeg, libass or
+Blood projects.

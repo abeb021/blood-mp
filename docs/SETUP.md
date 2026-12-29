@@ -1,10 +1,11 @@
 # Building and developing blood-mp
 
-`blood-mp` builds from pure Blood plus a direct libmpv FFI:
+`blood-mp` builds from pure Blood plus a direct libmpv FFI. The playback engine is
+**mpv/libmpv + FFmpeg + libass**:
 
 - **Blood 0.0.26** (pinned in `workspace.blood`; do not float `main`)
 - **Clang + LLD ≥ 16** (Blood's C compiler toolchain; `BLOOD_CC` points at clang)
-- **libmpv** at link time (`-lmpv`) and `libmpv.so.2` at runtime
+- **libmpv** at link time (`-lmpv`) and `libmpv.so.2` at runtime (0.37+ / client API 2.x)
 - **No C bridge, no C headers, no external Blood dependencies.** `src/mpv.blood` declares the
   libmpv C ABI directly and `package.blood` lists the exact symbols; only the shared library is
   needed to link/run.
@@ -24,12 +25,13 @@ nix develop
 # Inside the shell
 blood check
 blood lint
-blood test
+blood test             # 276+ tests
 blood build -o build/blood-mp
 ./build/blood-mp
 
 # Or from any shell: enter the dev shell for the toolchain only, then build/run
 scripts/dev build
+scripts/dev test
 scripts/dev run film.mkv
 ```
 
@@ -59,16 +61,17 @@ How the flake works:
   (runtime), and puts `clang`, `ld.lld`, `ffmpeg`, `python3` and `git` on `PATH`.
 - `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `packaging/`,
   `package.blood`, `workspace.blood`, `blood-lint.json`, `LICENSE`, `README.md` and `docs/`.
-  It runs `blood check`, `blood build -o build/blood-mp`, and in `checkPhase` runs `blood lint`
-  and `blood test` headlessly through the same RPATH-injecting clang wrapper (`nix/cc-wrapper.nix`),
-  so a broken test/lint fails `nix build`. It installs `$out/bin/blood-mp`, the desktop entry
-  (`$out/share/applications/blood-mp.desktop`) and scalable icon
-  (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop file with
-  `desktop-file-validate`, and uses `autoPatchelfHook` + `runtimeDependencies` so
+  `buildPhase` runs `blood check` and `blood build -o build/blood-mp`; `checkPhase` runs
+  `blood lint` and `blood test` (276+ tests) headlessly through the same RPATH-injecting clang
+  wrapper (`nix/cc-wrapper.nix`), so a broken test/lint fails `nix build`. It installs
+  `$out/bin/blood-mp`, the desktop entry (`$out/share/applications/blood-mp.desktop`) and
+  scalable icon (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop
+  file with `desktop-file-validate`, and uses `autoPatchelfHook` + `runtimeDependencies` so
   `libmpv.so.2` resolves from the Nix store without `LD_LIBRARY_PATH`. The package and dev shell
   link `mpv-unwrapped` (libmpv only; no yt-dlp/script wrapper), giving a runtime closure of about
   **717 MiB** instead of ~964 MiB. Package builds are native-only (cross-compilation is
-  rejected); `meta.platforms` lists x86_64-linux and aarch64-linux.
+  rejected); `meta.platforms` lists x86_64-linux and aarch64-linux. The Nix job in CI builds with
+  the flake-pinned nixpkgs (mpv 0.42); x86_64-linux is the CI-verified platform.
 - `nix/nixos.nix` and `nix/home-manager.nix` implement the modules below.
 - `nix flake check` evaluates the flake outputs and defined checks. `homeManagerModules` is a
   Home Manager convention rather than a standard Nix flake output, so Nix prints a warning for it
@@ -160,7 +163,7 @@ package or touches the system profile:
 
 ```sh
 scripts/dev build            # blood check + blood build -o build/blood-mp
-scripts/dev test             # blood check + blood lint + blood test (139 tests)
+scripts/dev test             # blood check + blood lint + blood test (276+ tests)
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -182,11 +185,13 @@ after editing `src/*.blood`.
 ### Desktop entry, icon and MIME associations
 
 `packaging/blood-mp.desktop` installs as `share/applications/blood-mp.desktop` with
-`Exec=blood-mp %U`, `StartupWMClass=blood-mp`, `Icon=blood-mp`, and video/audio MIME types.
-`packaging/blood-mp.svg` installs as a scalable icon under
-`share/icons/hicolor/scalable/apps/blood-mp.svg`. The packaged desktop ID is
-`blood-mp.desktop`, which is what the modules use for `xdg.mime.defaultApplications` /
-`xdg.mimeApps.defaultApplications`. A system or Home Manager profile with the package installed
+`Exec=blood-mp %U`, `Comment=Play video and audio with libmpv`, `StartupWMClass=blood-mp`,
+`Icon=blood-mp`, and video/audio MIME types. `packaging/blood-mp.svg` installs as a scalable
+icon under `share/icons/hicolor/scalable/apps/blood-mp.svg`. `packaging/AppRun` is the AppImage
+entrypoint (sets `LD_LIBRARY_PATH` to the bundled `usr/lib` and execs `usr/bin/blood-mp`). The
+packaged desktop ID is `blood-mp.desktop`, which is what the modules use for
+`xdg.mime.defaultApplications` / `xdg.mimeApps.defaultApplications` and what the MPRIS
+`DesktopEntry` property reports. A system or Home Manager profile with the package installed
 can launch it from application launchers and "Open With" menus; the desktop entry's `TryExec`
 and `Exec` name is `blood-mp`. The modules' `defaultForVideo` option (opt-in on Home Manager,
 on by default for the NixOS module) covers the 13 common video types only; the desktop entry
@@ -225,7 +230,7 @@ Blood shells out to clang/lld, and the app links `-lmpv`:
   `libmpv-dev` provides `/usr/lib/x86_64-linux-gnu/libmpv.so` (link) and the runtime
   `libmpv.so.2`; `/usr/lib/x86_64-linux-gnu` is in the default loader path. If you only have
   `libmpv2`/`mpv` and no `-dev` package, `-lmpv` needs a `libmpv.so` symlink or use the Nix
-  devShell.
+  devShell. Ubuntu 24.04 ships libmpv 0.37 (the CI floor).
 
 - **Arch Linux:**
 
@@ -253,7 +258,7 @@ export BLOOD_CC=$(command -v clang)
 
 blood check
 blood lint
-blood test
+blood test             # 276+ tests
 mkdir -p build
 blood build -o build/blood-mp
 ./build/blood-mp
@@ -278,39 +283,162 @@ timeout 20 ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=dur
 Running with no arguments opens an idle window (`force-window=yes`); use a nested/headless
 compositor or `vo=null`/`ao=null` for automated checks.
 
-## CI
+## Verification and release tooling
 
-`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, and manual dispatch:
+### Tests and sanitizers
 
-- **Linux job (`ubuntu-24.04`, x86_64):**
-  1. Installs `clang`, `lld`, `libmpv-dev` (libmpv 0.37) and `ffmpeg`.
-  2. `anomalyco/blood/.github/actions/setup-blood@v0.0.26` installs Blood 0.0.26 (matching
-     `workspace.blood`).
-  3. Runs `blood check`, `blood lint`, `blood test` (all tests required; test discovery
-     failures fail CI), and `blood build -o build/blood-mp`.
-  4. Runs headless smoke/CLI checks (e.g. `--version`, bad option exit 2, missing file exit 1,
-     broken config exit 2, generated `av://lavfi` playback with `vo=null`/`ao=null`), validates
-     the desktop entry and runs `shellcheck scripts/dev` (plus a temp-`XDG_DATA_HOME` check of
-     `scripts/dev install-desktop` where supported).
-- **Nix job (`ubuntu-24.04`):** installs Nix (flakes enabled) and runs
-  `nix flake check --all-systems`, `nix fmt -- --check flake.nix nix/*.nix`,
-  `nix build .#default --no-link` + `nix path-info -Sh`, then a clean-environment `--version`
-  and headless lavfi smoke run on the built binary. Actions are pinned to commit SHAs.
+- `blood test` runs **276+** colocated tests in `src/*_tests.blood` (the MPRIS runtime wiring
+  adds a few beyond the 276 currently in `main`). Suites cover CLI, config, main helpers,
+  controller/layout/hit-testing, ASS, themes, overlay, input decoding, player integration,
+  library (paths/URLs/natural sort/folders/M3U/resume), subtitles (parsing/sidecar/search/study),
+  MPRIS wire protocol/dispatch (plus a private `dbus-daemon` integration test that skips when no
+  daemon is available) and direct libmpv FFI.
+- ASan/UBSan sanitizer test runs pass locally where supported by the Blood toolchain; CI runs
+  the normal test suite (with test discovery and pass-count checks) in Linux, Nix and release
+  jobs.
+- Nix `checkPhase` runs `blood lint` + `blood test`; CI Linux runs `blood check`, `blood lint`
+  and `blood test`.
+
+### Headless GUI smoke (`scripts/gui-smoke.sh`)
+
+Starts a private Xvfb display (chosen in `:90..:130`) and a nested **sway** session (X11 backend,
+pixman software renderer) with temporary `XDG_RUNTIME_DIR`/`XDG_CONFIG_HOME`/`XDG_CACHE_HOME`/
+`XDG_STATE_HOME`; it never touches a live desktop session. It builds nothing (uses
+`build/blood-mp` by default; pass a path or set `BLOOD_MP_BIN`), runs the real binary with
+`vo=wlshm`, `ao=null`, `--loop-file=inf`, `--fullscreen=yes`, drives it with `xdotool`, captures
+the X root window (ImageMagick `import`/`magick` or ffmpeg x11grab) and compares frames with
+`scripts/smoke/pixdiff.py`:
+
+- window appears (`app_id=blood-mp`) and process stays alive;
+- frames change while playing, freeze after click-to-pause, change again after click-to-resume;
+- `Tab` changes the frame (playlist panel opens) and a second `Tab` restores it;
+- `q` exits cleanly with status 0;
+- audio-only lavfi input creates a window and accepts `q` (exit 0);
+- CLI checks: `--version` 0, unknown option `-x` 2, missing file 1, headless lavfi playback 0.
+
+Requirements: `Xvfb`, `sway`, `swaymsg`, `xdotool`, `python3`, and ImageMagick or ffmpeg with
+x11grab. Exit codes: `0` pass, `1` assertion/playback failure, `2` missing binary/tools/config.
+`SMOKE_KEEP=1` keeps the temp directory for inspection. The `gui-smoke.yml` workflow runs this
+script plus `scripts/compat.sh` on Ubuntu 24.04 (libmpv 0.37, `libmpv-dev`).
+
+### Screenshots (`scripts/screenshots.sh`)
+
+Uses the same private Xvfb + nested sway setup to capture real UI frames into `docs/screenshots`
+(or `OUT_DIR`) headlessly and assemble the animated `demo.gif` (controls visible → auto-hide →
+wake on pointer motion). The committed gallery contains `main`, `playlist`, `settings`, `study`,
+`tracks`, `audio`, `idle` and `demo.gif`, referenced from `README.md` and copied to `site/assets`
+by the site maintainer. Options/environment: `BIN`, `OUT_DIR`, `SCREENSHOTS_KEEP=1`. Requires
+`Xvfb`, `sway`, `swaymsg`, `xdotool`, `python3`, `ffmpeg` and ImageMagick. WebP is used when
+ImageMagick supports it, otherwise PNG. Nothing is written outside `OUT_DIR` and a temp dir;
+the live session is never touched.
+
+### Benchmarks (`scripts/bench.sh`)
+
+Headless single-host comparison against system `mpv` (`--version` and
+`--no-config --vo=null --ao=null av://lavfi:testsrc2=duration=2`) using direct
+`posix_spawn` + `wait4` measurements (median wall/CPU time, max RSS). Results, methodology and
+caveats are recorded in [`BENCHMARKS.md`](BENCHMARKS.md); they are single-host measurements, not
+cross-machine claims, and do not include GUI/overlay cost. Environment: `BIN`, `MPV_BIN`,
+`BENCH_STARTUP_RUNS`, `BENCH_PLAYBACK_RUNS`, `BENCH_DURATION`; requires `python3`.
+
+### Compatibility matrix (`scripts/compat.sh`)
+
+Synthesizes small fixtures from ffmpeg `lavfi` sources in a temp directory (MP4 H.264/AAC, MKV,
+WebM, WAV, FLAC, MP3, plus virtual lavfi inputs) and runs the real binary with `--no-config
+--vo=null --ao=null`, printing markdown tables (spec, size, SHA-256, exit code, PASS/skip) and
+input handling checks (missing file 1, unknown option 2, missing-then-valid playlist 0, two-file
+playlist 0, repeated `--audio-file` 0). Missing encoders become `skipped` rows. Fixtures are
+never committed. Environment: `BIN` (or first arg), `FFMPEG_BIN`, `COMPAT_TIMEOUT` (default 20 s),
+`COMPAT_KEEP=1`. Results and untested areas are documented in
+[`COMPATIBILITY.md`](COMPATIBILITY.md).
+
+### Release artifacts and `install.sh`
+
+```sh
+blood build -o build/blood-mp
+scripts/release --binary build/blood-mp --version 0.1.0 --out dist --require-appimage
+(cd dist && sha256sum -c SHA256SUMS)
+```
+
+`scripts/release` builds (Linux x86_64 only):
+
+- `blood-mp-<version>-x86_64-linux.tar.gz` — contains `blood-mp-<version>/bin/blood-mp`,
+  `share/applications/blood-mp.desktop`, `share/icons/hicolor/scalable/apps/blood-mp.svg` and
+  `share/doc/blood-mp/{LICENSE,README.md,CHANGELOG.md}`. Deterministic tar entries (sorted,
+  numeric owner, `SOURCE_DATE_EPOCH` if set). **Requires system `libmpv.so.2` (0.37+) at
+  runtime.**
+- `blood-mp-<version>-x86_64.AppImage` — uses `packaging/AppRun`; recursively bundles the
+  binary's non-glibc shared libraries (including libmpv, FFmpeg libraries, libass, libplacebo,
+  etc.) via `ldd` into `usr/lib`, leaving glibc and core system libraries to the host. Downloads
+  `appimagetool` into `~/.cache/blood-mp-release` (or `BLOOD_MP_RELEASE_CACHE`) if not found;
+  override with `--appimagetool`/`APPIMAGETOOL`/`BLOOD_MP_APPIMAGETOOL`. Use `--no-appimage` to
+  build only the tarball, `--require-appimage` to fail instead of skipping when AppImage tooling
+  is unavailable.
+- `SHA256SUMS` — checksums for the produced artifacts.
+
+`install.sh` installs the tarball release (not the AppImage): downloads
+`blood-mp-<version>-x86_64-linux.tar.gz` and `SHA256SUMS` from GitHub Releases (or
+`BLOOD_MP_BASE_URL`/`BLOOD_MP_RELEASE_URL`), verifies SHA-256, extracts, and installs
+`$prefix/bin/blood-mp`, desktop entry (with `Exec`/`TryExec` rewritten to the installed path),
+icon and docs under `$prefix/share/doc/blood-mp`. Defaults: `--version 0.1.0`, `--prefix
+$HOME/.local`; `XDG_DATA_HOME` (default `$HOME/.local/share`) for desktop/icon. Options:
+`--version`, `--prefix`, `--local-tarball`/`--file` with `--local-sha256sums`, `--uninstall`,
+`-h`/`--help`. It warns if neither `sha256sum` nor `shasum` is available (checksum verification
+skipped) and reminds users that the tarball needs system `libmpv.so.2` and that the AppImage is
+self-contained.
+
+The `release.yml` workflow is triggered by pushing a `v*` tag (or manual `workflow_dispatch`,
+which is a dry run and does not create a GitHub release). It resolves the version from
+`package.blood` and the tag/input, requires a matching `CHANGELOG.md` `## [<version>]` section,
+runs check/lint/test/build, validates scripts/desktop entry/AppRun, smoke-runs the binary,
+builds artifacts with `--require-appimage`, verifies `SHA256SUMS`, installs/uninstalls via
+`install.sh` in a temp prefix, tests the AppImage (`APPIMAGE_EXTRACT_AND_RUN=1` and
+`--appimage-extract-and-run`), extracts release notes from `CHANGELOG.md`, uploads workflow
+artifacts, and on a tag push creates the GitHub release with the tarball, AppImage and
+`SHA256SUMS`.
+
+### CI and workflows (`.github/workflows/`)
+
+| Workflow | Trigger | What it does |
+| --- | --- | --- |
+| `ci.yml` | PRs, pushes to `main`, manual | **Linux (ubuntu-24.04, x86_64):** clang/lld/libmpv-dev (libmpv 0.37)/ffmpeg/pkg-config/desktop-file-utils/shellcheck, Blood 0.0.26; check, lint, test (with picked/passed count guard), build, headless smoke, CLI exit codes, desktop validation, shellcheck, dev desktop install/uninstall test. **Nix (x86_64-linux):** flake check `--all-systems`, formatter check, `nix build` (mpv 0.42) + closure size, clean-env `--version` and lavfi smoke run. Actions pinned to commit SHAs. |
+| `gui-smoke.yml` | PRs, pushes to `main`, manual | Ubuntu 24.04 with libmpv 0.37, `xvfb`, `sway`, `xdotool`, ImageMagick, python3, ffmpeg, shellcheck; builds, script syntax/shellcheck/pixdiff compile check, runs `scripts/gui-smoke.sh` and `scripts/compat.sh`. |
+| `release.yml` | `v*` tags (release), manual (dry run) | Version/tag/CHANGELOG check; check/lint/test/build/smoke; validates scripts/desktop/AppRun; builds tarball + AppImage + SHA256SUMS; verifies checksums, `install.sh` install/uninstall and AppImage; extracts release notes; uploads artifacts; creates GitHub release on tag push. |
+| `pages.yml` | pushes to `main` touching `site/**` or the workflow, manual | Uploads `site/` as a Pages artifact and deploys to GitHub Pages (no build step). |
 
 CI runs on x86_64-linux; aarch64-linux is supported by the flake/package definition but is not
 built by a dedicated CI runner here. Local Nix verification remains `nix build` /
 `nix flake check`.
+
+### Website (GitHub Pages)
+
+The landing page lives in `site/` (`index.html`, `css/main.css`, `js/main.js`, screenshots in
+`site/assets/`). It is static, has no build step, no external fonts/scripts/analytics and serves
+`site/` as-is. The small local script provides progressive enhancement (dark/light toggle,
+install tabs, copy buttons, screenshot lightbox); the content remains readable with JavaScript
+disabled, and missing screenshot files fall back to hand-built CSS/HTML previews.
+
+One-time setup: repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+`pages.yml` then publishes `site/` to **https://abeb021.github.io/blood-mp/** on pushes to `main`
+that touch `site/**` (or manual dispatch). The workflow needs `pages: write` and `id-token:
+write` (already set).
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 | --- | --- |
 | `cannot find -lmpv` | `libmpv.so` is not on the linker path. Install `libmpv-dev`/`mpv-libs-devel` or set `LIBRARY_PATH` to the directory containing `libmpv.so` (in `nix develop` this is done for you). |
-| `error while loading shared libraries: libmpv.so.2` | Runtime library is not in the loader path. Use the Nix package (RPATH via `autoPatchelfHook`), enter `nix develop` (its `BLOOD_CC` wrapper adds an RPATH on link), or set `LD_LIBRARY_PATH` to the directory containing `libmpv.so.2`. |
+| `error while loading shared libraries: libmpv.so.2` | Runtime library is not in the loader path. Use the Nix package (RPATH via `autoPatchelfHook`), enter `nix develop` (its `BLOOD_CC` wrapper adds an RPATH on link), set `LD_LIBRARY_PATH` to the directory containing `libmpv.so.2`, or use the self-contained AppImage. |
 | `blood test` fails with `libmpv.so.2: cannot open shared object file` | The native test runner sanitizes `LD_LIBRARY_PATH`. Re-enter `nix develop` so `BLOOD_CC` points at the RPATH-injecting clang wrapper (`echo $BLOOD_CC` should end in `blood-mp-clang`), or ensure `libmpv.so.2` is in the default loader path. |
 | `blood: 0.0.25` or another version | `workspace.blood` pins `0.0.26`; make sure the 0.0.26 `blood` is first on `PATH` and matches `blood --version`. |
 | Blood compiler fails to start on NixOS | The prebuilt compiler needs the glibc loader it was built with; use the flake devShell / `nix/blood.nix` proot wrapper rather than running the tarball binary directly. |
 | Launcher still shows the packaged entry / dev entry missing | `scripts/dev install-desktop` installs `blood-mp-dev.desktop` (not `blood-mp.desktop`); check `$XDG_DATA_HOME/applications` (default `~/.local/share/applications`) and re-run after moving the checkout. |
 | Existing file associations disappeared after enabling Home Manager module | `defaultForVideo = true` makes Home Manager own `mimeapps.list`; an unmanaged previous file is at `~/.config/mimeapps.list.hm-bak`. Restore it or declare the associations under `xdg.mimeApps`. |
-| `mpv.conf` warning / CLI option ignored | blood-mp validates `mpv.conf` and ignores unsafe files; profiles/sections are ignored. Known CLI options override `mpv.conf`. |
-| `input.conf` has no effect | `input.conf` is intentionally not loaded; blood-mp uses its own input sections. |
+| `mpv.conf` warning / CLI option ignored | blood-mp validates `mpv.conf` and ignores unsafe files; profiles/sections are ignored. Known CLI options override `mpv.conf`. Editing `mpv.conf` requires a restart. |
+| `input.conf` has no effect | `input.conf` is intentionally not loaded; blood-mp uses its own input sections (an ignore warning is printed at startup). |
+| Settings panel can't change accent/font | `ui-accent` and `ui-font` are config-file only; edit `config.conf` — live reload (~750 ms) picks it up. |
+| Settings changes not saved | Check `--no-config` or an unwritable config directory; the error pill shows persistence failures. |
+| MPRIS not visible to `playerctl` | Ensure a D-Bus session bus with a path socket is available (`DBUS_SESSION_BUS_ADDRESS=unix:path=...` or `$XDG_RUNTIME_DIR/bus`); abstract sockets are not supported by Blood 0.0.26. MPRIS is optional and never blocks playback. |
+| Tarball exits with a libmpv error | The tarball needs a system `libmpv.so.2` 0.37+; use the AppImage (bundled libmpv) or the Nix package instead. |
+| AppImage won't start (`FUSE`) | Use `--appimage-extract-and-run` or set `APPIMAGE_EXTRACT_AND_RUN=1` on systems without FUSE. |
+| `scripts/gui-smoke.sh` says missing tools | Install `Xvfb`, `sway`, `xdotool`, ImageMagick (or ffmpeg with x11grab), `python3` and `ffmpeg`; see the script header. |
