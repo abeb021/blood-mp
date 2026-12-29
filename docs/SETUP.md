@@ -139,7 +139,13 @@ package or touches the system profile:
 scripts/dev build            # blood check + blood build -o build/blood-mp
 scripts/dev test             # blood check + blood lint + blood test
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
+scripts/dev install-desktop  # install ~/.local/share/applications/blood-mp.desktop + icon
 ```
+
+`install-desktop` writes a user-level desktop entry whose `Exec` points directly at
+`build/blood-mp` (and installs `blood-mp.svg` under the user hicolor icon theme), so the
+application launcher shows "Blood Media Player" without a Home Manager switch. Re-run it only
+if the checkout path moves; later `scripts/dev build` updates the binary in place.
 
 Alternatively stay in `nix develop` once and run `blood check`, `blood build -o build/blood-mp`
 and `./build/blood-mp` directly. Nix rebuilds are only needed when `flake.nix`/`nix/*` change, not

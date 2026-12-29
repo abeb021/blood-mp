@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fast development loop: rebuild the working tree without rebuilding Nix packages.
-# Usage: scripts/dev [build|test|run [args...]]
+# Usage: scripts/dev [build|test|run [args...]|install-desktop]
 set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
@@ -8,17 +8,44 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 cmd="${1:-build}"
+
+install_desktop() {
+  local bin="$root/build/blood-mp"
+  local data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  local apps="$data/applications"
+  local icons="$data/icons/hicolor/scalable/apps"
+  mkdir -p "$apps" "$icons"
+  cp "$root/packaging/blood-mp.svg" "$icons/blood-mp.svg"
+  # Dev entry points at the checkout binary, so `scripts/dev build` updates it in place.
+  sed -e "s|^Exec=.*|Exec=$bin %U|" -e "s|^TryExec=.*|TryExec=$bin|" \
+    "$root/packaging/blood-mp.desktop" > "$apps/blood-mp.desktop"
+  chmod 644 "$apps/blood-mp.desktop" "$icons/blood-mp.svg"
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$apps" >/dev/null 2>&1 || true
+  fi
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f "$data/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+  printf 'installed desktop entry: %s\n' "$apps/blood-mp.desktop"
+  printf 'installed icon: %s\n' "$icons/blood-mp.svg"
+}
+
 case "$cmd" in
   build|test|run) ;;
+  install-desktop)
+    install_desktop
+    exit 0
+    ;;
   -h|--help|help)
-    printf 'usage: scripts/dev [build|test|run [args...]]\n'
-    printf '  build  blood check + blood build -o build/blood-mp\n'
-    printf '  test   blood check + blood lint + blood test\n'
-    printf '  run    build, then run build/blood-mp with the given arguments\n'
+    printf 'usage: scripts/dev [build|test|run [args...]|install-desktop]\n'
+    printf '  build            blood check + blood build -o build/blood-mp\n'
+    printf '  test             blood check + blood lint + blood test\n'
+    printf '  run              build, then run build/blood-mp with the given arguments\n'
+    printf '  install-desktop  install a user desktop entry + icon pointing at build/blood-mp\n'
     exit 0
     ;;
   *)
-    printf 'scripts/dev: unknown command: %s\nusage: scripts/dev [build|test|run [args...]]\n' "$cmd" >&2
+    printf 'scripts/dev: unknown command: %s\nusage: scripts/dev [build|test|run [args...]|install-desktop]\n' "$cmd" >&2
     exit 2
     ;;
 esac

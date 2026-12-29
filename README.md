@@ -73,9 +73,10 @@ defaults and desktop integration.
 ### Fast development loop (no Nix rebuild per change)
 
 ```sh
-scripts/dev build      # blood check + blood build -> build/blood-mp
-scripts/dev test       # blood check + lint + tests
-scripts/dev run film.mkv
+scripts/dev build            # blood check + blood build -> build/blood-mp
+scripts/dev test             # blood check + lint + tests
+scripts/dev run film.mkv     # build and run
+scripts/dev install-desktop  # user desktop entry + icon pointing at build/blood-mp
 ```
 
 `scripts/dev` enters the flake dev shell only for the toolchain when needed; it never runs
