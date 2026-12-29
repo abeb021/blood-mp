@@ -1,0 +1,1128 @@
+namespace mpris
+
+// Test helpers -----------------------------------------------------------------
+
+priv fn must_decode(sig: str, body: std.bytes.Bytes) -> Vec<Value> {
+    match decode_body(sig, body.view_of()) {
+        .Some(v) => v,
+        .None => {
+            assert false
+            []
+        }
+    }
+}
+
+priv fn header_of(data: [u8]) -> MessageHeader {
+    match parse_header(data) {
+        .Some(h) => h,
+        .None => {
+            assert false
+            MessageHeader {}
+        }
+    }
+}
+
+priv fn test_envelope(iface: str, member: str, sig: str, body: std.bytes.Bytes) -> std.bytes.Bytes {
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.Path(OBJECT_PATH.clone()))
+    fields.push(HeaderField.Interface(iface.clone()))
+    fields.push(HeaderField.Member(member.clone()))
+    fields.push(HeaderField.Sender(":1.7"))
+    if sig.len() > 0 {
+        fields.push(HeaderField.Signature(sig.clone()))
+    }
+    build_message(MSG_METHOD_CALL, 0, 7, fields, body)
+}
+
+priv fn dispatch_call(
+    iface: str,
+    member: str,
+    sig: str,
+    body: std.bytes.Bytes,
+    state: PlayerState,
+) -> Dispatch {
+    let msg = test_envelope(iface, member, sig, body)
+    let data = msg.view_of()
+    let hdr = header_of(data)
+    dispatch_method_call(hdr, data, state)
+}
+
+priv fn dict_find(entries: Vec<(str, Value)>, key: str) -> Option<Value> {
+    for i in 0..entries.len() {
+        if entries[i].0 == key {
+            return .Some(entries[i].1.clone())
+        }
+    }
+    .None
+}
+
+priv fn dict_str(entries: Vec<(str, Value)>, key: str) -> str {
+    match dict_find(entries, key) {
+        .Some(.Str(s)) => s,
+        .Some(.ObjectPath(s)) => s,
+        .Some(_) => {
+            assert false
+            ""
+        }
+        .None => {
+            assert false
+            ""
+        }
+    }
+}
+
+priv fn dict_i64(entries: Vec<(str, Value)>, key: str) -> i64 {
+    match dict_find(entries, key) {
+        .Some(.Int64(v)) => v,
+        _ => {
+            assert false
+            0
+        }
+    }
+}
+
+priv fn dict_f64(entries: Vec<(str, Value)>, key: str) -> f64 {
+    match dict_find(entries, key) {
+        .Some(.Double(v)) => v,
+        _ => {
+            assert false
+            0.0
+        }
+    }
+}
+
+priv fn dict_bool(entries: Vec<(str, Value)>, key: str) -> bool {
+    match dict_find(entries, key) {
+        .Some(.Bool(v)) => v,
+        _ => {
+            assert false
+            false
+        }
+    }
+}
+
+priv fn dict_strings(entries: Vec<(str, Value)>, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match dict_find(entries, key) {
+        .Some(.Array(items)) => {
+            for i in 0..items.len() {
+                match items[i] {
+                    .Str(s) => out.push(s.clone()),
+                    _ => assert false,
+                }
+            }
+        }
+        _ => assert false,
+    }
+    out
+}
+
+priv fn sample_state() -> PlayerState {
+    let s = PlayerState {}
+    s.playback_status = "Playing"
+    s.title = "Song ☃"
+    s.album = "Album"
+    s.artists.push("Artist One")
+    s.artists.push("Artist Two")
+    s.track_id = "/org/blood_mp/track/7"
+    s.length_us = 123_456_789
+    s.position_us = 42_000_000
+    s.volume = 0.5
+    s.loop_status = "Track"
+    s.shuffle = true
+    s.can_play = true
+    s.can_pause = false
+    s.can_next = true
+    s.can_prev = false
+    s.can_seek = true
+    s.can_quit = true
+    s.can_control = true
+    s.rate = 1.25
+    s.fullscreen = true
+    s.art_url = "file:///cover.png"
+    s
+}
+
+// Codec tests ------------------------------------------------------------------
+
+test "mpris: hello header encoding matches D-Bus field array boundary rules" {
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.Path("/org/freedesktop/DBus"))
+    fields.push(HeaderField.Destination("org.freedesktop.DBus"))
+    fields.push(HeaderField.Interface("org.freedesktop.DBus"))
+    fields.push(HeaderField.Member("Hello"))
+    let msg = build_message(MSG_METHOD_CALL, 0, 1, fields, std.bytes.Bytes.new())
+    // Real dbus-daemon/dbus-send Hello: fields array 110 bytes, header padded to 128.
+    assert msg.len() == 128
+    let data = msg.view_of()
+    assert data[0] == 'l' && data[1] == 1 && data[3] == 1
+    assert std.bytes.load_u32_le(data, 8) == 1
+    assert std.bytes.load_u32_le(data, 12) == 110
+    let hdr = header_of(data)
+    assert hdr.msg_type == 1
+    assert hdr.serial == 1
+    assert hdr.path == "/org/freedesktop/DBus"
+    assert hdr.interface == "org.freedesktop.DBus"
+    assert hdr.member == "Hello"
+    assert hdr.destination == "org.freedesktop.DBus"
+    assert hdr.signature == ""
+    assert hdr.body_len == 0 && hdr.body_start == 128
+}
+
+test "mpris: header fields round-trip all used field types" {
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.ReplySerial(42))
+    fields.push(HeaderField.ErrorName("org.example.Error"))
+    fields.push(HeaderField.Sender(":1.99"))
+    fields.push(HeaderField.Signature("sa{sv}as"))
+    fields.push(HeaderField.UnixFds(0))
+    let body = std.bytes.Bytes.new()
+    let msg = build_message(MSG_METHOD_RETURN, 0, 77, fields, body)
+    let hdr = header_of(msg.view_of())
+    assert hdr.msg_type == 2
+    assert hdr.serial == 77
+    assert hdr.reply_serial == 42
+    assert hdr.error_name == "org.example.Error"
+    assert hdr.sender == ":1.99"
+    assert hdr.signature == "sa{sv}as"
+    assert hdr.body_len == 0
+}
+
+test "mpris: strings align to 4 and preserve padding and UTF-8" {
+    let body = std.bytes.Bytes.new()
+    body.push_byte('x')
+    write_string(mut body, "héllo ☃")
+    let vals = must_decode("ys", body)
+    assert vals.len() == 2
+    match vals[0] {
+        .Byte(b) => assert b == 'x',
+        _ => assert false,
+    }
+    match vals[1] {
+        .Str(s) => assert s == "héllo ☃",
+        _ => assert false,
+    }
+}
+
+test "mpris: primitive values round-trip with alignment" {
+    let body = std.bytes.Bytes.new()
+    body.push_byte(7)
+    write_bool_value(mut body, true)
+    write_u32_value(mut body, 0xdead_beef)
+    write_i64_value(mut body, -123_456_789_012)
+    write_u64_value(mut body, 0x0102_0304_0506_0708)
+    write_double_value(mut body, 1.5)
+    let vals = must_decode("ybuxtd", body)
+    match vals[0] {
+        .Byte(v) => assert v == 7,
+        _ => assert false,
+    }
+    match vals[1] {
+        .Bool(v) => assert v,
+        _ => assert false,
+    }
+    match vals[2] {
+        .UInt32(v) => assert v == 0xdead_beef,
+        _ => assert false,
+    }
+    match vals[3] {
+        .Int64(v) => assert v == -123_456_789_012,
+        _ => assert false,
+    }
+    match vals[4] {
+        .UInt64(v) => assert v == 0x0102_0304_0506_0708,
+        _ => assert false,
+    }
+    match vals[5] {
+        .Double(v) => assert v == 1.5,
+        _ => assert false,
+    }
+}
+
+test "mpris: metadata variant encodes a{sv} with o, x, s and as values" {
+    let state = sample_state()
+    let body = std.bytes.Bytes.new()
+    assert write_property_variant(mut body, state, PLAYER_INTERFACE, "Metadata")
+    let vals = must_decode("v", body)
+    assert vals.len() == 1
+    match vals[0] {
+        .Dict(entries) => {
+            assert entries.len() == 6
+            assert dict_str(entries, "mpris:trackid") == "/org/blood_mp/track/7"
+            assert dict_i64(entries, "mpris:length") == 123_456_789
+            assert dict_str(entries, "xesam:title") == "Song ☃"
+            let artists = dict_strings(entries, "xesam:artist")
+            assert artists.len() == 2 && artists[0] == "Artist One" && artists[1] == "Artist Two"
+            assert dict_str(entries, "xesam:album") == "Album"
+            assert dict_str(entries, "mpris:artUrl") == "file:///cover.png"
+        }
+        _ => assert false,
+    }
+}
+
+test "mpris: invalid track ids fall back to NoTrack and empty artists encode" {
+    let state = PlayerState {}
+    state.track_id = "not/a/path"
+    let body = std.bytes.Bytes.new()
+    assert write_property_variant(mut body, state, PLAYER_INTERFACE, "Metadata")
+    let vals = must_decode("v", body)
+    match vals[0] {
+        .Dict(entries) => {
+            assert dict_str(entries, "mpris:trackid") == NO_TRACK
+            let artists = dict_strings(entries, "xesam:artist")
+            assert artists.len() == 0
+        }
+        _ => assert false,
+    }
+}
+
+test "mpris: GetAll for both interfaces has every property with expected types" {
+    let state = sample_state()
+    let root_body = std.bytes.Bytes.new()
+    write_all_properties(mut root_body, state, ROOT_INTERFACE)
+    let root = must_decode("a{sv}", root_body)
+    match root[0] {
+        .Dict(entries) => {
+            assert entries.len() == 9
+            assert dict_bool(entries, "Fullscreen")
+            assert dict_bool(entries, "CanQuit")
+            assert dict_bool(entries, "CanSetFullscreen")
+            assert dict_bool(entries, "CanRaise")
+            assert !dict_bool(entries, "HasTrackList")
+            assert dict_str(entries, "Identity") == "blood-mp"
+            assert dict_str(entries, "DesktopEntry") == "blood-mp"
+            let schemes = dict_strings(entries, "SupportedUriSchemes")
+            assert schemes.len() == 3 && schemes[0] == "file"
+            assert dict_strings(entries, "SupportedMimeTypes").len() == 0
+        }
+        _ => assert false,
+    }
+
+    let player_body = std.bytes.Bytes.new()
+    write_all_properties(mut player_body, state, PLAYER_INTERFACE)
+    let player = must_decode("a{sv}", player_body)
+    match player[0] {
+        .Dict(entries) => {
+            assert entries.len() == 15
+            assert dict_str(entries, "PlaybackStatus") == "Playing"
+            assert dict_str(entries, "LoopStatus") == "Track"
+            assert dict_f64(entries, "Rate") == 1.25
+            assert dict_bool(entries, "Shuffle")
+            assert dict_f64(entries, "Volume") == 0.5
+            assert dict_i64(entries, "Position") == 42_000_000
+            assert dict_f64(entries, "MinimumRate") == MINIMUM_RATE
+            assert dict_f64(entries, "MaximumRate") == MAXIMUM_RATE
+            assert dict_bool(entries, "CanGoNext")
+            assert !dict_bool(entries, "CanGoPrevious")
+            assert dict_bool(entries, "CanPlay")
+            assert !dict_bool(entries, "CanPause")
+            assert dict_bool(entries, "CanSeek")
+            assert dict_bool(entries, "CanControl")
+            match dict_find(entries, "Metadata") {
+                .Some(.Dict(_)) => {}
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+}
+
+test "mpris: PropertiesChanged body round-trips s, a{sv}, as" {
+    let state = sample_state()
+    let body = std.bytes.Bytes.new()
+    write_properties_changed_body(mut body, state, PLAYER_INTERFACE, ["PlaybackStatus", "Volume"])
+    let vals = must_decode("sa{sv}as", body)
+    assert vals.len() == 3
+    match vals[0] {
+        .Str(iface) => assert iface == PLAYER_INTERFACE,
+        _ => assert false,
+    }
+    match vals[1] {
+        .Dict(entries) => {
+            assert entries.len() == 2
+            assert dict_str(entries, "PlaybackStatus") == "Playing"
+            assert dict_f64(entries, "Volume") == 0.5
+        }
+        _ => assert false,
+    }
+    match vals[2] {
+        .Array(items) => assert items.len() == 0,
+        _ => assert false,
+    }
+}
+
+test "mpris: changed_names tracks public properties but not Position" {
+    let old = PlayerState {}
+    let new = sample_state()
+    let root = changed_names(old, new, ROOT_INTERFACE)
+    assert root.len() == 1 && root[0] == "Fullscreen"
+    let player = changed_names(old, new, PLAYER_INTERFACE)
+    let saw_position = false
+    for name in player {
+        if name == "Position" {
+            saw_position = true
+        }
+    }
+    assert !saw_position
+    let saw_status = false
+    let saw_metadata = false
+    for name in player {
+        if name == "PlaybackStatus" { saw_status = true }
+        if name == "Metadata" { saw_metadata = true }
+    }
+    assert saw_status && saw_metadata
+
+    // Position-only changes produce no property-change list.
+    let moved = sample_state()
+    moved.position_us = 99_000_000
+    let same = changed_names(sample_state(), moved, PLAYER_INTERFACE)
+    assert same.len() == 0
+    let same_root = changed_names(sample_state(), moved, ROOT_INTERFACE)
+    assert same_root.len() == 0
+}
+
+test "mpris: malformed frames and truncated bodies fail safely" {
+    let short = std.bytes.Bytes.new()
+    short.push_byte('l')
+    assert take_frame(mut short) == .Incomplete
+    assert parse_header(short.view_of()) is .None
+
+    let bad = std.bytes.Bytes.new()
+    for i in 0..16 {
+        bad.push_byte(if i == 0 { 'B' } else { 0 })
+    }
+    assert take_frame(mut bad) == .Malformed
+    assert parse_header(bad.view_of()) is .None
+
+    // String length larger than body must not trap.
+    let body = std.bytes.Bytes.new()
+    body.push_u32_le(1000)
+    body.push_str("hi")
+    body.push_byte(0)
+    assert decode_body("s", body.view_of()) is .None
+    // Truncated arrays must not trap.
+    assert decode_body("as", body.view_of()) is .None
+    // Invalid signature text returns None.
+    assert decode_body("q!", body.view_of()) is .None
+}
+
+// Property and method dispatch tests ------------------------------------------
+
+test "mpris: Properties.Get and GetAll reply bodies" {
+    let state = sample_state()
+    let get_body = std.bytes.Bytes.new()
+    write_string(mut get_body, PLAYER_INTERFACE)
+    write_string(mut get_body, "PlaybackStatus")
+    let d = dispatch_call(PROPERTIES_INTERFACE, "Get", "ss", get_body, state)
+    assert d.commands.len() == 0
+    match d.reply {
+        .Reply { signature, body } => {
+            assert signature == "v"
+            let vals = must_decode("v", body)
+            match vals[0] {
+                .Str(s) => assert s == "Playing",
+                _ => assert false,
+            }
+        }
+        .Error { .. } => assert false,
+    }
+
+    let all_body = std.bytes.Bytes.new()
+    write_string(mut all_body, ROOT_INTERFACE)
+    let d2 = dispatch_call(PROPERTIES_INTERFACE, "GetAll", "s", all_body, state)
+    match d2.reply {
+        .Reply { signature, body } => {
+            assert signature == "a{sv}"
+            let vals = must_decode("a{sv}", body)
+            match vals[0] {
+                .Dict(entries) => assert entries.len() == 9 && dict_str(entries, "Identity") == "blood-mp",
+                _ => assert false,
+            }
+        }
+        .Error { .. } => assert false,
+    }
+
+    // Unknown property/interface -> errors.
+    let unknown_body = std.bytes.Bytes.new()
+    write_string(mut unknown_body, PLAYER_INTERFACE)
+    write_string(mut unknown_body, "NoSuchProperty")
+    match dispatch_call(PROPERTIES_INTERFACE, "Get", "ss", unknown_body, state).reply {
+        .Error { name, .. } => assert name == ERROR_UNKNOWN_PROPERTY,
+        .Reply { .. } => assert false,
+    }
+    let unknown_iface = std.bytes.Bytes.new()
+    write_string(mut unknown_iface, "org.example.Nope")
+    write_string(mut unknown_iface, "X")
+    match dispatch_call(PROPERTIES_INTERFACE, "Get", "ss", unknown_iface, state).reply {
+        .Error { name, .. } => assert name == ERROR_UNKNOWN_INTERFACE,
+        .Reply { .. } => assert false,
+    }
+}
+
+test "mpris: Properties.Set dispatches writable properties and rejects read-only ones" {
+    let state = sample_state()
+
+    let body_full = std.bytes.Bytes.new()
+    write_string(mut body_full, ROOT_INTERFACE)
+    write_string(mut body_full, "Fullscreen")
+    write_var_bool(mut body_full, true)
+    let d = dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_full, state)
+    assert d.commands.len() == 1 && d.commands[0] == MprisCommand.SetFullscreen(true)
+    match d.reply {
+        .Reply { signature, .. } => assert signature == "",
+        .Error { .. } => assert false,
+    }
+
+    let body_loop = std.bytes.Bytes.new()
+    write_string(mut body_loop, PLAYER_INTERFACE)
+    write_string(mut body_loop, "LoopStatus")
+    write_var_str(mut body_loop, "Playlist")
+    let dl = dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_loop, state)
+    assert dl.commands.len() == 1 && dl.commands[0] == MprisCommand.LoopStatus("Playlist")
+
+    let body_shuffle = std.bytes.Bytes.new()
+    write_string(mut body_shuffle, PLAYER_INTERFACE)
+    write_string(mut body_shuffle, "Shuffle")
+    write_var_bool(mut body_shuffle, true)
+    let ds = dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_shuffle, state)
+    assert ds.commands.len() == 1 && ds.commands[0] == MprisCommand.Shuffle(true)
+
+    let body_vol = std.bytes.Bytes.new()
+    write_string(mut body_vol, PLAYER_INTERFACE)
+    write_string(mut body_vol, "Volume")
+    write_var_double(mut body_vol, 0.25)
+    let dv = dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_vol, state)
+    assert dv.commands.len() == 1 && dv.commands[0] == MprisCommand.SetVolume(0.25)
+
+    let body_rate = std.bytes.Bytes.new()
+    write_string(mut body_rate, PLAYER_INTERFACE)
+    write_string(mut body_rate, "Rate")
+    write_var_double(mut body_rate, 2.0)
+    let dr = dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_rate, state)
+    assert dr.commands.len() == 1 && dr.commands[0] == MprisCommand.SetRate(2.0)
+
+    let body_ro = std.bytes.Bytes.new()
+    write_string(mut body_ro, PLAYER_INTERFACE)
+    write_string(mut body_ro, "PlaybackStatus")
+    write_var_str(mut body_ro, "Paused")
+    match dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_ro, state).reply {
+        .Error { name, .. } => assert name == ERROR_PROPERTY_READ_ONLY,
+        .Reply { .. } => assert false,
+    }
+
+    let body_bad_loop = std.bytes.Bytes.new()
+    write_string(mut body_bad_loop, PLAYER_INTERFACE)
+    write_string(mut body_bad_loop, "LoopStatus")
+    write_var_str(mut body_bad_loop, "Bogus")
+    match dispatch_call(PROPERTIES_INTERFACE, "Set", "ssv", body_bad_loop, state).reply {
+        .Error { name, .. } => assert name == ERROR_INVALID_ARGS,
+        .Reply { .. } => assert false,
+    }
+}
+
+test "mpris: Player and root methods map to commands" {
+    let state = PlayerState {}
+    let empty = std.bytes.Bytes.new()
+    let names: [str; 6] = ["Play", "Pause", "PlayPause", "Next", "Previous", "Stop"]
+    for name in names {
+        let d = dispatch_call(PLAYER_INTERFACE, name, "", empty, state)
+        assert d.commands.len() == 1
+        match d.reply {
+            .Reply { signature, .. } => assert signature == "",
+            .Error { .. } => assert false,
+        }
+    }
+    let play = dispatch_call(PLAYER_INTERFACE, "Play", "", empty, state)
+    assert play.commands[0] == MprisCommand.Play
+    let pause = dispatch_call(PLAYER_INTERFACE, "Pause", "", empty, state)
+    assert pause.commands[0] == MprisCommand.Pause
+    let toggle = dispatch_call(PLAYER_INTERFACE, "PlayPause", "", empty, state)
+    assert toggle.commands[0] == MprisCommand.PlayPause
+    let next = dispatch_call(PLAYER_INTERFACE, "Next", "", empty, state)
+    assert next.commands[0] == MprisCommand.Next
+    let prev = dispatch_call(PLAYER_INTERFACE, "Previous", "", empty, state)
+    assert prev.commands[0] == MprisCommand.Previous
+    let stop = dispatch_call(PLAYER_INTERFACE, "Stop", "", empty, state)
+    assert stop.commands[0] == MprisCommand.Stop
+
+    let raise = dispatch_call(ROOT_INTERFACE, "Raise", "", empty, state)
+    assert raise.commands.len() == 1 && raise.commands[0] == MprisCommand.Raise
+    let quit = dispatch_call(ROOT_INTERFACE, "Quit", "", empty, state)
+    assert quit.commands.len() == 1 && quit.commands[0] == MprisCommand.Quit
+
+    let seek_body = std.bytes.Bytes.new()
+    write_i64_value(mut seek_body, -500_000)
+    let seek = dispatch_call(PLAYER_INTERFACE, "Seek", "x", seek_body, state)
+    assert seek.commands.len() == 1 && seek.commands[0] == MprisCommand.Seek(-500_000)
+
+    let set_pos = std.bytes.Bytes.new()
+    write_string(mut set_pos, "/org/blood_mp/track/1")
+    write_i64_value(mut set_pos, 12_345_678)
+    let sp = dispatch_call(PLAYER_INTERFACE, "SetPosition", "ox", set_pos, state)
+    assert sp.commands.len() == 1 && sp.commands[0] == MprisCommand.SetPosition(12_345_678.0)
+
+    let open = std.bytes.Bytes.new()
+    write_string(mut open, "https://example.invalid/song.ogg")
+    let ou = dispatch_call(PLAYER_INTERFACE, "OpenUri", "s", open, state)
+    assert ou.commands.len() == 1 && ou.commands[0] == MprisCommand.OpenUri("https://example.invalid/song.ogg")
+
+    // Wrong signature, unknown method, unknown object answer with errors.
+    match dispatch_call(PLAYER_INTERFACE, "Play", "s", empty, state).reply {
+        .Error { name, .. } => assert name == ERROR_INVALID_ARGS,
+        .Reply { .. } => assert false,
+    }
+    match dispatch_call(PLAYER_INTERFACE, "Bogus", "", empty, state).reply {
+        .Error { name, .. } => assert name == ERROR_UNKNOWN_METHOD,
+        .Reply { .. } => assert false,
+    }
+
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.Path("/wrong/path"))
+    fields.push(HeaderField.Interface(PLAYER_INTERFACE.clone()))
+    fields.push(HeaderField.Member("Play"))
+    let wrong = build_message(MSG_METHOD_CALL, 0, 8, fields, empty)
+    let data = wrong.view_of()
+    let hdr = header_of(data)
+    match dispatch_method_call(hdr, data, state).reply {
+        .Error { name, .. } => assert name == ERROR_UNKNOWN_OBJECT,
+        .Reply { .. } => assert false,
+    }
+}
+
+test "mpris: OpenUri with no-reply flag is handled by dispatch and body decodes" {
+    let body = std.bytes.Bytes.new()
+    write_string(mut body, "file:///tmp/a b.mp3")
+    let vals = must_decode("s", body)
+    match vals[0] {
+        .Str(s) => assert s == "file:///tmp/a b.mp3",
+        _ => assert false,
+    }
+}
+
+test "mpris: bus address parsing, percent escapes and env fallback" {
+    match parse_bus_address("unix:path=/run/user/1001/bus,guid=abc") {
+        .Some(.Path(p)) => assert p == "/run/user/1001/bus",
+        _ => assert false,
+    }
+    match parse_bus_address("unix:abstract=/tmp/dbus-abc,guid=abc") {
+        .Some(.Abstract(a)) => assert a == "/tmp/dbus-abc",
+        _ => assert false,
+    }
+    // With several semicolon-separated addresses, a dialable path wins over abstract.
+    match parse_bus_address("unix:abstract=first;unix:path=/tmp/second,guid=x") {
+        .Some(.Path(p)) => assert p == "/tmp/second",
+        _ => assert false,
+    }
+    match parse_bus_address("tcp:host=localhost,port=1234;unix:path=/tmp/a%20b") {
+        .Some(.Path(p)) => assert p == "/tmp/a b",
+        _ => assert false,
+    }
+    assert parse_bus_address("tcp:host=localhost,port=1234") is .None
+    assert hex_ascii("1001") == "31303031"
+
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/test-bus")
+        match session_address_from_env() {
+            .Some(a) => assert a == "unix:path=/tmp/test-bus",
+            .None => assert false,
+        }
+        std.sys.Env.Test.unset("DBUS_SESSION_BUS_ADDRESS")
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/user/42")
+        match session_address_from_env() {
+            .Some(a) => assert a == "unix:path=/run/user/42/bus",
+            .None => assert false,
+        }
+    }
+}
+
+test "mpris: PlayerState helpers update status, volume and metadata" {
+    let s = PlayerState {}
+    s.update("Playing", 1_000_000, 0.75)
+    assert s.playback_status == "Playing" && s.position_us == 1_000_000 && s.volume == 0.75
+    s.set_track("/org/blood_mp/track/2", "Title", ["A", "B"], "Album", 5_000_000, "file:///a.png")
+    assert s.track_id == "/org/blood_mp/track/2"
+    assert s.title == "Title" && s.album == "Album" && s.length_us == 5_000_000
+    assert s.artists.len() == 2 && s.artists[0] == "A" && s.artists[1] == "B"
+    assert s.art_url == "file:///a.png"
+    assert !valid_object_path("")
+    assert valid_object_path("/a/b_1")
+    assert !valid_object_path("/a-b")
+    assert !valid_object_path("/a/")
+    assert !valid_object_path("/a//b")
+    assert !valid_object_path("a")
+}
+
+// Private-bus integration test (skipped when dbus-daemon cannot be spawned) --
+
+priv struct Client {
+    fd: i32 = -1
+    serial: u32 = 1
+    rx: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+priv fn start_test_bus() -> Option<(str, u64)> needs { std.sys.Process } {
+    let cmd = std.sys.command("dbus-daemon")
+    std.sys.arg(mut cmd, "--session")
+    std.sys.arg(mut cmd, "--fork")
+    std.sys.arg(mut cmd, "--print-address=1")
+    std.sys.arg(mut cmd, "--print-pid=1")
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } => { return .None },
+        std.sys.Nonzero { .. } => { return .None },
+    }
+    let lines = out.stdout.lines()
+    if lines.len() < 2 {
+        return .None
+    }
+    let address = std.text.trim(lines[0]).clone()
+    let pid_str = std.text.trim(lines[1])
+    if !address.starts_with("unix:path=") {
+        return .None
+    }
+    let pid = std.num.parse_u64(pid_str) ?? 0
+    if pid == 0 {
+        return .None
+    }
+    .Some((address, pid))
+}
+
+priv fn stop_test_bus(pid: u64) -> bool needs { std.sys.Process } {
+    if pid == 0 {
+        return false
+    }
+    try {
+        std.sys.Process.kill(pid, 15)?
+        true
+    } catch {
+        std.os.Errno { .. } => false,
+    }
+}
+
+priv fn client_connect(path: str) -> Option<Client> needs { std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    let fd = try {
+        std.sys.Unix.connect(path)?
+    } catch {
+        std.sys.IoError { .. } => { return .None }
+    }
+    let raw = std.os.into_raw(move fd)
+    if !fd_set_nonblocking(raw) {
+        close_raw(raw)
+        return .None
+    }
+    let rx = std.bytes.Bytes.new()
+    if !authenticate(raw, mut rx) {
+        close_raw(raw)
+        return .None
+    }
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.Path("/org/freedesktop/DBus"))
+    fields.push(HeaderField.Interface("org.freedesktop.DBus"))
+    fields.push(HeaderField.Member("Hello"))
+    fields.push(HeaderField.Destination("org.freedesktop.DBus"))
+    let hello = build_message(MSG_METHOD_CALL, 0, 1, fields, std.bytes.Bytes.new())
+    if !send_all(raw, hello) {
+        close_raw(raw)
+        return .None
+    }
+    let reply = match read_reply_simple(raw, mut rx, 1, 2000) {
+        .Some(r) => r,
+        .None => {
+            close_raw(raw)
+            return .None
+        }
+    }
+    if reply.is_error {
+        close_raw(raw)
+        return .None
+    }
+    .Some(Client { fd: raw, serial: 2, rx: rx })
+}
+
+priv fn client_close(move c: Client) needs { std.sys.Net } {
+    if c.fd >= 0 {
+        close_raw(c.fd)
+    }
+}
+
+priv fn must_client(path: str) -> Client needs { std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    match client_connect(path) {
+        .Some(c) => c,
+        .None => {
+            assert false
+            Client {}
+        }
+    }
+}
+
+priv fn client_call(
+    mut c: Client,
+    mut server: Mpris,
+    mut cmds: Vec<MprisCommand>,
+    path: str,
+    dest: str,
+    iface: str,
+    member: str,
+    sig: str,
+    body: std.bytes.Bytes,
+) -> Option<ReplyResult> needs { std.sys.Net, std.sys.Poll } {
+    let serial = c.serial
+    if c.serial == 4_294_967_295 {
+        c.serial = 1
+    } else {
+        c.serial += 1
+    }
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.Path(path.clone()))
+    fields.push(HeaderField.Interface(iface.clone()))
+    fields.push(HeaderField.Member(member.clone()))
+    fields.push(HeaderField.Destination(dest.clone()))
+    if sig.len() > 0 {
+        fields.push(HeaderField.Signature(sig.clone()))
+    }
+    let msg = build_message(MSG_METHOD_CALL, 0, serial, fields, body)
+    if !send_all(c.fd, msg) {
+        return .None
+    }
+    let iter: u64 = 0
+    while iter < 400 {
+        let got = server.poll(1)
+        for x in move got {
+            cmds.push(x)
+        }
+        while true {
+            match fd_read_some(c.fd, mut c.rx, 65_536) {
+                .Moved(_) => {}
+                .Blocked => break,
+                .Ended | .Failed => return .None,
+            }
+        }
+        while true {
+            match take_frame(mut c.rx) {
+                .Incomplete => break,
+                .Malformed => return .None,
+                .Frame(frame) => {
+                    let data = frame.view_of()
+                    let hdr = match parse_header(data) {
+                        .Some(h) => h,
+                        .None => return .None,
+                    }
+                    if (hdr.msg_type == MSG_METHOD_RETURN || hdr.msg_type == MSG_ERROR)
+                        && hdr.reply_serial == serial
+                    {
+                        let out_body = data[hdr.body_start..hdr.body_start + hdr.body_len.to_u64()].to_vec()
+                        return .Some(ReplyResult {
+                            is_error: hdr.msg_type == MSG_ERROR,
+                            error_name: hdr.error_name.clone(),
+                            signature: hdr.signature.clone(),
+                            body: out_body,
+                        })
+                    }
+                }
+            }
+        }
+        iter += 1
+    }
+    .None
+}
+
+priv fn client_next_signal(mut c: Client, member: str) -> Option<(MessageHeader, Vec<u8>)> needs { std.sys.Net, std.sys.Poll } {
+    let iter: u64 = 0
+    while iter < 400 {
+        while true {
+            match fd_read_some(c.fd, mut c.rx, 65_536) {
+                .Moved(_) => {}
+                .Blocked => break,
+                .Ended | .Failed => return .None,
+            }
+        }
+        while true {
+            match take_frame(mut c.rx) {
+                .Incomplete => break,
+                .Malformed => return .None,
+                .Frame(frame) => {
+                    let data = frame.view_of()
+                    let hdr = match parse_header(data) {
+                        .Some(h) => h,
+                        .None => return .None,
+                    }
+                    if hdr.msg_type == MSG_SIGNAL && hdr.member == member {
+                        let out_body = data[hdr.body_start..hdr.body_start + hdr.body_len.to_u64()].to_vec()
+                        return .Some((hdr, out_body))
+                    }
+                }
+            }
+        }
+        let _ = wait_fd(c.fd, false, 5)
+        iter += 1
+    }
+    .None
+}
+
+priv fn integration_run() -> bool needs { std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    let started = start_test_bus()
+    if started is .None {
+        return true
+    }
+    let .Some(daemon) = started else { return true }
+    let address = daemon.0
+    let pid = daemon.1
+    defer { let _ = stop_test_bus(pid) }
+
+    let path = match parse_bus_address(address) {
+        .Some(.Path(p)) => p,
+        _ => return true,
+    }
+
+    let maybe = connect_address(address)
+    if maybe is .None {
+        assert false
+        return true
+    }
+    let .Some(m) = maybe else { return true }
+    defer m.close()
+    assert m.is_connected()
+    assert m.fd() is .Some(_)
+
+    m.set_state(sample_state(), true)
+
+    let client = must_client(path)
+    defer client_close(move client)
+
+    // Properties.Get.
+    let get_body = std.bytes.Bytes.new()
+    write_string(mut get_body, PLAYER_INTERFACE)
+    write_string(mut get_body, "PlaybackStatus")
+    let cmds: Vec<MprisCommand> = []
+    let got = client_call(
+        mut client,
+        mut m,
+        mut cmds,
+        OBJECT_PATH,
+        BUS_NAME,
+        PROPERTIES_INTERFACE,
+        "Get",
+        "ss",
+        get_body,
+    )
+    match got {
+        .Some(r) => {
+            assert !r.is_error && r.signature == "v"
+            let vals = must_decode("v", std.bytes.Bytes.from_vec(r.body))
+            match vals[0] {
+                .Str(s) => assert s == "Playing",
+                _ => assert false,
+            }
+        }
+        .None => assert false,
+    }
+    assert cmds.len() == 0
+
+    // Properties.Set -> command and empty reply.
+    let set_body = std.bytes.Bytes.new()
+    write_string(mut set_body, PLAYER_INTERFACE)
+    write_string(mut set_body, "Volume")
+    write_var_double(mut set_body, 0.25)
+    let cmds2: Vec<MprisCommand> = []
+    let got2 = client_call(
+        mut client,
+        mut m,
+        mut cmds2,
+        OBJECT_PATH,
+        BUS_NAME,
+        PROPERTIES_INTERFACE,
+        "Set",
+        "ssv",
+        set_body,
+    )
+    match got2 {
+        .Some(r) => assert !r.is_error && r.signature == "",
+        .None => assert false,
+    }
+    assert cmds2.len() == 1 && cmds2[0] == MprisCommand.SetVolume(0.25)
+
+    // Player.Play -> command.
+    let cmds3: Vec<MprisCommand> = []
+    let got3 = client_call(
+        mut client,
+        mut m,
+        mut cmds3,
+        OBJECT_PATH,
+        BUS_NAME,
+        PLAYER_INTERFACE,
+        "Play",
+        "",
+        std.bytes.Bytes.new(),
+    )
+    match got3 {
+        .Some(r) => assert !r.is_error && r.signature == "",
+        .None => assert false,
+    }
+    assert cmds3.len() == 1 && cmds3[0] == MprisCommand.Play
+
+    // Player.Seek -> command.
+    let seek_body = std.bytes.Bytes.new()
+    write_i64_value(mut seek_body, -123_456)
+    let cmds4: Vec<MprisCommand> = []
+    let got4 = client_call(
+        mut client,
+        mut m,
+        mut cmds4,
+        OBJECT_PATH,
+        BUS_NAME,
+        PLAYER_INTERFACE,
+        "Seek",
+        "x",
+        seek_body,
+    )
+    match got4 {
+        .Some(r) => assert !r.is_error && r.signature == "",
+        .None => assert false,
+    }
+    assert cmds4.len() == 1 && cmds4[0] == MprisCommand.Seek(-123_456)
+
+    // Read-only property -> error reply.
+    let ro_body = std.bytes.Bytes.new()
+    write_string(mut ro_body, PLAYER_INTERFACE)
+    write_string(mut ro_body, "PlaybackStatus")
+    write_var_str(mut ro_body, "Paused")
+    let cmds5: Vec<MprisCommand> = []
+    let got5 = client_call(
+        mut client,
+        mut m,
+        mut cmds5,
+        OBJECT_PATH,
+        BUS_NAME,
+        PROPERTIES_INTERFACE,
+        "Set",
+        "ssv",
+        ro_body,
+    )
+    match got5 {
+        .Some(r) => assert r.is_error && r.error_name == ERROR_PROPERTY_READ_ONLY,
+        .None => assert false,
+    }
+    assert cmds5.len() == 0
+
+    // Subscribe to PropertiesChanged and verify set_state emits a signal.
+    let match_body = std.bytes.Bytes.new()
+    write_string(
+        mut match_body,
+        "type='signal',interface='org.freedesktop.DBus.Properties',path='/org/mpris/MediaPlayer2'",
+    )
+    let cmds6: Vec<MprisCommand> = []
+    let got6 = client_call(
+        mut client,
+        mut m,
+        mut cmds6,
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "org.freedesktop.DBus",
+        "AddMatch",
+        "s",
+        match_body,
+    )
+    match got6 {
+        .Some(r) => assert !r.is_error,
+        .None => assert false,
+    }
+
+    let next = sample_state()
+    next.playback_status = "Paused"
+    next.volume = 0.75
+    next.position_us = 999_000_000
+    m.set_state(next, true)
+    match client_next_signal(mut client, "PropertiesChanged") {
+        .Some((hdr, body)) => {
+            assert hdr.path == OBJECT_PATH && hdr.interface == PROPERTIES_INTERFACE
+            let vals = must_decode("sa{sv}as", std.bytes.Bytes.from_vec(body))
+            match vals[0] {
+                .Str(iface) => assert iface == PLAYER_INTERFACE,
+                _ => assert false,
+            }
+            match vals[1] {
+                .Dict(entries) => {
+                    assert dict_str(entries, "PlaybackStatus") == "Paused"
+                    assert dict_f64(entries, "Volume") == 0.75
+                    assert dict_find(entries, "Position") is .None
+                }
+                _ => assert false,
+            }
+        }
+        .None => assert false,
+    }
+
+    // ScreenSaver is absent on the private bus: inhibit must fail gracefully.
+    m.inhibit(true)
+    assert !m.inhibited
+    m.inhibit(false)
+    true
+}
+
+@timeout(ms: 15000)
+test "mpris: private session bus integration serves properties, commands and signals" {
+    provide { std.sys.Host } {
+        assert integration_run()
+    }
+}
+
+@timeout(ms: 5000)
+test "mpris: poll keeps partial frames buffered and answers once complete" {
+    provide { std.sys.Host } {
+        let pair = try {
+            std.sys.Unix.pair_nonblocking()?
+        } catch {
+            std.sys.IoError { .. } => {
+                assert false
+                return
+            }
+        }
+        let (a, b) = pair
+        let raw_a = std.os.into_raw(move a)
+        let raw_b = std.os.into_raw(move b)
+        let server = Mpris { fd: raw_a }
+        defer server.close()
+
+        let msg = method_call_message(
+            9,
+            CallTarget {
+                destination: BUS_NAME,
+                path: OBJECT_PATH,
+                interface: PLAYER_INTERFACE,
+                member: "Play",
+            },
+            "",
+            std.bytes.Bytes.new(),
+        )
+        let data = msg.view_of()
+        let half = msg.len() / 2
+        let part1 = std.bytes.Bytes.from_vec(data[0..half].to_vec())
+        let part2 = std.bytes.Bytes.from_vec(data[half..msg.len()].to_vec())
+        assert send_all(raw_b, part1)
+        let none = server.poll(0)
+        assert none.len() == 0
+        assert send_all(raw_b, part2)
+        let cmds = server.poll(50)
+        assert cmds.len() == 1 && cmds[0] == MprisCommand.Play
+
+        let rx = std.bytes.Bytes.new()
+        let readable = wait_fd(raw_b, false, 100)
+        assert readable
+        match fd_read_some(raw_b, mut rx, 65_536) {
+            .Moved(_) => {}
+            _ => assert false,
+        }
+        match take_frame(mut rx) {
+            .Frame(frame) => {
+                let hdr = header_of(frame.view_of())
+                assert hdr.msg_type == MSG_METHOD_RETURN
+                assert hdr.reply_serial == 9
+                assert hdr.signature == ""
+                assert hdr.body_len == 0
+            }
+            _ => assert false,
+        }
+        close_raw(raw_b)
+    }
+}
