@@ -1,0 +1,603 @@
+namespace subtitles
+
+priv fn near(a: f64, b: f64) -> bool {
+    let d = a - b
+    d < 0.0001 && d > -0.0001
+}
+
+priv fn nan() -> f64 { std.f64.from_bits(0x7ff8000000000000u64) }
+
+priv fn inf() -> f64 { std.f64.from_bits(std.f64.INF) }
+
+priv fn neg_inf() -> f64 { std.f64.from_bits(std.f64.INF | 0x8000000000000000u64) }
+
+priv fn cue(start: f64, end: f64, text: str) -> Cue {
+    Cue { start: start, end: end, text: text.clone() }
+}
+
+// ---- SRT ---------------------------------------------------------------------------
+
+test "srt: parses numbered cues, commas and large timestamps" {
+    let text = "1\n00:00:01,500 --> 00:00:03,250\nHello world\n\n2\n01:02:03,004 --> 01:02:05,000\nSecond line\n"
+    let cues = parse_srt(text)
+    assert cues.len() == 2
+    assert near(cues[0].start, 1.5) && near(cues[0].end, 3.25)
+    assert cues[0].text == "Hello world"
+    assert near(cues[1].start, 3723.004) && near(cues[1].end, 3725.0)
+    assert cues[1].text == "Second line"
+}
+
+test "srt: handles BOM, CRLF, dot millis, optional indices and trailing settings" {
+    let text = "\u{FEFF}00:00:00.500 --> 00:00:02.000 X1:10 X2:20\r\nFirst\r\n\r\n00:00:02.000 --> 00:00:04.000\r\nSecond\r\n"
+    let cues = parse_srt(text)
+    assert cues.len() == 2
+    assert near(cues[0].start, 0.5) && near(cues[0].end, 2.0)
+    assert cues[0].text == "First"
+    assert near(cues[1].start, 2.0) && near(cues[1].end, 4.0)
+    assert cues[1].text == "Second"
+}
+
+test "srt: joins multi-line text with normalized spaces" {
+    let text = "1\n00:00:01,000 --> 00:00:02,000\n  Line one  \n\tLine   two\nLine {\\an8}three\\Nfour\n\n"
+    let cues = parse_srt(text)
+    assert cues.len() == 1
+    assert cues[0].text == "Line one Line two Line three four"
+}
+
+test "srt: skips malformed, backwards and empty blocks gracefully" {
+    let text = "1\n00:00:01,000 --> 00:00:02,000\nGood one\n\n2\nbad --> 00:00:03,000\nSkip me\n\n3\n00:00:05,000 --> 00:00:04,000\nBackwards\n\n4\n00:00:06,000 --> 00:00:07,000\n\n5\n00:00:07,000 --> 00:00:08,000\nGood two\n\n6\n00:00:09,000 --> 00:00:0x,000\nBad end\n"
+    let cues = parse_srt(text)
+    assert cues.len() == 2
+    assert cues[0].text == "Good one"
+    assert cues[1].text == "Good two"
+    assert near(cues[1].start, 7.0) && near(cues[1].end, 8.0)
+}
+
+test "srt: tolerates missing blank separators and index lines" {
+    let text = "1\n00:00:01,000 --> 00:00:02,000\nFirst\n2\n00:00:03,000 --> 00:00:04,000\nSecond\n00:00:05,000 --> 00:00:06,000\nThird\n"
+    let cues = parse_srt(text)
+    assert cues.len() == 3
+    assert cues[0].text == "First"
+    assert cues[1].text == "Second"
+    assert cues[2].text == "Third"
+    assert near(cues[2].start, 5.0) && near(cues[2].end, 6.0)
+}
+
+test "srt: keeps file order for overlapping and out-of-order cues" {
+    let text = "1\n00:00:10,000 --> 00:00:20,000\nTen\n\n2\n00:00:05,000 --> 00:00:07,000\nFive\n\n3\n00:00:18,000 --> 00:00:25,000\nOverlap\n"
+    let cues = parse_srt(text)
+    assert cues.len() == 3
+    assert cues[0].text == "Ten" && cues[1].text == "Five" && cues[2].text == "Overlap"
+    assert near(cues[0].start, 10.0) && near(cues[1].start, 5.0) && near(cues[2].start, 18.0)
+    assert near(cues[2].end, 25.0)
+}
+
+test "srt: empty and whitespace input yields no cues" {
+    assert parse_srt("").len() == 0
+    assert parse_srt("\u{FEFF}\r\n\r\n").len() == 0
+    assert parse_srt("just some stray text\nwithout timestamps\n").len() == 0
+}
+
+// ---- Display text cleanup ------------------------------------------------------------
+
+test "text: strips tags, override blocks, escapes and normalizes whitespace" {
+    assert clean_text("{\\an8}Top line\\Nsecond\\nthird\\hfour") == "Top line second third four"
+    assert clean_text("{\\i1}Italic{\\i0} and {\\p1}m 0 0{\\p0}") == "Italic and m 0 0"
+    assert clean_text("unclosed {\\an8") == "unclosed"
+    assert clean_text("<i>Tom</i> &amp; <b>Jerry</b>") == "Tom & Jerry"
+    assert clean_text("a<br>b") == "a b"
+    assert clean_text("a<br />b") == "a b"
+    assert clean_text("line1\nline2\r\nline3") == "line1 line2 line3"
+    assert clean_text("  \t  ") == ""
+    assert clean_text("") == ""
+    assert clean_text("A\u{00A0}B") == "A B"
+    assert clean_text("\u{FEFF}leading bom") == "leading bom"
+}
+
+test "text: decodes named and numeric entities once" {
+    assert clean_text("A &amp; B &lt; C &gt; D &quot;E&quot; &#39;F&#39; &apos;G&apos;&nbsp;H") == "A & B < C > D \"E\" 'F' 'G' H"
+    assert clean_text("&amp;lt;b&amp;gt;") == "&lt;b&gt;"
+    assert clean_text("&#65;&#x42; caf&#233;") == "AB café"
+    assert clean_text("&unknown; &amp") == "&unknown; &amp"
+    // Literal less-than that is not a tag or a VTT timestamp tag.
+    assert clean_text("1 < 2 > 0, i <3 you & x < y") == "1 < 2 > 0, i <3 you & x < y"
+    assert clean_text("<00:00:01.500>Timed <c.yellow>cue</c>") == "Timed cue"
+}
+
+// ---- VTT ---------------------------------------------------------------------------
+
+test "vtt: header, identifiers, NOTE/STYLE/REGION blocks and tags" {
+    let text = "WEBVTT - demo\nKind: captions\nLanguage: en\n\nNOTE this is a comment\n00:00:01.000 --> 00:00:02.000\nignored\n\nSTYLE\n::cue { color: white }\n\nREGION\nid:fred\n\nintro\n00:01.500 --> 00:03.250 align:start position:10%\n<v Roger><i>Hello</i> &amp; welcome</v>\n\n00:00:04.000 --> 00:00:05.000\nSecond <00:00:04.500><c.yellow>line</c>\n"
+    let cues = parse_vtt(text)
+    assert cues.len() == 2
+    assert near(cues[0].start, 1.5) && near(cues[0].end, 3.25)
+    assert cues[0].text == "Hello & welcome"
+    assert near(cues[1].start, 4.0) && near(cues[1].end, 5.0)
+    assert cues[1].text == "Second line"
+}
+
+test "vtt: accepts headerless cues, comma millis and joins multiple lines" {
+    let text = "id-1\n00:00:00,000 --> 00:00:01,500\nFirst line\nsecond line\n\n00:00:02.000 --> 00:00:03.000\nNext\n"
+    let cues = parse_vtt(text)
+    assert cues.len() == 2
+    assert near(cues[0].start, 0.0) && near(cues[0].end, 1.5)
+    assert cues[0].text == "First line second line"
+    assert near(cues[1].start, 2.0) && near(cues[1].end, 3.0)
+    assert cues[1].text == "Next"
+}
+
+test "vtt: tolerates missing blank separators and skips malformed timing" {
+    let text = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n2\n00:00:03.000 --> 00:00:04.000\nTwo\n\n00:00:05.000 --> 00:00:04.000\nBackwards\n\n00:00:06.000 --> 00:00:07.000\nThree\n"
+    let cues = parse_vtt(text)
+    assert cues.len() == 3
+    assert cues[0].text == "One"
+    assert cues[1].text == "Two"
+    assert cues[2].text == "Three"
+    assert near(cues[2].start, 6.0) && near(cues[2].end, 7.0)
+}
+
+test "vtt: empty and header-only input yields no cues" {
+    assert parse_vtt("").len() == 0
+    assert parse_vtt("WEBVTT\n").len() == 0
+    assert parse_vtt("WEBVTT\n\nNOTE only a comment\n").len() == 0
+}
+
+// ---- ASS / SSA ----------------------------------------------------------------------
+
+test "ass: parses Dialogue in Events, preserves commas, ignores comments and other sections" {
+    let text = "[Script Info]\nTitle: Demo\n\n[V4+ Styles]\nFormat: Name, Fontname\nStyle: Default,Arial\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Not an event\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,Hello, world!\\NSecond {\\i1}line{\\i0}\nComment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Ignored comment\nDialogue: 0,0:00:05.25,0:00:06.75,Default,Bob,0,0,0,,Tom &amp; Jerry\n"
+    let cues = parse_ass(text)
+    assert cues.len() == 2
+    assert near(cues[0].start, 1.0) && near(cues[0].end, 2.5)
+    assert cues[0].text == "Hello, world! Second line"
+    assert near(cues[1].start, 5.25) && near(cues[1].end, 6.75)
+    assert cues[1].text == "Tom & Jerry"
+}
+
+test "ass: uses Format column order and keeps commas when Text is not last" {
+    let text = "[Script Info]\nTitle: custom\n\n[Events]\nFormat: Style, Text, Start, End\nDialogue: Default,A, comma, and more,0:00:02.00,0:00:03.50\nDialogue: Default,Second,0:00:04.00,0:00:05.00\n"
+    let cues = parse_ass(text)
+    assert cues.len() == 2
+    assert cues[0].text == "A, comma, and more"
+    assert near(cues[0].start, 2.0) && near(cues[0].end, 3.5)
+    assert cues[1].text == "Second"
+    assert near(cues[1].start, 4.0) && near(cues[1].end, 5.0)
+}
+
+test "ass: bad Format, bad times, backwards cues skip cleanly; default layout and lowercase keys work" {
+    let text = "[Events]\nFormat: Start, End, Style\nDialogue: 0:00:01.00,0:00:02.00,Default,Skipped because format lacks Text\nFormat: Start, End, Text\nDialogue: 0:00:01.00,0:00:02.00,Good\nDialogue: bad,0:00:02.00,Bad start\nDialogue: 0:00:05.00,0:00:04.00,Backwards\n  dialogue : 0:00:06.00,0:00:07.00,Lower case key\n\n[Events]\nDialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,Default layout\n"
+    let cues = parse_ass(text)
+    assert cues.len() == 3
+    assert cues[0].text == "Good"
+    assert cues[1].text == "Lower case key"
+    assert near(cues[1].start, 6.0) && near(cues[1].end, 7.0)
+    assert cues[2].text == "Default layout"
+    assert near(cues[2].start, 10.0) && near(cues[2].end, 11.0)
+}
+
+test "ass: centisecond precision, hour rollover and empty input" {
+    let text = "[Events]\nFormat: Start, End, Text\nDialogue: 0:01:02.05,1:00:00.00,Long one\n"
+    let cues = parse_ass(text)
+    assert cues.len() == 1
+    assert near(cues[0].start, 62.05)
+    assert near(cues[0].end, 3600.0)
+    assert cues[0].text == "Long one"
+    assert parse_ass("").len() == 0
+    assert parse_ass("[Script Info]\nTitle: nothing\n").len() == 0
+    assert parse_ass("[Events]\nFormat: Layer, Style\nDialogue: 0,Default,no text column\n").len() == 0
+}
+
+// ---- Auto selection and path helpers ------------------------------------------------
+
+test "auto: extension selects parser, otherwise content is sniffed" {
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nFrom SRT\n"
+    let vtt = "WEBVTT\n\n00:00:03.000 --> 00:00:04.000\nFrom VTT\n"
+    let ass = "[Script Info]\n\n[Events]\nDialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,From ASS\n"
+    assert parse_auto(srt, "/x/movie.SRT")[0].text == "From SRT"
+    assert parse_auto(vtt, "/x/movie.vtt")[0].text == "From VTT"
+    assert parse_auto(ass, "/x/movie.ASS")[0].text == "From ASS"
+    assert parse_auto(ass, "/x/movie.ssa")[0].text == "From ASS"
+    // Unknown or missing extension: sniff content.
+    assert parse_auto(vtt, "/x/movie.txt")[0].text == "From VTT"
+    assert parse_auto("\u{FEFF}  WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHeadless sniff\n", "clip")[0].text == "Headless sniff"
+    assert parse_auto(ass, "/x/notes.txt")[0].text == "From ASS"
+    assert parse_auto(srt, "notes")[0].text == "From SRT"
+    assert parse_auto(srt, "/x/movie.sub")[0].text == "From SRT"
+    assert parse_auto("", "empty.srt").len() == 0
+    assert parse_auto("", "empty.vtt").len() == 0
+    assert parse_auto("", "empty.ass").len() == 0
+    assert parse_auto("nothing here", "unknown.bin").len() == 0
+}
+
+test "paths: extension_of and is_subtitle_path" {
+    assert extension_of("/a/b.Movie.MKV") == "mkv"
+    assert extension_of("C:\\films\\Movie.SRT") == "srt"
+    assert extension_of("noext") == ""
+    assert extension_of("/dir.with.dot/file") == ""
+    assert extension_of("/dir.with.dot/.hidden") == ""
+    assert extension_of("/dir/.hidden.srt") == "srt"
+    assert extension_of("movie.") == ""
+    assert is_subtitle_path("a.srt") && is_subtitle_path("a.VTT") && is_subtitle_path("a.ass")
+    assert is_subtitle_path("a.ssa") && is_subtitle_path("a.sub")
+    assert is_subtitle_path("/films/My.Movie.SRT")
+    assert !is_subtitle_path("/films/My.Movie.sup")
+    assert !is_subtitle_path("/films/My.Movie.mkv")
+    assert !is_subtitle_path("srt")
+    assert !is_subtitle_path("")
+    assert !is_subtitle_path("/films/.srt")
+}
+
+// ---- Timestamps and replay timing -------------------------------------------------
+
+test "timestamps: parse_timestamp accepts common query forms and rejects malformed input" {
+    assert parse_timestamp("42") == .Some(42.0)
+    assert parse_timestamp(" 42:18 ") == .Some(2538.0)
+    assert parse_timestamp("1:02:03") == .Some(3723.0)
+    assert near(parse_timestamp("1:02:03.5") ?? 0.0, 3723.5)
+    assert near(parse_timestamp("0:00:01,250") ?? 0.0, 1.25)
+    assert parse_timestamp("0") == .Some(0.0)
+    assert parse_timestamp("90") == .Some(90.0)
+    assert parse_timestamp("0:00:00") == .Some(0.0)
+    assert parse_timestamp("").is_none()
+    assert parse_timestamp("   ").is_none()
+    assert parse_timestamp("abc").is_none()
+    assert parse_timestamp("-5").is_none()
+    assert parse_timestamp("+42").is_none()
+    assert parse_timestamp("1:").is_none()
+    assert parse_timestamp(":30").is_none()
+    assert parse_timestamp("1::2").is_none()
+    assert parse_timestamp("1:60").is_none()
+    assert parse_timestamp("1:60:00").is_none()
+    assert parse_timestamp("1:02:60").is_none()
+    assert parse_timestamp("1:2:3:4").is_none()
+    assert parse_timestamp("1.2.3").is_none()
+    assert parse_timestamp("1:02:03.").is_none()
+    assert parse_timestamp("1:02:03.x").is_none()
+    assert parse_timestamp(" 1 : 02").is_none()
+}
+
+test "timestamps: format_time handles ranges and degenerate values" {
+    assert format_time(0.0) == "00:00"
+    assert format_time(5.9) == "00:05"
+    assert format_time(59.999) == "00:59"
+    assert format_time(60.0) == "01:00"
+    assert format_time(65.0) == "01:05"
+    assert format_time(3599.99) == "59:59"
+    assert format_time(3600.0) == "1:00:00"
+    assert format_time(3723.0) == "1:02:03"
+    assert format_time(-100.0) == "00:00"
+    assert format_time(nan()) == "00:00"
+    assert format_time(inf()) == "00:00"
+    assert format_time(neg_inf()) == "00:00"
+    assert format_time(1e300) == "359999:59:59"
+}
+
+test "replay_start: 250 ms lead-in clamped at zero, non-finite safe" {
+    assert replay_start(cue(0.1, 1.0, "x")) == 0.0
+    assert near(replay_start(cue(10.0, 12.0, "x")), 9.75)
+    assert near(replay_start(cue(0.25, 1.0, "x")), 0.0)
+    assert near(replay_start(cue(0.3, 1.0, "x")), 0.05)
+    assert replay_start(cue(-5.0, 1.0, "x")) == 0.0
+    assert replay_start(cue(nan(), 1.0, "x")) == 0.0
+    assert replay_start(cue(inf(), 1.0, "x")) == 0.0
+    assert replay_start(cue(neg_inf(), 1.0, "x")) == 0.0
+}
+
+// ---- Caps and huge inputs -----------------------------------------------------------
+
+test "caps: parsers stop at MAX_CUES for SRT, VTT and ASS" {
+    let srt_text = ""
+    let vtt_text = "WEBVTT\n\n"
+    let ass_text = "[Events]\nFormat: Start, End, Text\n"
+    for i in 0..5020u64 {
+        srt_text.push("${i + 1}\n00:00:01,000 --> 00:00:02,000\nline $i\n\n")
+        vtt_text.push("00:00:01.000 --> 00:00:02.000\nline $i\n\n")
+        ass_text.push("Dialogue: 0:00:01.00,0:00:02.00,line $i\n")
+    }
+    let srt_cues = parse_srt(srt_text)
+    assert srt_cues.len() == MAX_CUES
+    assert srt_cues[0].text == "line 0"
+    assert srt_cues[MAX_CUES - 1].text == "line 4999"
+    let vtt_cues = parse_vtt(vtt_text)
+    assert vtt_cues.len() == MAX_CUES
+    assert vtt_cues[MAX_CUES - 1].text == "line 4999"
+    let ass_cues = parse_ass(ass_text)
+    assert ass_cues.len() == MAX_CUES
+    assert ass_cues[MAX_CUES - 1].text == "line 4999"
+}
+
+test "caps: cue text is truncated to MAX_CUE_BYTES on a UTF-8 boundary" {
+    let long = "a"
+    for _ in 0..400 { long.push("é") }
+    assert long.len() == 801
+    let cleaned = clean_text(long)
+    assert cleaned.len() == 511
+    assert cleaned.len() <= MAX_CUE_BYTES
+    assert cleaned.starts_with("a")
+    let cues = parse_srt("1\n00:00:01,000 --> 00:00:02,000\n${long}\n")
+    assert cues.len() == 1
+    assert cues[0].text.len() == 511
+    let vtt = parse_vtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n${long}\n")
+    assert vtt.len() == 1 && vtt[0].text.len() == 511
+    let ass = parse_ass("[Events]\nFormat: Start, End, Text\nDialogue: 0:00:01.00,0:00:02.00,${long}\n")
+    assert ass.len() == 1 && ass[0].text.len() == 511
+}
+
+// ---- Search ---------------------------------------------------------------------------
+
+priv fn sample_cues() -> Vec<Cue> {
+    [
+        Cue { start: 0.0, end: 2.0, text: "Hello world" },
+        Cue { start: 2.0, end: 4.0, text: "The quick brown fox" },
+        Cue { start: 5.0, end: 7.0, text: "HELLO again, WORLD!" },
+        Cue { start: 8.0, end: 9.0, text: "Café señor" },
+        Cue { start: 10.0, end: 12.0, text: "Overlap start" },
+        Cue { start: 11.0, end: 15.0, text: "Overlap second" },
+    ]
+}
+
+test "search: case-insensitive substring and multi-word AND, order independent" {
+    let cues = sample_cues()
+    let hits = search(cues, "hello world", 10)
+    assert hits.len() == 2
+    assert hits[0].cue_index == 0 && near(hits[0].start, 0.0)
+    assert hits[1].cue_index == 2 && near(hits[1].start, 5.0)
+    let reversed = search(cues, "world hello", 10)
+    assert reversed.len() == 2
+    assert reversed[0].cue_index == 0 && reversed[1].cue_index == 2
+    let partial = search(cues, "quick fox", 10)
+    assert partial.len() == 1 && partial[0].cue_index == 1
+    assert partial[0].text == "The quick brown fox"
+    assert search(cues, "quick world", 10).len() == 0
+    let unicode = search(cues, "CAFÉ SEÑOR", 10)
+    assert unicode.len() == 1 && unicode[0].cue_index == 3
+    let substring = search(cues, "start", 10)
+    assert substring.len() == 1 && substring[0].cue_index == 4
+}
+
+test "search: empty query browses cues in start-time order" {
+    let cues = sample_cues()
+    let all = search(cues, "", 0)
+    assert all.len() == 6
+    assert all[0].cue_index == 0 && all[5].cue_index == 5
+    let limited = search(cues, "   ", 2)
+    assert limited.len() == 2 && limited[0].cue_index == 0 && limited[1].cue_index == 1
+    let shuffled: Vec<Cue> = [
+        Cue { start: 30.0, end: 31.0, text: "late" },
+        Cue { start: 5.0, end: 6.0, text: "early" },
+        Cue { start: 15.0, end: 16.0, text: "mid" },
+    ]
+    let ordered = search(shuffled, "", 2)
+    assert ordered.len() == 2
+    assert ordered[0].cue_index == 1 && ordered[1].cue_index == 2
+    let empty: Vec<Cue> = []
+    assert search(empty, "", 10).len() == 0
+    assert search(empty, "anything", 10).len() == 0
+}
+
+test "search: results sort by start time then original cue index" {
+    let shuffled: Vec<Cue> = [
+        Cue { start: 30.0, end: 31.0, text: "match late" },
+        Cue { start: 5.0, end: 6.0, text: "match early" },
+        Cue { start: 15.0, end: 16.0, text: "match mid" },
+        Cue { start: 5.0, end: 7.0, text: "match early tie" },
+    ]
+    let hits = search(shuffled, "match", 10)
+    assert hits.len() == 4
+    assert hits[0].cue_index == 1 && near(hits[0].start, 5.0)
+    assert hits[1].cue_index == 3 && near(hits[1].start, 5.0)
+    assert hits[2].cue_index == 2 && near(hits[2].start, 15.0)
+    assert hits[3].cue_index == 0 && near(hits[3].start, 30.0)
+}
+
+test "search: limits default to 50 and cap at 200" {
+    let many: Vec<Cue> = []
+    for i in 0..250u64 {
+        many.push(Cue { start: i.to_f64(), end: i.to_f64() + 0.5, text: "same line $i" })
+    }
+    let default_all = search(many, "", 0)
+    assert default_all.len() == DEFAULT_SEARCH_LIMIT
+    assert default_all[0].cue_index == 0 && default_all[49].cue_index == 49
+    let capped = search(many, "same", 999)
+    assert capped.len() == MAX_SEARCH_LIMIT
+    assert capped[0].cue_index == 0 && capped[199].cue_index == 199
+    let three = search(many, "same line", 3)
+    assert three.len() == 3
+    assert three[0].cue_index == 0 && three[2].cue_index == 2
+    let one = search(many, "same", 1)
+    assert one.len() == 1 && one[0].cue_index == 0
+}
+
+test "search: timestamp query picks containing or next cue in time order" {
+    let cues: Vec<Cue> = [
+        Cue { start: 0.0, end: 10.0, text: "zero" },
+        Cue { start: 10.0, end: 20.0, text: "ten" },
+        Cue { start: 30.0, end: 40.0, text: "thirty" },
+        Cue { start: 25.0, end: 35.0, text: "overlap" },
+    ]
+    let h0 = search(cues, "0:05", 10)
+    assert h0.len() == 1 && h0[0].cue_index == 0 && h0[0].text == "zero"
+    // Exact boundary belongs to the earliest-starting containing cue.
+    let h1 = search(cues, "10", 10)
+    assert h1.len() == 1 && h1[0].cue_index == 0
+    let h2 = search(cues, "10.5", 10)
+    assert h2.len() == 1 && h2[0].cue_index == 1
+    let h3 = search(cues, "00:15", 10)
+    assert h3.len() == 1 && h3[0].cue_index == 1 && h3[0].text == "ten"
+    // Overlapping cue with the earlier start wins.
+    let h4 = search(cues, "25", 10)
+    assert h4.len() == 1 && h4[0].cue_index == 3 && h4[0].text == "overlap"
+    let h5 = search(cues, "35.5", 10)
+    assert h5.len() == 1 && h5[0].cue_index == 2 && h5[0].text == "thirty"
+    let h6 = search(cues, "40", 10)
+    assert h6.len() == 1 && h6[0].cue_index == 2
+    assert search(cues, "40.5", 10).len() == 0
+    assert search(cues, "1:02:03.5", 10).len() == 0
+    // With no containing cue, the next cue starting after the time wins.
+    let gap: Vec<Cue> = [
+        Cue { start: 0.0, end: 2.0, text: "first" },
+        Cue { start: 8.0, end: 9.0, text: "second" },
+    ]
+    let hg = search(gap, "5", 10)
+    assert hg.len() == 1 && hg[0].cue_index == 1 && hg[0].text == "second"
+    let hb = search(gap, "0", 10)
+    assert hb.len() == 1 && hb[0].cue_index == 0
+}
+
+test "search: numeric queries are timestamps, not text matches" {
+    let cues: Vec<Cue> = [
+        Cue { start: 0.0, end: 1.0, text: "42 appears here" },
+        Cue { start: 42.0, end: 43.0, text: "answer" },
+        Cue { start: 2538.0, end: 2540.0, text: "at 42:18" },
+    ]
+    let h42 = search(cues, "42", 10)
+    assert h42.len() == 1 && h42[0].cue_index == 1 && h42[0].text == "answer"
+    let h42m = search(cues, "42:18", 10)
+    assert h42m.len() == 1 && h42m[0].cue_index == 2
+    // Non-numeric query still matches the text "42".
+    let text_hits = search(cues, "42 appears", 10)
+    assert text_hits.len() == 1 && text_hits[0].cue_index == 0
+}
+
+// ---- Sidecar discovery -----------------------------------------------------------------
+
+test "sidecars: prefix and candidate paths follow the media path" {
+    let paths = sidecar_paths("/films/My.Movie.2020.mkv")
+    assert paths.len() == 5
+    assert paths[0] == "/films/My.Movie.2020.srt"
+    assert paths[1] == "/films/My.Movie.2020.vtt"
+    assert paths[2] == "/films/My.Movie.2020.ass"
+    assert paths[3] == "/films/My.Movie.2020.ssa"
+    assert paths[4] == "/films/My.Movie.2020.sub"
+    assert sidecar_prefix("/films/My.Movie.2020.mkv") == "/films/My.Movie.2020"
+    assert sidecar_prefix("movie") == "movie"
+    assert sidecar_prefix("/a/.movie") == "/a/.movie"
+    assert sidecar_prefix("/a/.movie.mkv") == "/a/.movie"
+    assert sidecar_prefix("C:\\vids\\Movie.MKV") == "C:\\vids\\Movie"
+    assert sidecar_paths("movie")[0] == "movie.srt"
+    let win = sidecar_paths("C:\\vids\\Movie.MKV")
+    assert win.len() == 5 && win[2] == "C:\\vids\\Movie.ass"
+    assert sidecar_paths("").len() == 0
+    assert sidecar_paths("/films/").len() == 0
+    let alias = sidecar_candidates("/a/b.mkv")
+    assert alias.len() == 5 && alias[0] == "/a/b.srt" && alias[4] == "/a/b.sub"
+    assert sidecar_paths("/a/.movie.mkv")[0] == "/a/.movie.srt"
+}
+
+test "sidecars: pick_sidecar filters, matches case-insensitively and sorts exact-first" {
+    let entries: [str] = [
+        "Movie.en.srt",
+        "Movie.srt",
+        "Movie.forced.ass",
+        "Movie.EN.vtt",
+        "Other.srt",
+        "Movie.mkv",
+        "Movie",
+        "Movie.srt.bak",
+        "Movie.sub",
+        "movie.ass",
+        "Movie.zzz.srt",
+    ]
+    let picked = pick_sidecar(entries, "/films/Movie.mkv")
+    assert picked.len() == 7
+    assert picked[0] == "movie.ass"
+    assert picked[1] == "Movie.srt"
+    assert picked[2] == "Movie.sub"
+    assert picked[3] == "Movie.en.srt"
+    assert picked[4] == "Movie.EN.vtt"
+    assert picked[5] == "Movie.forced.ass"
+    assert picked[6] == "Movie.zzz.srt"
+
+    let no_ext = pick_sidecar(["Film.srt", "Film.en.srt", "Film2.srt", "film.en.ass"], "/vids/Film")
+    assert no_ext.len() == 3
+    assert no_ext[0] == "Film.srt"
+    assert no_ext[1] == "film.en.ass"
+    assert no_ext[2] == "Film.en.srt"
+
+    let dotted_dir = pick_sidecar(["clip.en.srt", "clip.srt"], "/home/me/My.Films/clip.mkv")
+    assert dotted_dir.len() == 2 && dotted_dir[0] == "clip.srt" && dotted_dir[1] == "clip.en.srt"
+
+    let case_stem = pick_sidecar(["Show.S01E01.srt", "show.s01e01.en.vtt"], "/vids/show.s01e01.mkv")
+    assert case_stem.len() == 2
+    assert case_stem[0] == "Show.S01E01.srt"
+    assert case_stem[1] == "show.s01e01.en.vtt"
+
+    let none = pick_sidecar(["Other.srt", "Movie.mkv", "Movie.sup"], "/films/Movie.mkv")
+    assert none.len() == 0
+    assert pick_sidecar(["a.srt"], "").len() == 0
+}
+
+// ---- Filesystem convenience (MemFs) ---------------------------------------------------
+
+test "load_cues: reads SRT/VTT/ASS via Fs and returns None for missing or invalid UTF-8" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/movie.srt", "1\n00:00:01,000 --> 00:00:02,000\nFrom disk\n")?
+        std.sys.write_text("/movie.vtt", "WEBVTT\n\n00:00:03.000 --> 00:00:04.000\nFrom VTT disk\n")?
+        std.sys.write_text("/movie.ass", "[Script Info]\n\n[Events]\nDialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,From ASS disk\n")?
+
+        match load_cues("/movie.srt") {
+            .Some(cues) => {
+                assert cues.len() == 1
+                assert cues[0].text == "From disk"
+                assert near(cues[0].start, 1.0) && near(cues[0].end, 2.0)
+            },
+            .None => assert false,
+        }
+        match load_cues("/movie.vtt") {
+            .Some(cues) => {
+                assert cues.len() == 1 && cues[0].text == "From VTT disk"
+            },
+            .None => assert false,
+        }
+        match load_cues("/movie.ass") {
+            .Some(cues) => {
+                assert cues.len() == 1 && cues[0].text == "From ASS disk"
+            },
+            .None => assert false,
+        }
+        assert load_cues("/missing.srt").is_none()
+
+        let bad: Vec<u8> = [0xFF, 0xFE, 0x00, 0x41]
+        std.sys.Fs.write("/bad.srt", bad)?
+        assert load_cues("/bad.srt").is_none()
+    }
+}
+
+test "load_sidecar: picks first matching sidecar that parses to cues" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/Movie.mkv", "not a subtitle")?
+        std.sys.write_text("/Movie.srt", "1\n00:00:01,000 --> 00:00:02,000\nExact match\n")?
+        std.sys.write_text("/Movie.en.srt", "1\n00:00:03,000 --> 00:00:04,000\nVariant\n")?
+
+        match load_sidecar("/Movie.mkv", ["Movie.mkv", "Movie.en.srt", "Movie.srt", "Other.srt"]) {
+            .Some(cues) => {
+                // Exact sidecar wins over qualified variants despite sort order.
+                assert cues.len() == 1
+                assert cues[0].text == "Exact match"
+            },
+            .None => assert false,
+        }
+
+        // An unreadable or empty exact sidecar falls through to the next pick.
+        std.sys.write_text("/Show.srt", "")?
+        std.sys.write_text("/Show.en.vtt", "WEBVTT\n\n00:00:05.000 --> 00:00:06.000\nFallback\n")?
+        let entries: [str] = ["Show.srt", "Show.en.vtt"]
+        match load_sidecar("/Show.mkv", entries) {
+            .Some(cues) => {
+                assert cues.len() == 1 && cues[0].text == "Fallback"
+            },
+            .None => assert false,
+        }
+        assert load_sidecar("/NoMatch.mkv", entries).is_none()
+    }
+}
+
+test "parse results compose with search and Cue equality" {
+    let text = "1\n00:00:01,000 --> 00:00:02,000\nAlpha beta\n\n2\n00:00:03,000 --> 00:00:04,000\nGamma alpha\n"
+    let cues = parse_srt(text)
+    assert cues == [Cue { start: 1.0, end: 2.0, text: "Alpha beta" }, Cue { start: 3.0, end: 4.0, text: "Gamma alpha" }]
+    let hits = search(cues, "alpha", 10)
+    assert hits.len() == 2
+    assert hits[0].cue_index == 0 && hits[1].cue_index == 1
+    assert near(hits[0].start, 1.0) && near(hits[1].end, 4.0)
+}
