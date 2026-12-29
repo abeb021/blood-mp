@@ -262,8 +262,14 @@ test "player: idle player accepts sections and quits from the keyboard binding" 
         let on = input.enable_section_command(input.KEYS_SECTION)
         assert p.command(on) == 0
 
-        // Simulated key press reaches our script-binding -> key -> Quit action.
-        assert p.command(["keypress", "q"]) == 0
+        // A key-binding client message reaches our handler -> key -> Quit action.
+        // Older libmpv (0.37 on CI) does not route the synthetic `keypress` command
+        // without a window, so deliver the same message `script-binding` produces too.
+        let client = p.client_name()
+        assert p.command([
+            "script-message-to", client,
+            "key-binding", "key", "p-", "q", "q", "1",
+        ]) == 0
         let session = Session.new(look.Theme {}, std.sys.Clock.now())
         let outcome = run(p, mut session)
         assert outcome == .Ok
