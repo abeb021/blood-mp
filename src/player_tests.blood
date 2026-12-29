@@ -556,8 +556,9 @@ test "player: playlist skips a failed entry and plays the remaining last entry" 
         assert outcome == .Ok
         assert session.loaded_any
         assert session.state.playlist_count == 2
-        // Skipped-entry failure is recorded for stderr while playback continues.
+        // Skipped-entry failure is recorded for stderr and the in-window pill.
         assert session.last_error.contains("loading failed")
+        assert session.state.error.contains("loading failed")
     }
 }
 
@@ -659,8 +660,12 @@ test "player: command errors are recorded and cleared on success" {
         let sess = Session.new(look.Theme {}, std.sys.Clock.now())
         assert !sess.execute(p, controller.Action.Next)
         assert sess.last_error.len() > 0
+        assert sess.state.error.len() > 0
+        // An error keeps the controls/error pill visible even after the hide delay.
+        assert sess.want_visible(std.sys.Clock.now() + 60_000_000_000)
         assert !sess.execute(p, controller.Action.TogglePause)
         assert sess.last_error == ""
+        assert sess.state.error == ""
     }
 }
 

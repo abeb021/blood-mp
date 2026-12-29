@@ -743,6 +743,7 @@ pub fn Session.want_visible(s: Session, now_ns: u64) -> bool {
         || s.state.hover_target() != controller.Target.None
         || s.state.paused
         || s.state.buffering
+        || s.state.error != ""
     active || since < delay_ns
 }
 
@@ -862,12 +863,18 @@ pub fn Session.execute(mut s: Session, p: mpv.Player, action: controller.Action)
         .Some(args) => {
             let code = mpv.Player.command(p, args)
             if code < 0 {
-                s.last_error = "mpv command failed: ${mpv.error_text(code)}"
+                let msg = "mpv command failed: ${mpv.error_text(code)}"
+                s.last_error = msg.clone()
+                s.state.error = "Command failed: ${mpv.error_text(code)}"
             } else {
                 s.last_error = ""
+                s.state.error = ""
             }
         }
-        .None => { s.last_error = "" }
+        .None => {
+            s.last_error = ""
+            s.state.error = ""
+        }
     }
     action is .Quit
 }
@@ -1061,6 +1068,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         .Ended(reason) => match reason {
             .Failed(msg) => {
                 s.last_error = msg.clone()
+                s.state.error = "Playback error: ${msg}"
                 if has_playlist_entry(p) {
                     Flow.Continue
                 } else {
