@@ -695,16 +695,18 @@ priv fn lib_cap_text(text: str, max_bytes: u64) -> str {
 }
 
 priv fn lib_sanitize_label(text: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..text.len() {
-        let b = text.byte(i)
+    let data: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..data.len() {
+        let b = data[i]
         if b == '\n' || b == '\r' || b == '\t' {
             out.push_byte(' ')
         } else {
             out.push_byte(b)
         }
     }
-    lib_cap_text(std.text.trim(std.text.from_utf8_lossy(out)), MAX_M3U_TITLE_BYTES)
+    let cleaned = out.into_str() ?? ""
+    lib_cap_text(std.text.trim(cleaned), MAX_M3U_TITLE_BYTES)
 }
 
 priv fn lib_format_seconds(v: f64) -> str {
@@ -902,9 +904,10 @@ pub fn resume_key(path: str) -> str {
 }
 
 priv fn lib_escape_key(key: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..key.len() {
-        let b = key.byte(i)
+    let data: [u8] = key
+    let out = std.bytes.Bytes.with_capacity(key.len() + 8)
+    for i in 0..data.len() {
+        let b = data[i]
         if b == '\\' {
             out.push_str("\\\\")
         } else if b == '\t' {
@@ -917,11 +920,11 @@ priv fn lib_escape_key(key: str) -> str {
             out.push_byte(b)
         }
     }
-    std.text.from_utf8_lossy(out)
+    out.into_str() ?? ""
 }
 
 priv fn lib_unescape_key(text: str) -> str {
-    let out = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.with_capacity(text.len())
     let n = text.len()
     let i = 0
     while i < n {
@@ -945,7 +948,7 @@ priv fn lib_unescape_key(text: str) -> str {
             i += 1
         }
     }
-    std.text.from_utf8_lossy(out)
+    out.into_str() ?? ""
 }
 
 priv fn lib_valid_resume_fields(key: str, position: f64, duration: f64) -> bool {

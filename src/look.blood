@@ -155,12 +155,14 @@ pub fn Ink.fade(ink: Ink, factor: f64) -> Ink {
 /// Normalize `#RRGGBB` or `RRGGBB` (case-insensitive) to upper-case `RRGGBB`.
 pub fn parse_rgb(text: str) -> Option<str> {
     let raw = std.text.trim(text)
-    let body = if raw.starts_with("#") { raw[1..].clone() } else { raw.clone() }
-    let hex = std.text.upper(body)
-    if hex.len() != 6 { return .None }
-    for i in 0..6 {
-        if !std.text.is_ascii_hexdigit(hex.byte(i)) { return .None }
+    let skip: u64 = if raw.starts_with("#") { 1 } else { 0 }
+    if raw.len() - skip != 6 { return .None }
+    let data: [u8] = raw
+    for i in skip..raw.len() {
+        if !std.text.is_ascii_hexdigit(data[i]) { return .None }
     }
+    let hex = std.text.upper(raw[skip..])
+    if hex.len() != 6 { return .None }
     .Some(hex)
 }
 

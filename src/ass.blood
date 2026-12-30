@@ -14,20 +14,31 @@ namespace ass
 /// `AARRGGBB`, whose alpha byte is ignored in favour of separate opacity tags).
 /// Malformed input falls back to black.
 pub fn color(rgb: str) -> str {
-    let hex = rgb_bytes(rgb)
-    "&H${hex[4..6]}${hex[2..4]}${hex[0..2]}&"
+    let raw = std.text.trim(rgb)
+    let skip: u64 = if raw.starts_with("#") { 1 } else { 0 }
+    let n = raw.len() - skip
+    if n != 6 && n != 8 { return "&H000000&" }
+    let data: [u8] = raw
+    for i in skip..raw.len() {
+        if !std.text.is_ascii_hexdigit(data[i]) { return "&H000000&" }
+    }
+    let off: u64 = skip + if n == 8 { 2 } else { 0 }
+    let out = "&H"
+    out.push(std.text.fmt_hex_u64_upper(hex_val(data[off + 4]) * 16 + hex_val(data[off + 5]), 2u64))
+    out.push(std.text.fmt_hex_u64_upper(hex_val(data[off + 2]) * 16 + hex_val(data[off + 3]), 2u64))
+    out.push(std.text.fmt_hex_u64_upper(hex_val(data[off]) * 16 + hex_val(data[off + 1]), 2u64))
+    out.push("&")
+    out
 }
 
-priv fn rgb_bytes(rgb: str) -> str {
-    let raw = std.text.trim(rgb)
-    let body = if raw.starts_with("#") { raw[1..].clone() } else { raw.clone() }
-    let hex = std.text.upper(body)
-    if hex.len() != 6 && hex.len() != 8 { return "000000" }
-    for i in 0..hex.len() {
-        if !std.text.is_ascii_hexdigit(hex.byte(i)) { return "000000" }
+priv fn hex_val(b: u8) -> u64 {
+    if b >= '0' && b <= '9' {
+        (b - '0').to_u64()
+    } else if b >= 'a' && b <= 'f' {
+        (b - 'a' + 10).to_u64()
+    } else {
+        (b - 'A' + 10).to_u64()
     }
-    if hex.len() == 8 { return hex[2..].clone() }
-    hex
 }
 
 /// ASS alpha literal `&HXX&` for opacity 0..1 (0 transparent, 1 opaque).
@@ -37,23 +48,46 @@ pub fn alpha(opacity: f64) -> str {
     "&H${std.text.fmt_hex_u64_upper(t, 2)}&"
 }
 
+/// Append `text` literally to an ASS event body, neutralizing braces, backslash
+/// sequences and control characters. UTF-8 is preserved.
+pub fn push_escape(mut out: std.bytes.Bytes, text: str) {
+    let data: [u8] = text
+    let n = data.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let b = data[i]
+        if b == '\\' || b == '{' || b < ' ' || b == 127 {
+            if i > start { out.push_bytes(data[start..i]) }
+            if b == '\\' {
+                out.push_str("\\\u{2060}")
+            } else if b == '{' {
+                out.push_str("\\{")
+            } else {
+                out.push_str(" ")
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < n { out.push_bytes(data[start..n]) }
+}
+
 /// Make arbitrary text literal inside an ASS event: braces and backslash sequences are
 /// broken up and control characters become spaces. UTF-8 is preserved.
 pub fn escape(text: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        if b == '\\' {
-            out.push_str("\\\u{2060}")
-        } else if b == '{' {
-            out.push_str("\\{")
-        } else if b < ' ' || b == 127 {
-            out.push_str(" ")
-        } else {
-            out.push_byte(b)
-        }
+    if text.len() == 0 { return "" }
+    let data: [u8] = text
+    let needs = for i in 0..data.len() {
+        let b = data[i]
+        if b == '\\' || b == '{' || b < ' ' || b == 127 { break true }
+    } else {
+        false
     }
-    std.text.from_utf8_lossy(out)
+    if !needs { return text.clone() }
+    let out = std.bytes.Bytes.with_capacity(text.len() + 8)
+    push_escape(mut out, text)
+    out.into_str() ?? ""
 }
 
 /// Fixed one-decimal number for ASS coordinates and sizes. NaN/infinity become 0.0 and
@@ -62,6 +96,11 @@ pub fn num(v: f64) -> str {
     if !v.is_finite() { return "0.0" }
     let c = if v > -0.05 && v < 0.05 { 0.0 } else { v }
     std.text.fmt_f64_fixed(c, 1)
+}
+
+/// Append one ASS number without an intermediate string when it stays inline.
+pub fn push_num(mut out: std.bytes.Bytes, v: f64) {
+    out.push_str(num(v))
 }
 
 // ---- Override tags ---------------------------------------------------------------
@@ -75,29 +114,95 @@ pub fn align(anchor: u64) -> str {
 
 pub fn pos(x: f64, y: f64) -> str { "\\pos(${num(x)},${num(y)})" }
 
+/// Append `\pos(x,y)` directly to a byte builder.
+pub fn push_pos(mut out: std.bytes.Bytes, x: f64, y: f64) {
+    out.push_str("\\pos(")
+    out.push_str(num(x))
+    out.push_str(",")
+    out.push_str(num(y))
+    out.push_str(")")
+}
+
 priv fn clean_name(name: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..name.len() {
-        let b = name.byte(i)
+    let data: [u8] = name
+    let dirty = for i in 0..data.len() {
+        let b = data[i]
+        if b == '{' || b == '}' || b == '\\' || b < ' ' || b == 127 { break true }
+    } else {
+        false
+    }
+    if !dirty {
+        let trimmed = std.text.trim(name)
+        if trimmed == name { return name.clone() }
+    }
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    for i in 0..data.len() {
+        let b = data[i]
         if b == '{' || b == '}' || b == '\\' || b < ' ' || b == 127 {
             out.push_str(" ")
         } else {
             out.push_byte(b)
         }
     }
-    let cleaned = std.text.from_utf8_lossy(out)
-    std.text.trim(cleaned)
+    let cleaned = out.into_str() ?? ""
+    std.text.trim(cleaned).clone()
 }
 
 /// Font family tag; empty after cleaning means no tag.
 pub fn font(name: str) -> str {
+    let data: [u8] = name
+    let ok = name.len() > 0 && name == std.text.trim(name)
+    let clean = if ok {
+        for i in 0..data.len() {
+            let b = data[i]
+            if b == '{' || b == '}' || b == '\\' || b < ' ' || b == 127 { break false }
+        } else {
+            true
+        }
+    } else {
+        false
+    }
+    if clean { return "\\fn$name" }
     let n = clean_name(name)
     if n == "" { "" } else { "\\fn$n" }
+}
+
+/// Append a cleaned `\fn` font tag to a byte builder.
+pub fn push_font(mut out: std.bytes.Bytes, name: str) {
+    let data: [u8] = name
+    let ok = name.len() > 0 && name == std.text.trim(name)
+    let clean = if ok {
+        for i in 0..data.len() {
+            let b = data[i]
+            if b == '{' || b == '}' || b == '\\' || b < ' ' || b == 127 { break false }
+        } else {
+            true
+        }
+    } else {
+        false
+    }
+    if clean {
+        out.push_str("\\fn")
+        out.push_str(name)
+        return
+    }
+    let n = clean_name(name)
+    if n != "" {
+        out.push_str("\\fn")
+        out.push_str(n)
+    }
 }
 
 pub fn font_size(size: f64) -> str {
     let s = if size.is_finite() { std.f64.clamp(size, 1.0, 2000.0) } else { 1.0 }
     "\\fs${num(s)}"
+}
+
+/// Append `\fs` size directly to a byte builder.
+pub fn push_font_size(mut out: std.bytes.Bytes, size: f64) {
+    let s = if size.is_finite() { std.f64.clamp(size, 1.0, 2000.0) } else { 1.0 }
+    out.push_str("\\fs")
+    out.push_str(num(s))
 }
 
 pub fn bold(on: bool) -> str { if on { "\\b1" } else { "\\b0" } }
@@ -140,22 +245,39 @@ pub fn block(tags: str) -> str {
 /// Escaped text event body with override tags.
 pub fn text(tags: str, content: str) -> str {
     if content == "" { return "" }
-    let b = block(tags)
-    "$b${escape(content)}"
+    let out = std.bytes.Bytes.with_capacity(tags.len() + content.len() + 8)
+    if tags != "" {
+        out.push_str("{")
+        out.push_str(tags)
+        out.push_str("}")
+    }
+    push_escape(mut out, content)
+    out.into_str() ?? ""
 }
 
 /// A vector drawing event: `{\p1}path{\p0}` (coordinates are OSD pixels).
 pub fn drawing(tags: str, path: str) -> str {
     if path == "" { return "" }
-    let b = block("${tags}\\p1")
-    "$b$path{\\p0}"
+    let out = std.bytes.Bytes.with_capacity(tags.len() + path.len() + 16)
+    out.push_str("{")
+    out.push_str(tags)
+    out.push_str("\\p1}")
+    out.push_str(path)
+    out.push_str("{\\p0}")
+    out.into_str() ?? ""
 }
 
 /// Raw `ass-events` line: override block plus a body that must already be safe ASS.
 pub fn event(tags: str, body: str) -> str {
     if body == "" { return "" }
-    let b = block(tags)
-    "$b$body"
+    let out = std.bytes.Bytes.with_capacity(tags.len() + body.len() + 4)
+    if tags != "" {
+        out.push_str("{")
+        out.push_str(tags)
+        out.push_str("}")
+    }
+    out.push_str(body)
+    out.into_str() ?? ""
 }
 
 /// ASS timestamp `h:mm:ss.cc` from centiseconds (e.g. 150 -> "0:00:01.50").
@@ -180,139 +302,210 @@ pub fn dialogue(layer: u64, start_cs: u64, end_cs: u64, style: str, text: str) -
 
 // ---- Vector drawing paths (for \p1, coordinates in pixels) -----------------------
 
-priv fn pt(mut out: str, x: f64, y: f64) {
-    out.push(" ${num(x)} ${num(y)}")
+priv fn push_pt(mut out: std.bytes.Bytes, x: f64, y: f64) {
+    out.push_str(" ")
+    out.push_str(num(x))
+    out.push_str(" ")
+    out.push_str(num(y))
+}
+
+/// Append a closed axis-aligned rectangle path; false when geometry is invalid.
+pub fn push_rect_path(mut out: std.bytes.Bytes, x: f64, y: f64, w: f64, h: f64) -> bool {
+    if !(w > 0.0) || !(h > 0.0) || !w.is_finite() || !h.is_finite() { return false }
+    if !x.is_finite() || !y.is_finite() { return false }
+    out.push_str("m")
+    push_pt(mut out, x, y)
+    out.push_str(" l")
+    push_pt(mut out, x + w, y)
+    out.push_str(" l")
+    push_pt(mut out, x + w, y + h)
+    out.push_str(" l")
+    push_pt(mut out, x, y + h)
+    out.push_str(" l")
+    push_pt(mut out, x, y)
+    true
 }
 
 /// Closed axis-aligned rectangle path.
 pub fn rect_path(x: f64, y: f64, w: f64, h: f64) -> str {
-    if !(w > 0.0) || !(h > 0.0) || !w.is_finite() || !h.is_finite() { return "" }
-    if !x.is_finite() || !y.is_finite() { return "" }
-    let out = ""
-    out.push("m")
-    pt(mut out, x, y)
-    out.push(" l")
-    pt(mut out, x + w, y)
-    out.push(" l")
-    pt(mut out, x + w, y + h)
-    out.push(" l")
-    pt(mut out, x, y + h)
-    out.push(" l")
-    pt(mut out, x, y)
-    out
+    let out = std.bytes.Bytes.with_capacity(96u64)
+    if !push_rect_path(mut out, x, y, w, h) { return "" }
+    out.into_str() ?? ""
+}
+
+/// Append a closed rounded rectangle path; false when geometry is invalid.
+pub fn push_rounded_rect_path(mut out: std.bytes.Bytes, x: f64, y: f64, w: f64, h: f64, radius: f64) -> bool {
+    if !(w > 0.0) || !(h > 0.0) || !w.is_finite() || !h.is_finite() { return false }
+    if !x.is_finite() || !y.is_finite() { return false }
+    let r = if radius.is_finite() && radius > 0.0 { std.f64.min(radius, std.f64.min(w, h) / 2.0) } else { 0.0 }
+    if r <= 0.05 { return push_rect_path(mut out, x, y, w, h) }
+    let k = r * 0.5522847498
+    out.push_str("m")
+    push_pt(mut out, x + r, y)
+    out.push_str(" l")
+    push_pt(mut out, x + w - r, y)
+    out.push_str(" b")
+    push_pt(mut out, x + w - r + k, y)
+    push_pt(mut out, x + w, y + r - k)
+    push_pt(mut out, x + w, y + r)
+    out.push_str(" l")
+    push_pt(mut out, x + w, y + h - r)
+    out.push_str(" b")
+    push_pt(mut out, x + w, y + h - r + k)
+    push_pt(mut out, x + w - r + k, y + h)
+    push_pt(mut out, x + w - r, y + h)
+    out.push_str(" l")
+    push_pt(mut out, x + r, y + h)
+    out.push_str(" b")
+    push_pt(mut out, x + r - k, y + h)
+    push_pt(mut out, x, y + h - r + k)
+    push_pt(mut out, x, y + h - r)
+    out.push_str(" l")
+    push_pt(mut out, x, y + r)
+    out.push_str(" b")
+    push_pt(mut out, x, y + r - k)
+    push_pt(mut out, x + r - k, y)
+    push_pt(mut out, x + r, y)
+    true
 }
 
 /// Closed rectangle with quarter-circle corners (cubic Bezier approximation);
 /// `radius` is clamped to half the smaller side.
 pub fn rounded_rect_path(x: f64, y: f64, w: f64, h: f64, radius: f64) -> str {
-    if !(w > 0.0) || !(h > 0.0) || !w.is_finite() || !h.is_finite() { return "" }
-    if !x.is_finite() || !y.is_finite() { return "" }
-    let r = if radius.is_finite() && radius > 0.0 { std.f64.min(radius, std.f64.min(w, h) / 2.0) } else { 0.0 }
-    if r <= 0.05 { return rect_path(x, y, w, h) }
-    let k = r * 0.5522847498
-    let out = ""
-    out.push("m")
-    pt(mut out, x + r, y)
-    out.push(" l")
-    pt(mut out, x + w - r, y)
-    out.push(" b")
-    pt(mut out, x + w - r + k, y)
-    pt(mut out, x + w, y + r - k)
-    pt(mut out, x + w, y + r)
-    out.push(" l")
-    pt(mut out, x + w, y + h - r)
-    out.push(" b")
-    pt(mut out, x + w, y + h - r + k)
-    pt(mut out, x + w - r + k, y + h)
-    pt(mut out, x + w - r, y + h)
-    out.push(" l")
-    pt(mut out, x + r, y + h)
-    out.push(" b")
-    pt(mut out, x + r - k, y + h)
-    pt(mut out, x, y + h - r + k)
-    pt(mut out, x, y + h - r)
-    out.push(" l")
-    pt(mut out, x, y + r)
-    out.push(" b")
-    pt(mut out, x, y + r - k)
-    pt(mut out, x + r - k, y)
-    pt(mut out, x + r, y)
-    out
+    let out = std.bytes.Bytes.with_capacity(384u64)
+    if !push_rounded_rect_path(mut out, x, y, w, h, radius) { return "" }
+    out.into_str() ?? ""
+}
+
+/// Append a closed circle path; false when geometry is invalid.
+pub fn push_circle_path(mut out: std.bytes.Bytes, cx: f64, cy: f64, radius: f64) -> bool {
+    if !(radius > 0.0) || !radius.is_finite() || !cx.is_finite() || !cy.is_finite() { return false }
+    let k = radius * 0.5522847498
+    out.push_str("m")
+    push_pt(mut out, cx + radius, cy)
+    out.push_str(" b")
+    push_pt(mut out, cx + radius, cy + k)
+    push_pt(mut out, cx + k, cy + radius)
+    push_pt(mut out, cx, cy + radius)
+    out.push_str(" b")
+    push_pt(mut out, cx - k, cy + radius)
+    push_pt(mut out, cx - radius, cy + k)
+    push_pt(mut out, cx - radius, cy)
+    out.push_str(" b")
+    push_pt(mut out, cx - radius, cy - k)
+    push_pt(mut out, cx - k, cy - radius)
+    push_pt(mut out, cx, cy - radius)
+    out.push_str(" b")
+    push_pt(mut out, cx + k, cy - radius)
+    push_pt(mut out, cx + radius, cy - k)
+    push_pt(mut out, cx + radius, cy)
+    true
 }
 
 /// Closed circle path (four cubic Bezier arcs).
 pub fn circle_path(cx: f64, cy: f64, radius: f64) -> str {
-    if !(radius > 0.0) || !radius.is_finite() || !cx.is_finite() || !cy.is_finite() { return "" }
-    let k = radius * 0.5522847498
-    let out = ""
-    out.push("m")
-    pt(mut out, cx + radius, cy)
-    out.push(" b")
-    pt(mut out, cx + radius, cy + k)
-    pt(mut out, cx + k, cy + radius)
-    pt(mut out, cx, cy + radius)
-    out.push(" b")
-    pt(mut out, cx - k, cy + radius)
-    pt(mut out, cx - radius, cy + k)
-    pt(mut out, cx - radius, cy)
-    out.push(" b")
-    pt(mut out, cx - radius, cy - k)
-    pt(mut out, cx - k, cy - radius)
-    pt(mut out, cx, cy - radius)
-    out.push(" b")
-    pt(mut out, cx + k, cy - radius)
-    pt(mut out, cx + radius, cy - k)
-    pt(mut out, cx + radius, cy)
-    out
+    let out = std.bytes.Bytes.with_capacity(384u64)
+    if !push_circle_path(mut out, cx, cy, radius) { return "" }
+    out.into_str() ?? ""
+}
+
+/// Append a closed polygon path through at least three points.
+pub fn push_polygon_path(mut out: std.bytes.Bytes, points: [(f64, f64)]) -> bool {
+    if points.len() < 3 { return false }
+    for p in points {
+        if !p.0.is_finite() || !p.1.is_finite() { return false }
+    }
+    out.push_str("m")
+    push_pt(mut out, points[0].0, points[0].1)
+    for i in 1..points.len() {
+        out.push_str(" l")
+        push_pt(mut out, points[i].0, points[i].1)
+    }
+    out.push_str(" l")
+    push_pt(mut out, points[0].0, points[0].1)
+    true
 }
 
 /// Closed polygon through at least three points.
 pub fn polygon_path(points: Vec<(f64, f64)>) -> str {
     if points.len() < 3 { return "" }
-    for p in points {
-        if !p.0.is_finite() || !p.1.is_finite() { return "" }
+    let out = std.bytes.Bytes.with_capacity(points.len() * 32 + 64)
+    if !push_polygon_path(mut out, points) { return "" }
+    out.into_str() ?? ""
+}
+
+/// Append a closed triangle path.
+pub fn push_triangle_path(mut out: std.bytes.Bytes, ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64) -> bool {
+    if !ax.is_finite() || !ay.is_finite() || !bx.is_finite() || !by.is_finite()
+        || !cx.is_finite() || !cy.is_finite()
+    {
+        return false
     }
-    let out = ""
-    out.push("m")
-    pt(mut out, points[0].0, points[0].1)
-    for i in 1..points.len() {
-        out.push(" l")
-        pt(mut out, points[i].0, points[i].1)
-    }
-    out.push(" l")
-    pt(mut out, points[0].0, points[0].1)
-    out
+    out.push_str("m")
+    push_pt(mut out, ax, ay)
+    out.push_str(" l")
+    push_pt(mut out, bx, by)
+    out.push_str(" l")
+    push_pt(mut out, cx, cy)
+    out.push_str(" l")
+    push_pt(mut out, ax, ay)
+    true
 }
 
 /// Closed triangle.
 pub fn triangle_path(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64) -> str {
-    let pts: Vec<(f64, f64)> = [(ax, ay), (bx, by), (cx, cy)]
-    polygon_path(pts)
+    let out = std.bytes.Bytes.with_capacity(128u64)
+    if !push_triangle_path(mut out, ax, ay, bx, by, cx, cy) { return "" }
+    out.into_str() ?? ""
+}
+
+/// Append a thick straight line segment as a filled quad; false when invalid.
+pub fn push_line_path(mut out: std.bytes.Bytes, x1: f64, y1: f64, x2: f64, y2: f64, width: f64) -> bool {
+    if !(width > 0.0) || !width.is_finite() { return false }
+    if !x1.is_finite() || !y1.is_finite() || !x2.is_finite() || !y2.is_finite() { return false }
+    let dx = x2 - x1
+    let dy = y2 - y1
+    let len = std.f64.hypot(dx, dy)
+    if !(len > 0.0) { return false }
+    let nx = -dy / len * width * 0.5
+    let ny = dx / len * width * 0.5
+    out.push_str("m")
+    push_pt(mut out, x1 + nx, y1 + ny)
+    out.push_str(" l")
+    push_pt(mut out, x2 + nx, y2 + ny)
+    out.push_str(" l")
+    push_pt(mut out, x2 - nx, y2 - ny)
+    out.push_str(" l")
+    push_pt(mut out, x1 - nx, y1 - ny)
+    out.push_str(" l")
+    push_pt(mut out, x1 + nx, y1 + ny)
+    true
 }
 
 /// A thick straight line segment as a filled quad; handy for icons.
 pub fn line_path(x1: f64, y1: f64, x2: f64, y2: f64, width: f64) -> str {
-    if !(width > 0.0) || !width.is_finite() { return "" }
-    if !x1.is_finite() || !y1.is_finite() || !x2.is_finite() || !y2.is_finite() { return "" }
-    let dx = x2 - x1
-    let dy = y2 - y1
-    let len = std.f64.hypot(dx, dy)
-    if !(len > 0.0) { return "" }
-    let nx = -dy / len * width * 0.5
-    let ny = dx / len * width * 0.5
-    let pts: Vec<(f64, f64)> = [
-        (x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny), (x1 - nx, y1 - ny),
-    ]
-    polygon_path(pts)
+    let out = std.bytes.Bytes.with_capacity(160u64)
+    if !push_line_path(mut out, x1, y1, x2, y2, width) { return "" }
+    out.into_str() ?? ""
 }
 
 /// Join non-empty subpaths with a space so they draw as one shape.
 pub fn paths(parts: Vec<str>) -> str {
-    let out = ""
-    for i in 0..parts.len() {
-        if parts[i] == "" { continue }
-        if out != "" { out.push(" ") }
-        out.push(parts[i].clone())
+    let total: u64 = 0
+    let count: u64 = 0
+    for p in parts {
+        if p == "" { continue }
+        total += p.len()
+        count += 1
     }
-    out
+    if count == 0 { return "" }
+    let out = std.bytes.Bytes.with_capacity(total + count - 1)
+    let wrote = false
+    for p in parts {
+        if p == "" { continue }
+        if wrote { out.push_str(" ") }
+        out.push_str(p)
+        wrote = true
+    }
+    out.into_str() ?? ""
 }

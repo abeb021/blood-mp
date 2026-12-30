@@ -257,9 +257,21 @@ pub fn open_raw(options: [(str, str)], inputs: [std.bytes.Bytes]) -> Result<mpv.
 // Pure mapping helpers
 // ---------------------------------------------------------------------------
 
+priv fn eq_ascii_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let ad: [u8] = a
+    let bd: [u8] = b
+    for i in 0..ad.len() {
+        let x = if ad[i] >= 'A' && ad[i] <= 'Z' { ad[i] + 32 } else { ad[i] }
+        let y = if bd[i] >= 'A' && bd[i] <= 'Z' { bd[i] + 32 } else { bd[i] }
+        if x != y { return false }
+    }
+    true
+}
+
 pub fn parse_flag(value: str) -> bool {
-    let v = std.text.lower(std.text.trim(value))
-    v == "yes" || v == "true" || v == "on" || v == "1"
+    let v = std.text.trim(value)
+    eq_ascii_ci(v, "yes") || eq_ascii_ci(v, "true") || eq_ascii_ci(v, "on") || eq_ascii_ci(v, "1")
 }
 
 /// Maximum bytes kept from the observed `media-title` property.
@@ -301,7 +313,7 @@ pub struct TrackList {
 }
 
 priv fn track_list_inner(text: str) -> Option<TrackList> fails { std.json.Bad } {
-    let bytes = std.bytes.of_str(text)
+    let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
     let .Some(c) = scan.next_doc()? else { return .None }
     if !scan.at_end() { return .None }
@@ -675,6 +687,40 @@ pub fn loop_restart_time(cue: subtitles.Cue) -> f64 {
     subtitles.replay_start(cue)
 }
 
+priv fn apply_mouse_pos(mut s: controller.State, m: input.MousePos) -> bool {
+    let old_x = s.x
+    let old_y = s.y
+    let old_hovered = s.hovered
+    let old_pressed = s.pressed
+    let old_press_video = s.press_video
+    let valid = m.x >= 0.0 && m.y >= 0.0
+    if valid { s.pointer(m.x, m.y) }
+    if m.hovered && valid {
+        s.set_hovered(true)
+    } else if s.pressed == controller.Target.None {
+        s.leave()
+    } else {
+        // A drag keeps ownership of the pointer even if mpv reports the
+        // pointer outside the window; do not cancel the held control.
+        s.set_hovered(false)
+    }
+    s.x != old_x || s.y != old_y || s.hovered != old_hovered
+        || s.pressed != old_pressed || s.press_video != old_press_video
+}
+
+/// Predict whether `apply_mouse_pos` would change any state field, without
+/// allocating a layout for hit-testing when a repeated observation is a no-op.
+priv fn mouse_pos_changes(s: controller.State, m: input.MousePos) -> bool {
+    let valid = m.x >= 0.0 && m.y >= 0.0
+    if m.hovered && valid {
+        return s.x != m.x || s.y != m.y || !s.hovered
+    }
+    if s.pressed == controller.Target.None {
+        return s.x != -1.0 || s.y != -1.0 || s.hovered || s.press_video
+    }
+    s.hovered
+}
+
 /// Apply a `FORMAT_STRING` property change to the controller state.
 /// Returns true when a state field changed.
 pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
@@ -689,9 +735,10 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
         s.muted = on
         changed
     } else if token == TOK_MEDIA_TITLE {
+        if value.len() <= MAX_MEDIA_TITLE_BYTES && value == s.title { return false }
         let capped = input.cap_text(value, MAX_MEDIA_TITLE_BYTES)
         let changed = s.title != capped
-        s.title = capped
+        if changed { s.title = capped }
         changed
     } else if token == TOK_FULLSCREEN {
         let on = parse_flag(value)
@@ -709,26 +756,7 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
         changed
     } else if token == TOK_MOUSE_POS {
         match input.parse_mouse_pos(value) {
-            .Some(m) => {
-                let old_x = s.x
-                let old_y = s.y
-                let old_hovered = s.hovered
-                let old_pressed = s.pressed
-                let old_press_video = s.press_video
-                let valid = m.x >= 0.0 && m.y >= 0.0
-                if valid { s.pointer(m.x, m.y) }
-                if m.hovered && valid {
-                    s.set_hovered(true)
-                } else if s.pressed == controller.Target.None {
-                    s.leave()
-                } else {
-                    // A drag keeps ownership of the pointer even if mpv reports the
-                    // pointer outside the window; do not cancel the held control.
-                    s.set_hovered(false)
-                }
-                s.x != old_x || s.y != old_y || s.hovered != old_hovered
-                    || s.pressed != old_pressed || s.press_video != old_press_video
-            }
+            .Some(m) => apply_mouse_pos(mut s, m),
             .None => false,
         }
     } else if token == TOK_OSD_DIMENSIONS {
@@ -1247,7 +1275,7 @@ pub fn split_artists(raw: str) -> Vec<str> {
 }
 
 priv fn metadata_inner(text: str) -> Option<MediaMetadata> fails { std.json.Bad } {
-    let bytes = std.bytes.of_str(text)
+    let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
     let .Some(c) = scan.next_doc()? else { return .None }
     if !scan.at_end() { return .None }
@@ -1820,10 +1848,10 @@ priv fn controls_active(s: Session) -> bool {
         || s.state.resume_prompt
         || s.state.idle
         || s.state.pressed != controller.Target.None
-        || s.state.hover_target() != controller.Target.None
         || s.state.paused
         || s.state.buffering
         || s.state.error != ""
+        || s.state.hover_target() != controller.Target.None
 }
 
 /// Modal/overlay UI that must be visible even when controls never auto-show.
@@ -1850,14 +1878,11 @@ pub fn Session.want_visible(s: Session, now_ns: u64) -> bool {
     if s.hidden_by_user {
         return false
     }
-    let vis = std.text.lower(std.text.trim(s.state.visibility))
-    if vis == "never" {
+    let vis = std.text.trim(s.state.visibility)
+    if eq_ascii_ci(vis, "never") {
         return modal_ui_active(s)
     }
-    if vis == "always" {
-        return true
-    }
-    if controls_active(s) {
+    if eq_ascii_ci(vis, "always") {
         return true
     }
     if s.startup_hidden {
@@ -1865,7 +1890,10 @@ pub fn Session.want_visible(s: Session, now_ns: u64) -> bool {
     }
     let delay_ns = hide_delay_ns(s)
     let since = if now_ns >= s.last_activity_ns { now_ns - s.last_activity_ns } else { 0 }
-    since < delay_ns
+    if since < delay_ns {
+        return true
+    }
+    controls_active(s)
 }
 
 // ---------------------------------------------------------------------------
@@ -2473,15 +2501,16 @@ pub fn Session.handle_text(mut s: Session, token: u64, value: str, now_ns: u64) 
                 if wake {
                     s.touch(now_ns)
                 }
+                if !mouse_pos_changes(s.state, m) { return }
+                let was_hovered = s.state.hovered
+                let was_target = if s.state.shown() { s.state.hover_target() } else { controller.Target.None }
+                let was_pressed = s.state.pressed
+                let changed = apply_mouse_pos(mut s.state, m)
+                if changed {
+                    mark_pointer_dirty(mut s, was_hovered, was_target, was_pressed)
+                }
             }
             .None => {}
-        }
-        let was_hovered = s.state.hovered
-        let was_target = if s.state.shown() { s.state.hover_target() } else { controller.Target.None }
-        let was_pressed = s.state.pressed
-        let changed = apply_text(mut s.state, token, value)
-        if changed {
-            mark_pointer_dirty(mut s, was_hovered, was_target, was_pressed)
         }
         return
     }

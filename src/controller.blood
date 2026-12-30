@@ -1023,6 +1023,17 @@ pub fn State.layout(s: State) -> Layout {
     if !(u > 0.0) { return Layout { w, h, scale: 0.0 } }
     let th = s.theme.clone()
     sanitize_theme(mut th)
+    layout_with(s, th, true)
+}
+
+/// Layout using an already-sanitized theme. `include_spots` skips building
+/// hit-test vectors when the caller (e.g. drawing without a hovered pointer)
+/// only needs geometry.
+priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
+    let w = if s.w > 0.0 && s.w.is_finite() { s.w } else { 0.0 }
+    let h = if s.h > 0.0 && s.h.is_finite() { s.h } else { 0.0 }
+    let u = th.scale_for(w, h)
+    if !(u > 0.0) { return Layout { w, h, scale: 0.0 } }
     let margin = margin_for(th, u, w, h)
 
     let idle_panel = Rect {}
@@ -1066,15 +1077,17 @@ pub fn State.layout(s: State) -> Layout {
             prompt_panel = pp
             prompt_input = pi
         }
-        let spots: Vec<Spot> = []
-        if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
-            spots.push(Spot { target: Target.Panel, rect: prompt_panel })
-        }
-        if idle_open.w > 0.0 && idle_open.h > 0.0 {
-            spots.push(Spot { target: Target.Open, rect: idle_open })
-        }
-        if idle_panel.w > 0.0 && idle_panel.h > 0.0 {
-            spots.push(Spot { target: Target.Panel, rect: idle_panel })
+        let spots: Vec<Spot> = Vec.with_capacity<Spot>(if include_spots { 3 } else { 0 })
+        if include_spots {
+            if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
+                spots.push(Spot { target: Target.Panel, rect: prompt_panel })
+            }
+            if idle_open.w > 0.0 && idle_open.h > 0.0 {
+                spots.push(Spot { target: Target.Open, rect: idle_open })
+            }
+            if idle_panel.w > 0.0 && idle_panel.h > 0.0 {
+                spots.push(Spot { target: Target.Panel, rect: idle_panel })
+            }
         }
         return Layout {
             w,
@@ -1299,6 +1312,7 @@ pub fn State.layout(s: State) -> Layout {
                 let rx = panel.x + ppad * 0.5
                 let rw = std.f64.max(pw - ppad, 0.0)
                 let rows_y = panel.y + ppad + header_h
+                rows = Vec.with_capacity<Spot>(visible)
                 for i in 0..visible {
                     let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
                     rows.push(Spot { target: Target.Row(row_first.saturating_add(i)), rect: rr })
@@ -1357,6 +1371,7 @@ pub fn State.layout(s: State) -> Layout {
                 let rx = settings_panel.x + ppad * 0.5
                 let rw = std.f64.max(sw - ppad, 0.0)
                 let rows_y = settings_panel.y + ppad + header_h
+                settings_rows = Vec.with_capacity<Spot>(visible)
                 for i in 0..visible {
                     let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
                     settings_rows.push(Spot { target: Target.SettingRow(settings_row_first.saturating_add(i)), rect: rr })
@@ -1418,6 +1433,7 @@ pub fn State.layout(s: State) -> Layout {
                 let rx = tracks_panel.x + ppad * 0.5
                 let rw = std.f64.max(tw - ppad, 0.0)
                 let rows_y = tracks_panel.y + ppad + header_h
+                tracks_rows = Vec.with_capacity<Spot>(visible)
                 for i in 0..visible {
                     let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
                     tracks_rows.push(Spot { target: Target.TrackRow(tracks_row_first.saturating_add(i)), rect: rr })
@@ -1488,6 +1504,7 @@ pub fn State.layout(s: State) -> Layout {
                 }
                 let rx = study_panel.x + ppad * 0.5
                 let rw = std.f64.max(sw - ppad, 0.0)
+                study_rows = Vec.with_capacity<Spot>(visible)
                 for i in 0..visible {
                     let rr = Rect { x: rx, y: cursor_y + i.to_f64() * rh, w: rw, h: rh }
                     study_rows.push(Spot { target: Target.StudyRow(study_row_first.saturating_add(i)), rect: rr })
@@ -1595,6 +1612,8 @@ pub fn State.layout(s: State) -> Layout {
 
     // ---- Hit spots (topmost first) ---------------------------------------------------
     let spots: Vec<Spot> = []
+    if include_spots {
+    spots = Vec.with_capacity<Spot>(12 + rows.len() + settings_rows.len() + tracks_rows.len() + study_rows.len())
     if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
         spots.push(Spot { target: Target.Panel, rect: prompt_panel })
     }
@@ -1666,6 +1685,7 @@ pub fn State.layout(s: State) -> Layout {
     }
     if dock.w > 0.0 && dock.h > 0.0 {
         spots.push(Spot { target: Target.Bar, rect: dock })
+    }
     }
 
     Layout {
@@ -1761,6 +1781,10 @@ pub fn hit(s: State, x: f64, y: f64) -> Target {
 /// Target under the stored pointer when `hovered` is true.
 pub fn State.hover_target(s: State) -> Target {
     if !s.hovered || !s.shown() { return Target.None }
+    if !(s.w > 0.0) || !(s.h > 0.0) || !s.w.is_finite() || !s.h.is_finite() { return Target.None }
+    if !s.x.is_finite() || !s.y.is_finite() || s.x < 0.0 || s.y < 0.0 || s.x >= s.w || s.y >= s.h {
+        return Target.None
+    }
     hit_layout(s.layout(), s.x, s.y)
 }
 
@@ -2166,23 +2190,61 @@ pub fn speed_label(speed: f64) -> str {
 
 // ---- Drawing helpers ---------------------------------------------------------------
 
-priv fn emit_shape(mut out: str, fade: f64, ink: look.Ink, opacity: f64, extra: str, path: str) {
-    if path == "" { return }
+priv fn push_shape_open(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, extra: str) -> bool {
     let amount = look.clamp01(ink.opacity * look.clamp01(opacity * fade))
-    if amount <= 0.0 { return }
-    let tags = "${ass.reset()}\\an7\\pos(0,0)\\q2${ass.border(0.0)}${ass.shadow(0.0)}${ass.primary(ink.rgb)}${ass.primary_alpha(amount)}$extra"
-    out.push(ass.drawing(tags, path))
-    out.push("\n")
+    if amount <= 0.0 { return false }
+    out.push_str("{")
+    out.push_str(ass.reset())
+    out.push_str("\\an7\\pos(0,0)\\q2\\bord0.0\\shad0.0")
+    out.push_str(ass.primary(ink.rgb))
+    out.push_str(ass.primary_alpha(amount))
+    out.push_str(extra)
+    out.push_str("\\p1}")
+    true
 }
 
-priv fn emit_text(mut out: str, s: State, fade: f64, x: f64, y: f64, anchor: u64, size: f64, ink: look.Ink, opacity: f64, bold: bool, mono: bool, content: str) {
+priv fn push_shape_close(mut out: std.bytes.Bytes) {
+    out.push_str("{\\p0}\n")
+}
+
+priv fn emit_rounded_shape(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, extra: str, x: f64, y: f64, w: f64, h: f64, radius: f64) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, extra) { return }
+    if !ass.push_rounded_rect_path(mut out, x, y, w, h, radius) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_circle_shape(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, extra: str, cx: f64, cy: f64, radius: f64) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, extra) { return }
+    if !ass.push_circle_path(mut out, cx, cy, radius) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_text(mut out: std.bytes.Bytes, s: State, fade: f64, x: f64, y: f64, anchor: u64, size: f64, ink: look.Ink, opacity: f64, bold: bool, mono: bool, content: str) {
     if content == "" { return }
     let amount = look.clamp01(ink.opacity * look.clamp01(opacity * fade))
     if amount <= 0.0 { return }
     let family = if mono { s.theme.mono } else { s.theme.font }
-    let tags = "${ass.reset()}${ass.align(anchor)}${ass.pos(x, y)}\\q2${ass.border(0.0)}${ass.shadow(0.0)}${ass.font(family)}${ass.font_size(size)}${ass.bold(bold)}${ass.primary(ink.rgb)}${ass.primary_alpha(amount)}"
-    out.push(ass.event(tags, ass.text("", content)))
-    out.push("\n")
+    out.push_str("{")
+    out.push_str(ass.reset())
+    out.push_str(ass.align(anchor))
+    ass.push_pos(mut out, x, y)
+    out.push_str("\\q2\\bord0.0\\shad0.0")
+    ass.push_font(mut out, family)
+    ass.push_font_size(mut out, size)
+    out.push_str(if bold { "\\b1" } else { "\\b0" })
+    out.push_str(ass.primary(ink.rgb))
+    out.push_str(ass.primary_alpha(amount))
+    out.push_str("}")
+    ass.push_escape(mut out, content)
+    out.push_str("\n")
 }
 
 /// Truncated playlist row label without cloning the full title first.
@@ -2258,36 +2320,73 @@ priv fn fit_input_text(text: str, size: f64, room: f64) -> str {
     "$body$cursor"
 }
 
-priv fn emit_panel_surface(mut out: str, r: Rect, th: look.Theme, u: f64, fade: f64, radius: f64) {
+priv fn emit_panel_surface(mut out: std.bytes.Bytes, r: Rect, th: look.Theme, u: f64, fade: f64, radius: f64) {
     if r.w <= 0.0 || r.h <= 0.0 { return }
-    emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(r.x, r.y + 3.0 * u, r.w, r.h, radius))
-    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(r.x - 1.0 * u, r.y - 1.0 * u, r.w + 2.0 * u, r.h + 2.0 * u, radius + 1.0 * u))
-    emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(r.x, r.y, r.w, r.h, radius))
+    emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), r.x, r.y + 3.0 * u, r.w, r.h, radius)
+    emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", r.x - 1.0 * u, r.y - 1.0 * u, r.w + 2.0 * u, r.h + 2.0 * u, radius + 1.0 * u)
+    emit_rounded_shape(mut out, fade, th.panel, 1.0, "", r.x, r.y, r.w, r.h, radius)
 }
 
-priv fn icon_play(cx: f64, cy: f64, u: f64, paused: bool) -> str {
+priv fn append_rounded(mut out: std.bytes.Bytes, wrote: bool, x: f64, y: f64, w: f64, h: f64, radius: f64) -> bool {
+    let mark = out.len()
+    if wrote { out.push_str(" ") }
+    if ass.push_rounded_rect_path(mut out, x, y, w, h, radius) { return true }
+    out.resize(mark, 0u8)
+    wrote
+}
+
+priv fn append_circle(mut out: std.bytes.Bytes, wrote: bool, cx: f64, cy: f64, radius: f64) -> bool {
+    let mark = out.len()
+    if wrote { out.push_str(" ") }
+    if ass.push_circle_path(mut out, cx, cy, radius) { return true }
+    out.resize(mark, 0u8)
+    wrote
+}
+
+priv fn append_triangle(mut out: std.bytes.Bytes, wrote: bool, ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64) -> bool {
+    let mark = out.len()
+    if wrote { out.push_str(" ") }
+    if ass.push_triangle_path(mut out, ax, ay, bx, by, cx, cy) { return true }
+    out.resize(mark, 0u8)
+    wrote
+}
+
+priv fn append_line(mut out: std.bytes.Bytes, wrote: bool, x1: f64, y1: f64, x2: f64, y2: f64, width: f64) -> bool {
+    let mark = out.len()
+    if wrote { out.push_str(" ") }
+    if ass.push_line_path(mut out, x1, y1, x2, y2, width) { return true }
+    out.resize(mark, 0u8)
+    wrote
+}
+
+priv fn push_icon_play(mut out: std.bytes.Bytes, cx: f64, cy: f64, u: f64, paused: bool) -> bool {
     if paused {
-        ass.triangle_path(cx - 6.0 * u, cy - 7.5 * u, cx + 6.5 * u, cy, cx - 6.0 * u, cy + 7.5 * u)
-    } else {
-        let a = ass.rounded_rect_path(cx - 6.0 * u, cy - 7.5 * u, 4.0 * u, 15.0 * u, 1.2 * u)
-        let b = ass.rounded_rect_path(cx + 2.0 * u, cy - 7.5 * u, 4.0 * u, 15.0 * u, 1.2 * u)
-        ass.paths([a, b])
+        return ass.push_triangle_path(mut out, cx - 6.0 * u, cy - 7.5 * u, cx + 6.5 * u, cy, cx - 6.0 * u, cy + 7.5 * u)
     }
+    let wrote = false
+    wrote = append_rounded(mut out, wrote, cx - 6.0 * u, cy - 7.5 * u, 4.0 * u, 15.0 * u, 1.2 * u)
+    wrote = append_rounded(mut out, wrote, cx + 2.0 * u, cy - 7.5 * u, 4.0 * u, 15.0 * u, 1.2 * u)
+    wrote
+}
+
+priv fn push_icon_skip(mut out: std.bytes.Bytes, cx: f64, cy: f64, u: f64, dir: f64) -> bool {
+    let wrote = if dir > 0.0 {
+        ass.push_triangle_path(mut out, cx - 4.5 * u, cy - 6.5 * u, cx + 3.5 * u, cy, cx - 4.5 * u, cy + 6.5 * u)
+    } else {
+        ass.push_triangle_path(mut out, cx + 4.5 * u, cy - 6.5 * u, cx - 3.5 * u, cy, cx + 4.5 * u, cy + 6.5 * u)
+    }
+    let bx = if dir > 0.0 { cx + 4.5 * u } else { cx - 6.9 * u }
+    append_rounded(mut out, wrote, bx, cy - 6.5 * u, 2.4 * u, 13.0 * u, 1.0 * u)
 }
 
 priv fn icon_skip(cx: f64, cy: f64, u: f64, dir: f64) -> str {
-    let tri = if dir > 0.0 {
-        ass.triangle_path(cx - 4.5 * u, cy - 6.5 * u, cx + 3.5 * u, cy, cx - 4.5 * u, cy + 6.5 * u)
-    } else {
-        ass.triangle_path(cx + 4.5 * u, cy - 6.5 * u, cx - 3.5 * u, cy, cx + 4.5 * u, cy + 6.5 * u)
-    }
-    let bx = if dir > 0.0 { cx + 4.5 * u } else { cx - 6.9 * u }
-    let bar = ass.rounded_rect_path(bx, cy - 6.5 * u, 2.4 * u, 13.0 * u, 1.0 * u)
-    ass.paths([tri, bar])
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    let _ = push_icon_skip(mut out, cx, cy, u, dir)
+    out.into_str() ?? ""
 }
 
-priv fn icon_speaker(cx: f64, cy: f64, u: f64, muted: bool) -> str {
-    let body: Vec<(f64, f64)> = [
+priv fn push_icon_speaker(mut out: std.bytes.Bytes, cx: f64, cy: f64, u: f64, muted: bool) -> bool {
+    let body: [(f64, f64)] = [
         (cx - 7.5 * u, cy - 2.5 * u),
         (cx - 4.5 * u, cy - 2.5 * u),
         (cx - 0.5 * u, cy - 6.5 * u),
@@ -2295,21 +2394,21 @@ priv fn icon_speaker(cx: f64, cy: f64, u: f64, muted: bool) -> str {
         (cx - 4.5 * u, cy + 2.5 * u),
         (cx - 7.5 * u, cy + 2.5 * u),
     ]
-    let parts: Vec<str> = [ass.polygon_path(body)]
+    let wrote = ass.push_polygon_path(mut out, body)
     if muted {
-        parts.push(ass.line_path(cx + 2.5 * u, cy - 3.5 * u, cx + 8.0 * u, cy + 3.5 * u, 1.8 * u))
-        parts.push(ass.line_path(cx + 2.5 * u, cy + 3.5 * u, cx + 8.0 * u, cy - 3.5 * u, 1.8 * u))
+        wrote = append_line(mut out, wrote, cx + 2.5 * u, cy - 3.5 * u, cx + 8.0 * u, cy + 3.5 * u, 1.8 * u)
+        wrote = append_line(mut out, wrote, cx + 2.5 * u, cy + 3.5 * u, cx + 8.0 * u, cy - 3.5 * u, 1.8 * u)
     } else {
-        parts.push(ass.line_path(cx + 2.5 * u, cy - 3.2 * u, cx + 5.5 * u, cy, 1.7 * u))
-        parts.push(ass.line_path(cx + 5.5 * u, cy, cx + 2.5 * u, cy + 3.2 * u, 1.7 * u))
-        parts.push(ass.line_path(cx + 5.5 * u, cy - 5.6 * u, cx + 8.8 * u, cy, 1.7 * u))
-        parts.push(ass.line_path(cx + 8.8 * u, cy, cx + 5.5 * u, cy + 5.6 * u, 1.7 * u))
+        wrote = append_line(mut out, wrote, cx + 2.5 * u, cy - 3.2 * u, cx + 5.5 * u, cy, 1.7 * u)
+        wrote = append_line(mut out, wrote, cx + 5.5 * u, cy, cx + 2.5 * u, cy + 3.2 * u, 1.7 * u)
+        wrote = append_line(mut out, wrote, cx + 5.5 * u, cy - 5.6 * u, cx + 8.8 * u, cy, 1.7 * u)
+        wrote = append_line(mut out, wrote, cx + 8.8 * u, cy, cx + 5.5 * u, cy + 5.6 * u, 1.7 * u)
     }
-    ass.paths(parts)
+    wrote
 }
 
-priv fn icon_fullscreen(cx: f64, cy: f64, u: f64, fullscreen: bool) -> str {
-    let parts: Vec<str> = []
+priv fn push_icon_fullscreen(mut out: std.bytes.Bytes, cx: f64, cy: f64, u: f64, fullscreen: bool) -> bool {
+    let wrote = false
     // Not fullscreen: outward-facing corners (enter). Fullscreen: corners pulled in (exit).
     let corner_at = if fullscreen { 2.0 } else { 6.0 }
     let arm_at = if fullscreen { 6.0 } else { 2.0 }
@@ -2317,36 +2416,96 @@ priv fn icon_fullscreen(cx: f64, cy: f64, u: f64, fullscreen: bool) -> str {
         for sy in [-1.0f64, 1.0] {
             let px = cx + sx * corner_at * u
             let py = cy + sy * corner_at * u
-            parts.push(ass.line_path(px, py, cx + sx * arm_at * u, py, 1.9 * u))
-            parts.push(ass.line_path(px, py, px, cy + sy * arm_at * u, 1.9 * u))
+            wrote = append_line(mut out, wrote, px, py, cx + sx * arm_at * u, py, 1.9 * u)
+            wrote = append_line(mut out, wrote, px, py, px, cy + sy * arm_at * u, 1.9 * u)
         }
     }
-    ass.paths(parts)
+    wrote
 }
 
-priv fn icon_menu(cx: f64, cy: f64, u: f64) -> str {
-    let parts: Vec<str> = []
+priv fn push_icon_menu(mut out: std.bytes.Bytes, cx: f64, cy: f64, u: f64) -> bool {
+    let wrote = false
     for off in [-4.5f64, 0.0, 4.5] {
-        parts.push(ass.rounded_rect_path(cx - 6.5 * u, cy + (off - 1.0) * u, 13.0 * u, 2.0 * u, 1.0 * u))
+        wrote = append_rounded(mut out, wrote, cx - 6.5 * u, cy + (off - 1.0) * u, 13.0 * u, 2.0 * u, 1.0 * u)
     }
-    ass.paths(parts)
+    wrote
 }
 
 /// Simple sliders icon (three horizontal rails with knobs) for settings.
-priv fn icon_settings(cx: f64, cy: f64, u: f64) -> str {
-    let parts: Vec<str> = []
+priv fn push_icon_settings(mut out: std.bytes.Bytes, cx: f64, cy: f64, u: f64) -> bool {
+    let wrote = false
     for off in [-4.5f64, 0.0, 4.5] {
-        parts.push(ass.line_path(cx - 6.5 * u, cy + off * u, cx + 6.5 * u, cy + off * u, 1.7 * u))
+        wrote = append_line(mut out, wrote, cx - 6.5 * u, cy + off * u, cx + 6.5 * u, cy + off * u, 1.7 * u)
     }
-    parts.push(ass.circle_path(cx - 2.0 * u, cy - 4.5 * u, 2.0 * u))
-    parts.push(ass.circle_path(cx + 3.0 * u, cy, 2.0 * u))
-    parts.push(ass.circle_path(cx - 3.0 * u, cy + 4.5 * u, 2.0 * u))
-    ass.paths(parts)
+    wrote = append_circle(mut out, wrote, cx - 2.0 * u, cy - 4.5 * u, 2.0 * u)
+    wrote = append_circle(mut out, wrote, cx + 3.0 * u, cy, 2.0 * u)
+    wrote = append_circle(mut out, wrote, cx - 3.0 * u, cy + 4.5 * u, 2.0 * u)
+    wrote
+}
+
+priv fn emit_icon_play(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, cx: f64, cy: f64, u: f64, paused: bool) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, "") { return }
+    if !push_icon_play(mut out, cx, cy, u, paused) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_icon_skip(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, cx: f64, cy: f64, u: f64, dir: f64) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, "") { return }
+    if !push_icon_skip(mut out, cx, cy, u, dir) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_icon_speaker(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, cx: f64, cy: f64, u: f64, muted: bool) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, "") { return }
+    if !push_icon_speaker(mut out, cx, cy, u, muted) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_icon_fullscreen(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, cx: f64, cy: f64, u: f64, fullscreen: bool) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, "") { return }
+    if !push_icon_fullscreen(mut out, cx, cy, u, fullscreen) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_icon_menu(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, cx: f64, cy: f64, u: f64) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, "") { return }
+    if !push_icon_menu(mut out, cx, cy, u) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
+}
+
+priv fn emit_icon_settings(mut out: std.bytes.Bytes, fade: f64, ink: look.Ink, opacity: f64, cx: f64, cy: f64, u: f64) {
+    let mark = out.len()
+    if !push_shape_open(mut out, fade, ink, opacity, "") { return }
+    if !push_icon_settings(mut out, cx, cy, u) {
+        out.resize(mark, 0u8)
+        return
+    }
+    push_shape_close(mut out)
 }
 
 // ---- Panel / card drawing helpers --------------------------------------------------
 
-priv fn draw_playlist(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+priv fn draw_playlist(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.panel.w > 0.0 && l.panel.h > 0.0) { return }
     let p = l.panel
     let ppad = th.panel_padding * u
@@ -2360,7 +2519,7 @@ priv fn draw_playlist(mut out: str, s: State, l: Layout, th: look.Theme, u: f64,
         emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx.saturating_add(1)} / ${s.playlist_count}")
     }
     let div_y = hdr.y + hdr.h - 1.0 * u
-    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
+    emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u)
     if l.row_count == 0 {
         let cy = hdr.y + hdr.h + ppad + th.panel_row * u / 2.0
         emit_text(mut out, s, fade, p.x + p.w / 2.0, cy, 5, th.text_size * u, th.dim, 0.95, false, false, "Playlist is empty")
@@ -2374,15 +2533,15 @@ priv fn draw_playlist(mut out: str, s: State, l: Layout, th: look.Theme, u: f64,
             let hover = over == spot.target
             if current {
                 let fill = if selected { 0.38 } else { 0.26 }
-                emit_shape(mut out, fade, th.accent, fill, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+                emit_rounded_shape(mut out, fade, th.accent, fill, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
             } else if selected {
-                emit_shape(mut out, fade, th.accent, 0.16, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+                emit_rounded_shape(mut out, fade, th.accent, 0.16, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
             } else if hover {
-                emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+                emit_rounded_shape(mut out, fade, th.surface, 0.95, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
             }
             // Keep the existing current-playing indicator (left accent bar + bold label).
             if current {
-                emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(r.x + 4.0 * u, r.y + 8.0 * u, 3.0 * u, std.f64.max(r.h - 16.0 * u, 0.0), 1.5 * u))
+                emit_rounded_shape(mut out, fade, th.accent, 1.0, "", r.x + 4.0 * u, r.y + 8.0 * u, 3.0 * u, std.f64.max(r.h - 16.0 * u, 0.0), 1.5 * u)
             }
             let label_size = th.text_size * u
             let room = std.f64.max(r.w - 26.0 * u, 0.0)
@@ -2393,7 +2552,7 @@ priv fn draw_playlist(mut out: str, s: State, l: Layout, th: look.Theme, u: f64,
     }
 }
 
-priv fn draw_settings(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.settings_panel.w > 0.0 && l.settings_panel.h > 0.0) { return }
     let p = l.settings_panel
     let radius = th.panel_radius * u
@@ -2405,7 +2564,7 @@ priv fn draw_settings(mut out: str, s: State, l: Layout, th: look.Theme, u: f64,
     let idx = if s.settings_index > last { last } else { s.settings_index }
     emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.dim, 0.95, false, true, "${idx.saturating_add(1)} / $total")
     let div_y = hdr.y + hdr.h - 1.0 * u
-    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
+    emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u)
     let size = th.text_size * u
     for i in 0..l.settings_rows.len() {
         let spot = l.settings_rows[i]
@@ -2414,9 +2573,9 @@ priv fn draw_settings(mut out: str, s: State, l: Layout, th: look.Theme, u: f64,
         let selected = index == s.settings_index
         let hover = over == spot.target
         if selected {
-            emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            emit_rounded_shape(mut out, fade, th.accent, 0.26, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
         } else if hover {
-            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            emit_rounded_shape(mut out, fade, th.surface, 0.95, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
         }
         let label = settings_label(index)
         let value = settings_value(s, index)
@@ -2433,7 +2592,7 @@ priv fn draw_settings(mut out: str, s: State, l: Layout, th: look.Theme, u: f64,
     emit_text(mut out, s, fade, l.settings_footer.x, l.settings_footer.y + l.settings_footer.h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, hint)
 }
 
-priv fn draw_tracks(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+priv fn draw_tracks(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.tracks_panel.w > 0.0 && l.tracks_panel.h > 0.0) { return }
     let p = l.tracks_panel
     let radius = th.panel_radius * u
@@ -2445,15 +2604,15 @@ priv fn draw_tracks(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, f
         let active = s.tracks_tab == tab
         let hover = over == Target.TrackTab(tab)
         if active {
-            emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + r.h * 0.18, r.w, r.h * 0.64, 6.0 * u))
+            emit_rounded_shape(mut out, fade, th.accent, 0.26, "", r.x, r.y + r.h * 0.18, r.w, r.h * 0.64, 6.0 * u)
         } else if hover {
-            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + r.h * 0.18, r.w, r.h * 0.64, 6.0 * u))
+            emit_rounded_shape(mut out, fade, th.surface, 0.95, "", r.x, r.y + r.h * 0.18, r.w, r.h * 0.64, 6.0 * u)
         }
         let label = if tab == 0 { "Audio" } else { "Subtitles" }
         emit_text(mut out, s, fade, r.x + r.w / 2.0, r.y + r.h / 2.0, 5, tab_size, th.text, if active { 1.0 } else { 0.84 }, active, false, label)
     }
     let inner_w = std.f64.max(p.w - 2.0 * th.panel_padding * u, 0.0)
-    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(l.tracks_header.x, l.tracks_header.y + l.tracks_header.h - 1.0 * u, inner_w, 1.0 * u, 0.5 * u))
+    emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", l.tracks_header.x, l.tracks_header.y + l.tracks_header.h - 1.0 * u, inner_w, 1.0 * u, 0.5 * u)
     if l.tracks_row_count == 0 {
         let cy = l.tracks_panel.y + th.panel_padding * u + th.panel_header * u + th.panel_row * u / 2.0
         emit_text(mut out, s, fade, p.x + p.w / 2.0, cy, 5, th.text_size * u, th.dim, 0.95, false, false, "No tracks")
@@ -2468,13 +2627,13 @@ priv fn draw_tracks(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, f
         let hover = over == spot.target
         let item_selected = track_selected_at(s, s.tracks_tab, index)
         if selected {
-            emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            emit_rounded_shape(mut out, fade, th.accent, 0.26, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
         } else if hover {
-            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+            emit_rounded_shape(mut out, fade, th.surface, 0.95, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
         }
         let marker_w = if item_selected { 14.0 * u } else { 0.0 }
         if item_selected {
-            emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(r.x + 14.0 * u, r.y + r.h / 2.0, 3.5 * u))
+            emit_circle_shape(mut out, fade, th.accent, 1.0, "", r.x + 14.0 * u, r.y + r.h / 2.0, 3.5 * u)
         }
         let room = std.f64.max(r.w - 26.0 * u - marker_w, 0.0)
         let label = track_label_fit(s, s.tracks_tab, index, size, room)
@@ -2483,7 +2642,7 @@ priv fn draw_tracks(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, f
     }
 }
 
-priv fn draw_study(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+priv fn draw_study(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.study_panel.w > 0.0 && l.study_panel.h > 0.0) { return }
     let p = l.study_panel
     let radius = th.panel_radius * u
@@ -2494,10 +2653,10 @@ priv fn draw_study(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fa
         emit_text(mut out, s, fade, hdr.x + hdr.w, hdr.y + hdr.h / 2.0, 6, th.small_size * u, th.accent, 1.0, true, false, "Loop line")
     }
     let div_y = hdr.y + hdr.h - 1.0 * u
-    emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u))
+    emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u)
     let input = l.study_input
     if input.w > 0.0 && input.h > 4.0 * u {
-        emit_shape(mut out, fade, th.surface, 0.65, "", ass.rounded_rect_path(input.x, input.y + 1.0 * u, input.w, input.h - 2.0 * u, 7.0 * u))
+        emit_rounded_shape(mut out, fade, th.surface, 0.65, "", input.x, input.y + 1.0 * u, input.w, input.h - 2.0 * u, 7.0 * u)
         let size = th.text_size * u
         let padx = 10.0 * u
         let room = std.f64.max(input.w - 2.0 * padx, 0.0)
@@ -2537,9 +2696,9 @@ priv fn draw_study(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fa
             let selected = index == s.study_index
             let hover = over == spot.target
             if selected {
-                emit_shape(mut out, fade, th.accent, 0.26, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+                emit_rounded_shape(mut out, fade, th.accent, 0.26, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
             } else if hover {
-                emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u))
+                emit_rounded_shape(mut out, fade, th.surface, 0.95, "", r.x, r.y + 1.0 * u, r.w, r.h - 2.0 * u, 8.0 * u)
             }
             let ts = clock(study_start_at(s, index))
             let cy = r.y + r.h / 2.0
@@ -2555,7 +2714,7 @@ priv fn draw_study(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fa
     emit_text(mut out, s, fade, l.study_footer.x, l.study_footer.y + l.study_footer.h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, hint)
 }
 
-priv fn draw_prompt(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64) {
+priv fn draw_prompt(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64) {
     if !(l.prompt_panel.w > 0.0 && l.prompt_panel.h > 0.0) { return }
     let p = l.prompt_panel
     let ppad = th.panel_padding * u
@@ -2565,7 +2724,7 @@ priv fn draw_prompt(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, f
     emit_text(mut out, s, fade, p.x + ppad, p.y + ppad + header_h / 2.0, 4, (th.text_size + 1.0) * u, th.text, 1.0, true, false, "Open file, folder or URL")
     let r = l.prompt_input
     if r.w > 0.0 && r.h > 0.0 {
-        emit_shape(mut out, fade, th.surface, 0.65, "", ass.rounded_rect_path(r.x, r.y + 2.0 * u, r.w, std.f64.max(r.h - 4.0 * u, 0.0), 7.0 * u))
+        emit_rounded_shape(mut out, fade, th.surface, 0.65, "", r.x, r.y + 2.0 * u, r.w, std.f64.max(r.h - 4.0 * u, 0.0), 7.0 * u)
         let size = th.text_size * u
         let padx = 10.0 * u
         let room = std.f64.max(r.w - 2.0 * padx, 0.0)
@@ -2577,7 +2736,7 @@ priv fn draw_prompt(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, f
     emit_text(mut out, s, fade, p.x + ppad, p.y + p.h - ppad - hint_h / 2.0, 4, th.small_size * u, th.dim, 0.95, false, false, hint)
 }
 
-priv fn draw_idle(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+priv fn draw_idle(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.idle_panel.w > 0.0 && l.idle_panel.h > 0.0) { return }
     let p = l.idle_panel
     let radius = th.panel_radius * u
@@ -2606,16 +2765,16 @@ priv fn draw_idle(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fad
     if b.w > 0.0 && b.h > 0.0 {
         let hot = over == Target.Open
         if hot {
-            emit_shape(mut out, fade, th.accent, 0.36, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, 9.0 * u))
+            emit_rounded_shape(mut out, fade, th.accent, 0.36, "", b.x, b.y, b.w, b.h, 9.0 * u)
         } else {
-            emit_shape(mut out, fade, th.surface, 0.96, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, 9.0 * u))
+            emit_rounded_shape(mut out, fade, th.surface, 0.96, "", b.x, b.y, b.w, b.h, 9.0 * u)
         }
         let label = truncate("Open…", th.text_size * u, std.f64.max(b.w - 20.0 * u, 0.0))
         emit_text(mut out, s, fade, b.x + b.w / 2.0, b.y + b.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, label)
     }
 }
 
-priv fn draw_resume(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+priv fn draw_resume(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.resume_panel.w > 0.0 && l.resume_panel.h > 0.0) { return }
     let p = l.resume_panel
     let pad = 16.0 * u
@@ -2646,42 +2805,65 @@ priv fn draw_resume(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, f
     let acc = l.resume_accept
     if acc.w > 0.0 && acc.h > 0.0 {
         let hot = over == Target.ResumeAccept || s.pressed == Target.ResumeAccept
-        emit_shape(mut out, fade, th.accent, if hot { 0.46 } else { 0.32 }, "", ass.rounded_rect_path(acc.x, acc.y, acc.w, acc.h, 9.0 * u))
+        emit_rounded_shape(mut out, fade, th.accent, if hot { 0.46 } else { 0.32 }, "", acc.x, acc.y, acc.w, acc.h, 9.0 * u)
         let label = truncate("Resume", th.text_size * u, std.f64.max(acc.w - 16.0 * u, 0.0))
         emit_text(mut out, s, fade, acc.x + acc.w / 2.0, acc.y + acc.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, label)
     }
     let dis = l.resume_dismiss
     if dis.w > 0.0 && dis.h > 0.0 {
         let hot = over == Target.ResumeDismiss || s.pressed == Target.ResumeDismiss
-        emit_shape(mut out, fade, if hot { th.accent } else { th.surface }, if hot { 0.30 } else { 0.92 }, "", ass.rounded_rect_path(dis.x, dis.y, dis.w, dis.h, 9.0 * u))
+        emit_rounded_shape(mut out, fade, if hot { th.accent } else { th.surface }, if hot { 0.30 } else { 0.92 }, "", dis.x, dis.y, dis.w, dis.h, 9.0 * u)
         let label = truncate("Start over", th.text_size * u, std.f64.max(dis.w - 16.0 * u, 0.0))
         emit_text(mut out, s, fade, dis.x + dis.w / 2.0, dis.y + dis.h / 2.0, 5, th.text_size * u, th.text, 1.0, false, false, label)
     }
 }
 
-priv fn draw_badges(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64) {
-    let badges = status_badges(s)
-    if badges.len() == 0 { return }
+priv fn draw_badge_at(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64, i: u64, label: str) {
     let anchor_y = if s.audio_only { l.audio_panel.y } else { l.bar.y }
     let size = th.small_size * u
     let bh = th.badge_height * u
     if !(l.w > 2.0 * margin) || !(bh > 0.0) || !(l.h > bh) { return }
-    for i in 0..badges.len() {
-        let label = badges[i]
-        let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
-        let bx = l.w - margin - bw
-        let by = margin + i.to_f64() * (bh + 6.0 * u)
-        let r = Rect { x: bx, y: by, w: bw, h: bh }
-        if bw > 0.0 && bx > margin && by + bh < anchor_y && !overlaps_any_panel(l, r) {
-            let rad = bh / 2.0
-            emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(bx - 1.0 * u, by - 1.0 * u, bw + 2.0 * u, bh + 2.0 * u, rad + 1.0 * u))
-            emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
-            emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, size, th.text, 0.95, true, true, label)
-        }
+    let bw = mono_width(label, size) + 2.0 * th.badge_padding * u
+    let bx = l.w - margin - bw
+    let by = margin + i.to_f64() * (bh + 6.0 * u)
+    let r = Rect { x: bx, y: by, w: bw, h: bh }
+    if bw > 0.0 && bx > margin && by + bh < anchor_y && !overlaps_any_panel(l, r) {
+        let rad = bh / 2.0
+        emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", bx - 1.0 * u, by - 1.0 * u, bw + 2.0 * u, bh + 2.0 * u, rad + 1.0 * u)
+        emit_rounded_shape(mut out, fade, th.tooltip, 1.0, "", bx, by, bw, bh, rad)
+        emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, size, th.text, 0.95, true, true, label)
     }
 }
 
-priv fn draw_buffering(mut out: str, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64) {
+priv fn draw_badges(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64) {
+    // Render the same badges as `status_badges` without materializing a Vec.
+    let i: u64 = 0
+    if !speed_is_normal(s.speed) {
+        draw_badge_at(mut out, s, l, th, u, fade, margin, i, speed_label(s.speed))
+        i += 1
+    }
+    if !zoom_is_normal(s.zoom) {
+        draw_badge_at(mut out, s, l, th, u, fade, margin, i, zoom_label(s.zoom))
+        i += 1
+    }
+    if !s.sub_visible {
+        draw_badge_at(mut out, s, l, th, u, fade, margin, i, "CC off")
+        i += 1
+    } else if s.sub_tracks.len() > 0 {
+        draw_badge_at(mut out, s, l, th, u, fade, margin, i, "CC")
+        i += 1
+    }
+    if s.sub_secondary {
+        draw_badge_at(mut out, s, l, th, u, fade, margin, i, "CC2")
+        i += 1
+    }
+    let delay = sub_delay_label(s.sub_delay)
+    if delay != "" {
+        draw_badge_at(mut out, s, l, th, u, fade, margin, i, delay)
+    }
+}
+
+priv fn draw_buffering(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, margin: f64) {
     if !s.buffering || s.idle { return }
     let pct = if s.buffering_percent.is_finite() { std.f64.clamp(s.buffering_percent, 0.0, 100.0) } else { 0.0 }
     let label = if pct > 0.0 { "Buffering ${pct.round().to_u64()}%" } else { "Buffering" }
@@ -2703,8 +2885,8 @@ priv fn draw_buffering(mut out: str, s: State, l: Layout, th: look.Theme, u: f64
     let shown = truncate(label, bsize, std.f64.max(bw - 2.0 * th.buffering_padding * u, 0.0))
     let bx = (l.w - bw) / 2.0
     let rad = bh / 2.0
-    emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(bx, by + 3.0 * u, bw, bh, rad))
-    emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(bx, by, bw, bh, rad))
+    emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), bx, by + 3.0 * u, bw, bh, rad)
+    emit_rounded_shape(mut out, fade, th.panel, 1.0, "", bx, by, bw, bh, rad)
     emit_text(mut out, s, fade, bx + bw / 2.0, by + bh / 2.0, 5, bsize, th.text, 1.0, false, false, shown)
 }
 
@@ -2714,24 +2896,24 @@ priv fn draw_buffering(mut out: str, s: State, l: Layout, th: look.Theme, u: f64
 /// depends only on `s`. Each line is an event payload for mpv's `ass-events` overlay.
 pub fn State.draw(s: State) -> str {
     if !s.shown() { return "" }
-    let l = s.layout()
-    if !(l.scale > 0.0) { return "" }
-    let u = l.scale
     let th = s.theme.clone()
     sanitize_theme(mut th)
+    let l = layout_with(s, th, s.hovered)
+    if !(l.scale > 0.0) { return "" }
+    let u = l.scale
     let fade = look.clamp01(s.fade)
     let margin = margin_for(th, u, l.w, l.h)
     let over = if s.hovered { hit_layout(l, s.x, s.y) } else { Target.None }
-    let out = ""
 
     if s.idle {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
         if l.idle_panel.w > 0.0 && l.idle_panel.h > 0.0 {
             draw_idle(mut out, s, l, th, u, fade, over)
         }
         if l.prompt_panel.w > 0.0 && l.prompt_panel.h > 0.0 {
             draw_prompt(mut out, s, l, th, u, fade)
         }
-        return out
+        return out.into_str() ?? ""
     }
 
     if s.audio_only {
@@ -2739,14 +2921,19 @@ pub fn State.draw(s: State) -> str {
     } else {
         if !(l.bar.w > 0.0 && l.bar.h > 0.0) { return "" }
     }
+    let extra_rows = l.rows.len() + l.settings_rows.len() + l.tracks_rows.len() + l.study_rows.len()
+    let badges = !speed_is_normal(s.speed) || !zoom_is_normal(s.zoom) || !s.sub_visible
+        || s.sub_tracks.len() > 0 || s.sub_secondary
+        || s.sub_delay.is_finite() && (s.sub_delay > 0.005 || s.sub_delay < -0.005)
+    let out = std.bytes.Bytes.with_capacity(8192u64 + 512u64 * extra_rows + if badges { 2048u64 } else { 0u64 })
 
     // Error pill: dark high-contrast chip above the title/bar with an accent ring.
     if l.error_pill.w > 0.0 && l.error_pill.h > 0.0 && l.error_text != "" {
         let r = l.error_pill
         let radius = r.h / 2.0
-        emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(6.0 * u), ass.rounded_rect_path(r.x, r.y + 2.0 * u, r.w, r.h, radius))
-        emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(r.x - 1.5 * u, r.y - 1.5 * u, r.w + 3.0 * u, r.h + 3.0 * u, radius + 1.5 * u))
-        emit_shape(mut out, fade, th.panel, 1.0, "", ass.rounded_rect_path(r.x, r.y, r.w, r.h, radius))
+        emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(6.0 * u), r.x, r.y + 2.0 * u, r.w, r.h, radius)
+        emit_rounded_shape(mut out, fade, th.accent, 1.0, "", r.x - 1.5 * u, r.y - 1.5 * u, r.w + 3.0 * u, r.h + 3.0 * u, radius + 1.5 * u)
+        emit_rounded_shape(mut out, fade, th.panel, 1.0, "", r.x, r.y, r.w, r.h, radius)
         emit_text(mut out, s, fade, r.x + r.w / 2.0, r.y + r.h / 2.0, 5, th.text_size * u, th.text, 1.0, true, false, l.error_text)
     }
 
@@ -2774,9 +2961,9 @@ pub fn State.draw(s: State) -> str {
     } else {
         let b = l.bar
         let radius = th.bar_radius * u
-        emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(b.x, b.y + 3.0 * u, b.w, b.h, radius))
-        emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u))
-        emit_shape(mut out, fade, th.bar, 1.0, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, radius))
+        emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), b.x, b.y + 3.0 * u, b.w, b.h, radius)
+        emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u)
+        emit_rounded_shape(mut out, fade, th.bar, 1.0, "", b.x, b.y, b.w, b.h, radius)
         // Title sits inside the bar, directly under the seek row.
         if l.title.w > 0.0 && l.title_text != "" {
             emit_text(mut out, s, fade, b.x + b.w / 2.0, l.title.y + l.title.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
@@ -2791,7 +2978,7 @@ pub fn State.draw(s: State) -> str {
     if seek_visible {
         let cy = seek.y + seek.h / 2.0
         let track_h = th.seek_track * u
-        emit_shape(mut out, fade, th.track, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, seek.w, track_h, track_h / 2.0))
+        emit_rounded_shape(mut out, fade, th.track, 1.0, "", seek.x, cy - track_h / 2.0, seek.w, track_h, track_h / 2.0)
         let seek_active = (over == Target.Seek || s.pressed == Target.Seek) && has_duration && seek.w > 0.0
         let seek_dragging = s.pressed == Target.Seek && has_duration && seek.w > 0.0
         let hover_frac = if seek_active { look.clamp01((s.x - seek.x) / seek.w) } else { frac }
@@ -2802,16 +2989,16 @@ pub fn State.draw(s: State) -> str {
             let hi = std.f64.max(frac, hover_frac)
             let dw = (hi - lo) * seek.w
             if dw > 0.25 * u {
-                emit_shape(mut out, fade, th.accent, 0.35, "", ass.rounded_rect_path(seek.x + lo * seek.w, cy - track_h / 2.0, dw, track_h, track_h / 2.0))
+                emit_rounded_shape(mut out, fade, th.accent, 0.35, "", seek.x + lo * seek.w, cy - track_h / 2.0, dw, track_h, track_h / 2.0)
             }
         }
         if has_duration && knob_frac > 0.0 {
             let pw = std.f64.max(seek.w * knob_frac, track_h)
-            emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(seek.x, cy - track_h / 2.0, pw, track_h, track_h / 2.0))
+            emit_rounded_shape(mut out, fade, th.accent, 1.0, "", seek.x, cy - track_h / 2.0, pw, track_h, track_h / 2.0)
         }
         if has_duration && seek.w > 0.0 {
             let kr = th.seek_knob * u * (if seek_active { 1.15 } else { 1.0 })
-            emit_shape(mut out, fade, th.accent, 1.0, "", ass.circle_path(seek.x + knob_frac * seek.w, cy, kr))
+            emit_circle_shape(mut out, fade, th.accent, 1.0, "", seek.x + knob_frac * seek.w, cy, kr)
         }
     }
 
@@ -2824,20 +3011,20 @@ pub fn State.draw(s: State) -> str {
         let vw = std.f64.max(vr.w - 2.0 * knob_r, 0.0)
         let vf = look.clamp01(s.volume / 100.0)
         let vh = th.volume_track * u
-        emit_shape(mut out, fade, th.track, 1.0, "", ass.rounded_rect_path(vx0, vcy - vh / 2.0, vw, vh, vh / 2.0))
+        emit_rounded_shape(mut out, fade, th.track, 1.0, "", vx0, vcy - vh / 2.0, vw, vh, vh / 2.0)
         let v_active = over == Target.Volume || s.pressed == Target.Volume
         let v_dragging = s.pressed == Target.Volume && vw > 0.0
         let v_shown = if v_dragging { look.clamp01((s.x - vx0) / vw) } else { vf }
         if v_shown > 0.0 {
             let fw = std.f64.max(vw * v_shown, vh)
             if s.muted {
-                emit_shape(mut out, fade, th.dim, 0.55, "", ass.rounded_rect_path(vx0, vcy - vh / 2.0, fw, vh, vh / 2.0))
+                emit_rounded_shape(mut out, fade, th.dim, 0.55, "", vx0, vcy - vh / 2.0, fw, vh, vh / 2.0)
             } else {
-                emit_shape(mut out, fade, th.accent, 1.0, "", ass.rounded_rect_path(vx0, vcy - vh / 2.0, fw, vh, vh / 2.0))
+                emit_rounded_shape(mut out, fade, th.accent, 1.0, "", vx0, vcy - vh / 2.0, fw, vh, vh / 2.0)
             }
         }
         let krad = knob_r * (if v_active { 1.25 } else { 1.0 })
-        emit_shape(mut out, fade, th.text, if s.muted { 0.55 } else { 1.0 }, "", ass.circle_path(vx0 + vw * v_shown, vcy, krad))
+        emit_circle_shape(mut out, fade, th.text, if s.muted { 0.55 } else { 1.0 }, "", vx0 + vw * v_shown, vcy, krad)
     }
 
     // Button hover / pressed plates.
@@ -2861,42 +3048,42 @@ pub fn State.draw(s: State) -> str {
         let open = (target == Target.Menu && s.menu_open) || (target == Target.Settings && s.settings_open)
         if held || (open && !hot) {
             let op = if held { 0.34 } else { 0.24 }
-            emit_shape(mut out, fade, th.accent, op, "", ass.rounded_rect_path(r.x + 2.0 * u, r.y + 2.0 * u, r.w - 4.0 * u, r.h - 4.0 * u, 9.0 * u))
+            emit_rounded_shape(mut out, fade, th.accent, op, "", r.x + 2.0 * u, r.y + 2.0 * u, r.w - 4.0 * u, r.h - 4.0 * u, 9.0 * u)
         } else if hot {
-            emit_shape(mut out, fade, th.surface, 0.95, "", ass.rounded_rect_path(r.x + 2.0 * u, r.y + 2.0 * u, r.w - 4.0 * u, r.h - 4.0 * u, 9.0 * u))
+            emit_rounded_shape(mut out, fade, th.surface, 0.95, "", r.x + 2.0 * u, r.y + 2.0 * u, r.w - 4.0 * u, r.h - 4.0 * u, 9.0 * u)
         }
     }
 
     // Icons.
     if l.play.w > 0.0 && l.play.h > 0.0 {
         let (px, py) = center(l.play)
-        emit_shape(mut out, fade, th.text, 1.0, "", icon_play(px, py, u, s.paused))
+        emit_icon_play(mut out, fade, th.text, 1.0, px, py, u, s.paused)
     }
     if l.previous.w > 0.0 && l.previous.h > 0.0 {
         let (x0, y0) = center(l.previous)
         let op = if s.enabled(Target.Previous) { 1.0 } else { 0.35 }
-        emit_shape(mut out, fade, th.text, op, "", icon_skip(x0, y0, u, -1.0))
+        emit_icon_skip(mut out, fade, th.text, op, x0, y0, u, -1.0)
     }
     if l.next.w > 0.0 && l.next.h > 0.0 {
         let (x0, y0) = center(l.next)
         let op = if s.enabled(Target.Next) { 1.0 } else { 0.35 }
-        emit_shape(mut out, fade, th.text, op, "", icon_skip(x0, y0, u, 1.0))
+        emit_icon_skip(mut out, fade, th.text, op, x0, y0, u, 1.0)
     }
     if l.mute.w > 0.0 && l.mute.h > 0.0 {
         let (mx, my) = center(l.mute)
-        emit_shape(mut out, fade, th.text, 1.0, "", icon_speaker(mx, my, u, s.muted))
+        emit_icon_speaker(mut out, fade, th.text, 1.0, mx, my, u, s.muted)
     }
     if l.fullscreen.w > 0.0 && l.fullscreen.h > 0.0 {
         let (fx, fy) = center(l.fullscreen)
-        emit_shape(mut out, fade, th.text, 1.0, "", icon_fullscreen(fx, fy, u, s.fullscreen))
+        emit_icon_fullscreen(mut out, fade, th.text, 1.0, fx, fy, u, s.fullscreen)
     }
     if l.menu.w > 0.0 && l.menu.h > 0.0 {
         let (nx, ny) = center(l.menu)
-        emit_shape(mut out, fade, th.text, 1.0, "", icon_menu(nx, ny, u))
+        emit_icon_menu(mut out, fade, th.text, 1.0, nx, ny, u)
     }
     if l.settings.w > 0.0 && l.settings.h > 0.0 {
         let (sx, sy) = center(l.settings)
-        emit_shape(mut out, fade, th.text, 1.0, "", icon_settings(sx, sy, u))
+        emit_icon_settings(mut out, fade, th.text, 1.0, sx, sy, u)
     }
 
     // Time display (bottom bar; audio card draws its big time above).
@@ -2923,9 +3110,9 @@ pub fn State.draw(s: State) -> str {
                 let hi_y = std.f64.max(l.h - tht - margin, margin)
                 let ty = std.f64.clamp(above_y - th.tooltip_gap * u - tht, margin, hi_y)
                 let trad = 7.0 * u
-                emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), ass.rounded_rect_path(tx, ty + 2.0 * u, tw, tht, trad))
-                emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u))
-                emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(tx, ty, tw, tht, trad))
+                emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), tx, ty + 2.0 * u, tw, tht, trad)
+                emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u)
+                emit_rounded_shape(mut out, fade, th.tooltip, 1.0, "", tx, ty, tw, tht, trad)
                 emit_text(mut out, s, fade, tx + tw / 2.0, ty + tht / 2.0, 5, tsize, th.text, 1.0, true, true, label)
             }
         }
@@ -2958,9 +3145,9 @@ pub fn State.draw(s: State) -> str {
                 let hi_y = std.f64.max(l.h - tht - margin, margin)
                 let ty = std.f64.clamp(above_y - th.tooltip_gap * u - tht, margin, hi_y)
                 let trad = 7.0 * u
-                emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), ass.rounded_rect_path(tx, ty + 2.0 * u, tw, tht, trad))
-                emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u))
-                emit_shape(mut out, fade, th.tooltip, 1.0, "", ass.rounded_rect_path(tx, ty, tw, tht, trad))
+                emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(5.0 * u), tx, ty + 2.0 * u, tw, tht, trad)
+                emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", tx - 1.0 * u, ty - 1.0 * u, tw + 2.0 * u, tht + 2.0 * u, trad + 1.0 * u)
+                emit_rounded_shape(mut out, fade, th.tooltip, 1.0, "", tx, ty, tw, tht, trad)
                 emit_text(mut out, s, fade, tx + tw / 2.0, ty + tht / 2.0, 5, tsize, th.text, 1.0, true, true, label)
             }
         }
@@ -2974,5 +3161,5 @@ pub fn State.draw(s: State) -> str {
     // Buffering pill.
     draw_buffering(mut out, s, l, th, u, fade, margin)
 
-    out
+    out.into_str() ?? ""
 }

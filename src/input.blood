@@ -291,7 +291,7 @@ pub fn cap_text(text: str, max_bytes: u64) -> str {
 }
 
 priv fn mouse_pos_inner(text: str) -> Option<MousePos> fails { std.json.Bad } {
-    let bytes = std.bytes.of_str(text)
+    let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
     let .Some(c) = scan.next_doc()? else { return .None }
     if !scan.at_end() { return .None }
@@ -316,7 +316,7 @@ pub fn parse_mouse_pos(text: str) -> Option<MousePos> {
 }
 
 priv fn osd_size_inner(text: str) -> Option<OsdSize> fails { std.json.Bad } {
-    let bytes = std.bytes.of_str(text)
+    let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
     let .Some(c) = scan.next_doc()? else { return .None }
     if !scan.at_end() { return .None }
@@ -335,7 +335,7 @@ pub fn parse_osd_dimensions(text: str) -> Option<OsdSize> {
 }
 
 priv fn playlist_inner(text: str) -> Option<Vec<str>> fails { std.json.Bad } {
-    let bytes = std.bytes.of_str(text)
+    let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
     let .Some(c) = scan.next_doc()? else { return .None }
     if !scan.at_end() { return .None }

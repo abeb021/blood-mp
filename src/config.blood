@@ -325,16 +325,16 @@ pub fn Config.parse_color(value: str) -> Option<u32> {
 }
 
 priv fn config_parse_color(value: str) -> Option<u32> {
-    let v = std.text.trim(value).clone()
-    if v.starts_with("#") {
-        v = v[1..].clone()
-    }
-    if v.len() != 6 && v.len() != 8 {
+    let raw = std.text.trim(value)
+    let skip: u64 = if raw.starts_with("#") { 1 } else { 0 }
+    let n_len = raw.len() - skip
+    if n_len != 6 && n_len != 8 {
         return .None
     }
+    let data: [u8] = raw
     let n: u32 = 0
-    for i in 0..v.len() {
-        let d = match hex_digit(v.byte(i)) {
+    for i in skip..raw.len() {
+        let d = match hex_digit(data[i]) {
             .Some(d) => d,
             .None => return .None,
         }

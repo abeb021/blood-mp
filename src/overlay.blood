@@ -88,5 +88,30 @@ pub fn res_y_for(s: controller.State) -> u64 {
 pub fn Overlay.sync(mut o: Overlay, p: mpv.Player, s: controller.State) -> OverlayStatus needs { mpv.Lib, std.Unsafe } {
     let ass = s.draw()
     let res_y = res_y_for(s)
-    o.apply(p, ass, res_y)
+    match o.plan(ass, res_y) {
+        .Skip => OverlayStatus.Unchanged,
+        .Send => {
+            let code = mpv.Player.overlay(p, ass, res_y)
+            if code >= 0 {
+                o.shown = true
+                // Move the freshly drawn payload instead of cloning it.
+                o.last_ass = ass
+                o.last_res_y = res_y
+                OverlayStatus.Updated
+            } else {
+                OverlayStatus.Failed(code)
+            }
+        }
+        .Clear => {
+            let code = mpv.Player.overlay(p, "", res_y)
+            if code >= 0 {
+                o.shown = false
+                o.last_ass = ""
+                o.last_res_y = res_y
+                OverlayStatus.Cleared
+            } else {
+                OverlayStatus.Failed(code)
+            }
+        }
+    }
 }
