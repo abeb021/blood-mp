@@ -65,7 +65,7 @@ stdenv.mkDerivation {
     export LIBRARY_PATH=${mpvLib}/lib''${LIBRARY_PATH:+:$LIBRARY_PATH}
     mkdir -p build
     blood check
-    blood build -o build/blood-mp
+    blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
     runHook postBuild
   '';
 

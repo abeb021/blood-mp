@@ -40,6 +40,6 @@ pkgs.mkShell {
     export LD_LIBRARY_PATH="${mpvLib}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     echo "blood-mp dev shell: $(blood --version 2>/dev/null || echo blood)"
     echo "  blood check && blood lint && blood test"
-    echo "  blood build -o build/blood-mp && ./build/blood-mp"
+    echo "  blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp && ./build/blood-mp"
   '';
 }

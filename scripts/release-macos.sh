@@ -143,6 +143,6 @@ Config directory: ~/Library/Application Support/blood-mp
 Resume positions: ~/Library/Application Support/blood-mp/resume.tsv
 README
 chmod 644 "$pkgdir/README-macos.txt"
-COPYFILE_DISABLE=1 tar -czf "$out/$tarball_name" -C "$workdir" "$pkgdir_name"
+COPYFILE_DISABLE=1 tar -cf - -C "$workdir" "$pkgdir_name" | gzip -n -9 > "$out/$tarball_name"
 
 printf 'release-macos: wrote %s\n' "$out/$tarball_name"

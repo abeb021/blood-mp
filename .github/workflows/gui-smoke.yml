@@ -45,7 +45,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p build
-          blood build -o build/blood-mp
+          blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
           file build/blood-mp
           ldd build/blood-mp | grep mpv
 

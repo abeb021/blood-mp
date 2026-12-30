@@ -115,7 +115,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p build
-          blood build -o build/blood-mp
+          blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
           file build/blood-mp
           ldd build/blood-mp
 
@@ -219,7 +219,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p build
-          blood build -o build/blood-mp
+          blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
           file build/blood-mp
           otool -L build/blood-mp | tee otool.txt
           grep -F libmpv otool.txt
@@ -339,7 +339,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
           Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "build\libmpv-2.dll" -Force
-          blood build -o build/blood-mp.exe
+          blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item build/blood-mp.exe | Format-List Name, Length
 

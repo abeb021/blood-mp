@@ -106,7 +106,7 @@ case "$cmd" in
     ;;
   -h|--help|help)
     printf 'usage: scripts/dev [build|test|run [args...]|install-desktop|uninstall-desktop]\n'
-    printf '  build              blood check + blood build -o build/blood-mp\n'
+    printf '  build              blood check + optimized release build -> build/blood-mp\n'
     printf '  test               blood check + blood lint + blood test\n'
     printf '  run                build, then run build/blood-mp with the given arguments\n'
     printf '  install-desktop    install user desktop entry (blood-mp-dev.desktop) + icon for build/blood-mp\n'
@@ -126,10 +126,22 @@ if [ "${BLOOD_MP_DEV_IN_SHELL:-0}" != "1" ] && { [ -z "${BLOOD_CC:-}" ] || ! com
   exec nix develop --command "$script" "$@"
 fi
 
+# Size-optimized release build flags. Blood's LTO gate requires a Clang-named compiler
+# driver (clang, clang-*, *-clang), so request full LTO only when BLOOD_CC (or the default
+# `clang`) matches that shape; other wrappers still get -Oz and blame stripping.
+build_flags=(--release --opt=z --strip-blame)
+cc_base="${BLOOD_CC:-clang}"
+cc_base="${cc_base##*/}"
+cc_base="${cc_base%.exe}"
+cc_base="${cc_base%.com}"
+case "$cc_base" in
+  clang | clang-* | clang++* | *-clang | *-clang++ | *-clang-*) build_flags+=(--lto=full) ;;
+esac
+
 case "$cmd" in
   build)
     blood check
-    blood build -o build/blood-mp
+    blood build "${build_flags[@]}" -o build/blood-mp
     ;;
   test)
     blood check
@@ -139,7 +151,7 @@ case "$cmd" in
   run)
     shift
     blood check
-    blood build -o build/blood-mp
+    blood build "${build_flags[@]}" -o build/blood-mp
     exec ./build/blood-mp "$@"
     ;;
 esac
