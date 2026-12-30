@@ -368,6 +368,9 @@ jobs:
           Get-ChildItem -LiteralPath $dir | Format-Table Name, Length
           if (!(Test-Path -LiteralPath (Join-Path $dir "libmpv-2.dll"))) { throw "libmpv-2.dll missing from zip" }
           if (!(Test-Path -LiteralPath (Join-Path $dir "README-windows.txt"))) { throw "README-windows.txt missing from zip" }
+          $srcHash = (Get-FileHash "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll").Hash
+          $zipHash = (Get-FileHash (Join-Path $dir "libmpv-2.dll")).Hash
+          if ($srcHash -ne $zipHash) { throw "libmpv-2.dll in zip differs from the tested DLL" }
           Push-Location $dir
           $versionOut = & .\blood-mp.exe --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -375,8 +378,6 @@ jobs:
           if ($versionOut -notmatch [regex]::Escape("blood-mp $($env:VERSION)")) {
             throw "unexpected version output: $versionOut"
           }
-          & .\blood-mp.exe --no-config --vo=null --ao=null 'av://lavfi:sine=duration:0.2'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
       - name: Upload workflow artifacts
