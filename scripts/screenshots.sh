@@ -417,16 +417,26 @@ EOF
 
 make_fixtures() {
   local -a venc=()
+  local vsrc_main vsrc_playlist
   if ffmpeg -hide_banner -encoders 2>/dev/null | awk '$2 == "libx264" { found = 1 } END { exit(found ? 0 : 1) }'; then
     venc=(libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -g 48)
   else
     venc=(mpeg4 -q:v 6 -pix_fmt yuv420p)
   fi
+  # Dark animated gradients keep the screenshots calm and readable; fall back
+  # to the classic test patterns on ffmpeg builds without the gradients filter.
+  if ffmpeg -hide_banner -filters 2>/dev/null | grep -E '^[[:space:]]+\.S gradients[[:space:]]' >/dev/null; then
+    vsrc_main="gradients=size=1280x720:rate=24:duration=20:c0=0x0b1118:c1=0x2a1218:c2=0x101a24:c3=0x161016:speed=0.008"
+    vsrc_playlist="gradients=size=1280x720:rate=24:duration=20:c0=0x0a0f14:c1=0x10202c:c2=0x1a1626:c3=0x0d0d12:speed=0.01"
+  else
+    vsrc_main="testsrc2=size=1280x720:rate=24:duration=20"
+    vsrc_playlist="smptebars=size=1280x720:rate=24:duration=20"
+  fi
 
-  # Main fixture: 720p test pattern, two audio tracks (eng/fra) and two
+  # Main fixture: 720p animated background, two audio tracks (eng/fra) and two
   # subtitle tracks (English/French) so Tracks and dual subtitles are real.
   if ! ffmpeg -hide_banner -loglevel error -y \
-    -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=20" \
+    -f lavfi -i "$vsrc_main" \
     -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=20" \
     -f lavfi -i "sine=frequency=660:sample_rate=48000:duration=20" \
     -i "$MEDIA_DIR/harbor-signal.srt" -i "$MEDIA_DIR/harbor-signal.fr.srt" \
@@ -442,9 +452,9 @@ make_fixtures() {
     fail "could not generate $MEDIA_MAIN with ffmpeg"
   fi
 
-  # Second playlist item: colour bars with a different tone and title.
+  # Second playlist item: a second animated background with a different tone and title.
   if ! ffmpeg -hide_banner -loglevel error -y \
-    -f lavfi -i "smptebars=size=1280x720:rate=24:duration=20" \
+    -f lavfi -i "$vsrc_playlist" \
     -f lavfi -i "sine=frequency=330:sample_rate=48000:duration=20" \
     -map 0:v -map 1:a -c:v "${venc[@]}" -c:a aac -b:a 64k \
     -metadata title="Night Shift" -shortest "$MEDIA_PLAYLIST" 2>"$TMP/ffmpeg.log"; then

@@ -1,51 +1,41 @@
 # Site assets
 
-Static assets for the blood-mp landing page (`site/`). Everything here is
-served as-is by GitHub Pages; no build step is involved.
+Static assets for the blood-mp landing page (`site/`). Everything is served as-is by GitHub
+Pages; there is no build step and no external request.
 
 ## Screenshot files
 
-`index.html` expects these WebP files in this directory. Until a file exists,
-the page shows a hand-built CSS/HTML preview of the same view, so a missing
-image never leaves a broken frame.
+`index.html` uses these 1600×1000 WebP captures from `site/assets/`:
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Player window with the auto-hiding controller, dual subtitles (English + French), title chip and `CC` / `CC2` badges | Hero, gallery 01 |
-| `playlist.webp` | Three-item playlist panel open above the bar, second row keyboard-selected | Gallery 02 |
-| `settings.webp` | Settings panel (`F2`): all 12 rows, with the "Dual subtitles" row selected | Gallery 03 |
-| `study.webp` | Dialogue search panel (`F4`) with query `signal` and 3 sidecar matches over dual subtitles | Study section, gallery 04 |
-| `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab: Off / English / Français, English selected | Gallery 05 |
-| `audio.webp` | Audio-only playback as a compact card (`Blue Hour`) | Gallery 06 |
-| `idle.webp` | Idle window waiting for input, with hint text and the Open button | Gallery 07 |
-| `demo.webp` | Dual subtitles on one frame (English + French) with controls and `CC` / `CC2` badges | Gallery 08 |
+| `main.webp` | Playing a film with dual subtitles, controller, title chip and CC badges | Hero |
+| `settings.webp` | Settings panel (`F2`) with theme, visibility, scale and subtitle rows | Settings section |
+| `study.webp` | Dialogue search (`F4`) with query `signal` and three sidecar matches | Subtitle section |
+| `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab | Tracks section |
+| `playlist.webp` | Playlist panel with three entries and a selected row | Open section |
+| `audio.webp` | Audio-only compact card (`Blue Hour`) | Mini gallery |
+| `idle.webp` | Idle window with hint and Open button | Mini gallery |
+| `demo.webp` | Dual subtitles with title chip and subtitle badges | Mini gallery |
 
-## Regenerating
+All screenshots are captured from the running player by `scripts/screenshots.sh` in a private
+headless Xvfb + nested sway session (`vo=wlshm`) using temporary fixtures with a dark animated
+gradient background, two audio tracks, two subtitle tracks and a 7-line sidecar SRT. No user
+config, resume state or live desktop session is touched.
 
-All screenshots come from the real player via `scripts/screenshots.sh`, which
-runs it in a private headless Xvfb + nested sway session (`vo=wlshm`) with
-ffmpeg-generated temporary fixtures (an MKV with two audio and two subtitle
-tracks, a 7-line sidecar SRT, a second video and an audio-only m4a) and
-temporary `--config-dir` / XDG directories. No user config, resume state or
-live desktop session is touched.
+Build first (`blood build -o build/blood-mp`). The script needs `Xvfb`, `sway`, `swaymsg`,
+`xdotool`, `python3`, `ffmpeg` (with `lavfi`, `gradients`, `aac`, `libx264` or `mpeg4`,
+Matroska muxer and SRT encoder), ImageMagick and `scripts/smoke/pixdiff.py`.
 
-Build first (`blood build -o build/blood-mp`). The script needs `Xvfb`, `sway`,
-`swaymsg`, `xdotool`, `python3`, `ffmpeg` (with `lavfi`, `aac`, `libx264` or
-`mpeg4`, Matroska muxer and SRT encoder), ImageMagick, and the repo helper
-`scripts/smoke/pixdiff.py`.
-
-`docs/screenshots/` holds the default 1280×720 captures plus `demo.gif`
-(~3.4 s, 600×338, controls show → auto-hide → wake on motion):
+`docs/screenshots/` holds the default 1280×720 captures plus `demo.gif` (about 3.4 s, controls
+show, auto-hide, wake on motion):
 
 ```sh
 scripts/screenshots.sh
 ```
 
-The site frames are **16:10** (`aspect-ratio: 16 / 10`, `object-fit: cover`),
-so the copies in `site/assets/` are captured at **1600×1000** to avoid cropping
-the right-hand panels and status badges. The controller scales with viewport
-height automatically, so keep `UI_SCALE=1`; only the subtitle font size is
-raised to match:
+The site frames are 16:10, so the copies in `site/assets/` are captured at 1600×1000 to avoid
+cropping the right-hand panels and badges:
 
 ```sh
 WIDTH=1600 HEIGHT=1000 SUB_FONT_SIZE=52 OUT_DIR=/tmp/blood-mp-site-shots \
@@ -54,30 +44,20 @@ cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo
   site/assets/
 ```
 
-Notes:
+`site/assets/README.md` is not linked from the landing page.
 
-- `site/assets/*.webp` are 1600×1000 WebP (~6–64 KB each); the default
-  1280×720 run from `docs/screenshots/` is ~4–43 KB per still.
-- Keep text readable at gallery size (~560 px wide) and at lightbox size
-  (~1040 px wide).
-- No screenshot may show personal file paths, tokens or unrelated windows.
-  Fixtures are generated in temporary directories and playlist rows use the
-  generated media titles (`Night Shift`, `Harbor Signal`, `Blue Hour`).
-- Do not reference remote images or fonts from the site; keep everything local
-  under `site/`.
-- `docs/screenshots/demo.gif` is an animation reference and is not referenced
-  by `site/index.html`; the site's gallery uses the `demo.webp` still.
+## Fonts and icons
 
-## How the fallback works
+- `fonts/instrument-sans.woff2` — Instrument Sans variable font (400–700), self-hosted so the
+  page makes no external requests. It is licensed under the SIL Open Font License 1.1; see
+  `fonts/OFL-InstrumentSans.txt`.
+- `favicon.svg` — the blood-mp icon used as the favicon and header mark.
 
-- The mock preview is the default layer inside each `.shot` frame.
-- `<img class="shot-img" src="assets/<name>.webp" ...>` is layered on top.
-  `site/js/main.js` fades it in on `load` and hides it on `error`, leaving the
-  mock visible. Without JavaScript (`html:not(.js)`), images are shown directly.
-- The gallery lightbox shows the real screenshot when loaded and enlarges the
-  mock preview otherwise.
+## Behaviour
 
-## Other files
-
-- `favicon.svg` — browser icon, derived from `packaging/blood-mp.svg`
-  (keep both in sync if the app icon changes).
+- Gallery screenshots open in a native `<dialog>` lightbox with previous/next controls; without
+  JavaScript the links open the image directly.
+- Install tabs and copy buttons work without a framework; without JavaScript all install panels
+  are shown in sequence.
+- The dark hero and night bands use plain solid colours and red accents; the page has no
+  tracking scripts, remote fonts, remote images or third-party JavaScript.
