@@ -154,8 +154,9 @@ Documented as "v0.1.0 — usable". **Met.**
 - [x] MPRIS/D-Bus media controls (`org.mpris.MediaPlayer2.blood_mp`, `playerctl`/media keys,
       metadata/status/seek/volume/fullscreen/loop/shuffle/OpenUri/Quit, ScreenSaver inhibit) in
       pure Blood (`src/mpris.blood`) with runtime wiring landing for v0.1.
-- [x] Benchmarks vs mpv: `scripts/bench.sh`, [`BENCHMARKS.md`](BENCHMARKS.md) (single-host,
-      headless; GUI/overlay cost not measured).
+- [x] Benchmarks vs mpv: `scripts/bench.sh` and real-video `scripts/bench-video.sh`,
+      [`BENCHMARKS.md`](BENCHMARKS.md) (single-host; headless X11 video output + ASS overlay,
+      no GPU/Wayland compositor cost).
 - [x] Compatibility matrix: `scripts/compat.sh`, [`COMPATIBILITY.md`](COMPATIBILITY.md)
       (fixtures + input checks; untested items listed honestly).
 - [x] Headless compositor GUI smoke: `scripts/gui-smoke.sh` + `gui-smoke.yml` (private Xvfb +

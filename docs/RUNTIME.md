@@ -36,7 +36,7 @@ Pure builders and decoders:
   - `zoom`: `MBTN_LEFT_DBL` (fullscreen).
   - `up`/`down`: `WHEEL_UP`/`WHEEL_DOWN` (volume over bar/mute/volume; panel scroll over an open
     panel).
-  - `zoom_in`/`zoom_out`: `Ctrl+WHEEL_UP`/`Ctrl+WHEEL_DOWN` (picture zoom).
+  - `zoom_in`/`zoom_out`: `Ctrl+WHEEL_UP`/`Ctrl+WHEEL_DOWN` (picture zoom; plain wheel over empty video also zooms via `controller.wheel`).
   - `close`: `ESC` and `MBTN_RIGHT`.
 - Keyboard bindings (`keys_body`): `SPACE`, `k`/`K`, `LEFT`/`RIGHT`, `HOME`/`END`, `UP`/`DOWN`,
   `m`/`M`, `f`/`F`/`F11`, `q`/`Q`, `n`/`N`/`p`/`P`/`>`/`<`, `l`/`L`, `[`/`]`, `v`/`V`,
@@ -415,9 +415,10 @@ serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 byt
   for a click that started over empty video; canceled states cancel the press.
 - **Double click** (`zoom`): toggle fullscreen.
 - **Wheel** (`up`/`down`): on press/repeat, show controls if hidden, then `controller.wheel(x, y,
-  ±scale)` (scale defaults 1). Volume over `Bar`/`Mute`/`Volume`; panel selection over
-  `Row`/`Panel`/`SettingRow`/`TrackRow`/`TrackTab`/`StudyRow`; ignored elsewhere.
-- **Ctrl+wheel** (`zoom_in`/`zoom_out`): `ZoomBy(±0.1 * scale)`.
+  ±scale)` (scale defaults 1). Volume over `Bar`/`Mute`/`Volume`/`Title`; panel selection over
+  `Row`/`Panel`/`SettingRow`/`TrackRow`/`TrackTab`/`StudyRow`; over empty video it emits
+  `ZoomBy(±0.15 * scale)` so two-finger touchpad scrolling zooms; ignored over seek/buttons.
+- **Ctrl+wheel** (`zoom_in`/`zoom_out`): `ZoomBy(±0.15 * scale)`.
 - **Menu** (`TAB`): `key_action("TAB")` toggles playlist panel.
 - **Key** (`key`): `key_action(state, ev.key)` when text is not active; when text is active,
   special keys route as described above (`ESC` arrives through close).
@@ -583,8 +584,9 @@ suites:
 - **MPRIS:** requires a session bus using a path socket (`unix:abstract=...` unsupported by Blood
   0.0.26 std); `HasTrackList=false`; runtime wiring is implemented for v0.1.
 - **Input:** `input.conf` is never loaded; forced sections override mpv default bindings for the
-  keys we bind (other mpv defaults stay active). Touchpad pinch is not exposed by mpv; touchscreen
-  pinch uses `touch-pos`. Drag-and-drop is mpv's built-in handler (`drag-and-drop=auto`); no
+  keys we bind (other mpv defaults stay active). Touchpad pinch gestures are not exposed by mpv;
+  touchscreen pinch uses `touch-pos` and touchpads zoom with two-finger scroll over the video or
+  Ctrl+wheel. Drag-and-drop is mpv's built-in handler (`drag-and-drop=auto`); no
   custom drop overlay, and Wayland modifier behavior for Shift+drop is not guaranteed.
 - **Rendering:** `State.draw()` generates the full ASS payload on dirty renders (overlay sends
   are change-gated, time updates throttled to ~8 Hz); there is no cached/incremental ASS

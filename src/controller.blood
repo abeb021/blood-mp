@@ -307,6 +307,9 @@ pub struct Layout {
 
 /// Volume percent per mouse-wheel notch.
 pub const WHEEL_VOLUME_STEP: f64 = 5.0
+/// Picture zoom (log2) per wheel unit. High-resolution touchpad scroll sends
+/// fractional scales, so two-finger scrolling zooms smoothly over the video.
+pub const WHEEL_ZOOM_STEP: f64 = 0.15
 
 /// Keys `key_action` understands: mpv-style names ("SPACE", "LEFT", "ESC", ...) plus
 /// the one-letter bindings "m", "f", "q", "n", "p".
@@ -591,14 +594,14 @@ pub fn status_badges(s: State) -> Vec<str> {
 /// negative lengths, huge row counts) cannot trap or allocate pathologically.
 /// Finite values in the normal range pass through unchanged.
 priv fn sanitize_theme(mut th: look.Theme) {
-    th.bar_height = look.length(th.bar_height, 64.0)
+    th.bar_height = look.length(th.bar_height, 90.0)
     th.bar_margin = look.length(th.bar_margin, 16.0)
     th.bar_padding = look.length(th.bar_padding, 10.0)
     th.bar_padding_y = look.length(th.bar_padding_y, 4.0)
     th.bar_radius = look.length(th.bar_radius, 14.0)
     th.bar_gap = look.length(th.bar_gap, 2.0)
     th.button = look.length(th.button, 34.0)
-    th.seek_top = look.length(th.seek_top, 3.0)
+    th.seek_top = look.length(th.seek_top, 30.0)
     th.seek_height = look.length(th.seek_height, 22.0)
     th.seek_track = look.length(th.seek_track, 4.0)
     th.seek_knob = look.length(th.seek_knob, 5.5)
@@ -609,7 +612,7 @@ priv fn sanitize_theme(mut th: look.Theme) {
     th.text_size = look.positive_length(th.text_size, 14.0)
     th.small_size = look.positive_length(th.small_size, 12.0)
     th.title_size = look.positive_length(th.title_size, 18.0)
-    th.title_height = look.length(th.title_height, 34.0)
+    th.title_height = look.length(th.title_height, 26.0)
     th.title_gap = look.length(th.title_gap, 10.0)
     th.title_pad_left = look.length(th.title_pad_left, 11.0)
     th.title_pad_right = look.length(th.title_pad_right, 12.0)
@@ -1541,18 +1544,20 @@ pub fn State.layout(s: State) -> Layout {
     if resume_panel.w > 0.0 && resume_panel.x - margin < right_limit { right_limit = resume_panel.x - margin }
     if right_limit < margin { right_limit = margin }
 
-    if !s.audio_only && s.title != "" {
+    // The title is merged into the top row of the bottom bar (not a chip
+    // floating over the video), keeping it clear of video text and subtitles.
+    if !s.audio_only && s.title != "" && bar.w > 0.0 && bar.h > 0.0 {
         let title_size = th.title_size * u
         let title_h = th.title_height * u
-        let avail_w = std.f64.max(right_limit - margin, 0.0)
-        let max_w = std.f64.min(avail_w, w * 0.62)
-        let chrome = (th.title_pad_left + th.title_pad_right) * u
-        let title_y = bar.y - th.title_gap * u - title_h
-        if max_w > chrome + 12.0 * u && title_y >= margin && title_y + title_h <= bar.y - 1.0 * u {
-            let label = truncate(s.title, title_size, max_w - chrome)
+        let tpad = th.bar_padding * u
+        let avail_w = std.f64.max(bar.w - 2.0 * tpad, 0.0)
+        let title_y = bar.y + th.bar_padding_y * u
+        let seek_top_y = bar.y + th.seek_top * u
+        if title_h > 0.0 && avail_w > 12.0 * u && bar.y >= margin && title_y + title_h <= seek_top_y + 0.001 {
+            let label = truncate(s.title, title_size, avail_w)
             if label != "" {
-                let tw = std.f64.min(text_width(label, title_size) + chrome, max_w)
-                title = Rect { x: margin + (avail_w - tw) / 2.0, y: title_y, w: tw, h: title_h }
+                let tw = std.f64.min(text_width(label, title_size), avail_w)
+                title = Rect { x: bar.x + (bar.w - tw) / 2.0, y: title_y, w: tw, h: title_h }
                 title_text = label
             }
         }
@@ -1565,14 +1570,11 @@ pub fn State.layout(s: State) -> Layout {
         let err_size = th.text_size * u
         let err_h = th.tooltip_height * u
         let err_pad = th.tooltip_padding * u
-        let err_gap = 8.0 * u
         let err_avail_w = std.f64.max(right_limit - margin, 0.0)
         let err_max_w = std.f64.min(err_avail_w, w * 0.8)
         let err_room = err_max_w - 2.0 * err_pad
         let bottom_anchor = if s.audio_only {
             dock.y - th.title_gap * u
-        } else if title.w > 0.0 {
-            title.y - err_gap
         } else {
             bar.y - th.title_gap * u
         }
@@ -1902,15 +1904,19 @@ pub fn cancel_press(mut s: State) {
     s.press_video = false
 }
 
-/// Mouse wheel: over the bar/mute/volume adjusts volume by `delta * WHEEL_VOLUME_STEP`;
-/// over a panel or row moves the panel selection by one (wheel up = previous row).
+/// Mouse/touchpad wheel: over the bar/mute/volume/title adjusts volume by
+/// `delta * WHEEL_VOLUME_STEP`; over a panel or row moves the panel selection by
+/// one (wheel up = previous row); over the video picture zooms by
+/// `delta * WHEEL_ZOOM_STEP` (two-finger touchpad scrolling zooms directly).
 pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
+    if !s.shown() { return Action.None }
     if !delta.is_finite() || delta == 0.0 { return Action.None }
     let step = delta * WHEEL_VOLUME_STEP
-    if !step.is_finite() { return Action.None }
+    let zoom_step = delta * WHEEL_ZOOM_STEP
+    if !step.is_finite() || !zoom_step.is_finite() { return Action.None }
     let target = hit(s, x, y)
     match target {
-        .Bar | .Mute | .Volume => Action.VolumeBy(step),
+        .Bar | .Mute | .Volume | .Title => Action.VolumeBy(step),
         .Row(_) | .Panel | .SettingRow(_) | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
             let dir: i64 = if delta > 0.0 { -1 } else { 1 }
             if s.menu_open {
@@ -1925,6 +1931,7 @@ pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
                 Action.None
             }
         }
+        .None => Action.ZoomBy(zoom_step),
         _ => Action.None,
     }
 }
@@ -2732,17 +2739,6 @@ pub fn State.draw(s: State) -> str {
         if !(l.bar.w > 0.0 && l.bar.h > 0.0) { return "" }
     }
 
-    // Title chip (normal mode): plain bold title on the chip, no decorative marker.
-    if !s.audio_only && l.title.w > 0.0 && l.title.h > 0.0 {
-        let r = l.title
-        let radius = std.f64.min(th.bar_radius * u * 0.72, r.h / 2.0)
-        emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(6.0 * u), ass.rounded_rect_path(r.x, r.y + 2.0 * u, r.w, r.h, radius))
-        emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(r.x - 1.0 * u, r.y - 1.0 * u, r.w + 2.0 * u, r.h + 2.0 * u, radius + 1.0 * u))
-        emit_shape(mut out, fade, th.panel, 0.94, "", ass.rounded_rect_path(r.x, r.y, r.w, r.h, radius))
-        let tx = r.x + th.title_pad_left * u
-        emit_text(mut out, s, fade, tx, r.y + r.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
-    }
-
     // Error pill: dark high-contrast chip above the title/bar with an accent ring.
     if l.error_pill.w > 0.0 && l.error_pill.h > 0.0 && l.error_text != "" {
         let r = l.error_pill
@@ -2780,6 +2776,10 @@ pub fn State.draw(s: State) -> str {
         emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(b.x, b.y + 3.0 * u, b.w, b.h, radius))
         emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u))
         emit_shape(mut out, fade, th.bar, 1.0, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, radius))
+        // Title sits inside the bar's top row; no floating chip over the video.
+        if l.title.w > 0.0 && l.title_text != "" {
+            emit_text(mut out, s, fade, b.x + b.w / 2.0, l.title.y + l.title.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
+        }
     }
 
     // Seek bar.

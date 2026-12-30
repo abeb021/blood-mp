@@ -1,13 +1,14 @@
 # blood-mp
 
-**Blood Media Player** — a fast, native media player for Linux, macOS and Windows built on
-**mpv/libmpv** (with **FFmpeg** codecs and **libass** subtitle rendering) and written in **Blood**.
+**Blood Media Player** — a fast, native media player for Linux, macOS and Windows written in
+**Blood**, with playback powered by **mpv/libmpv** (with **FFmpeg** codecs and **libass** subtitle
+rendering).
 
 > **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
 ## Screenshots
 
-![blood-mp playing video with the auto-hiding controller, title chip and badges](docs/screenshots/main.webp)
+![blood-mp playing video with the auto-hiding controller, title in the bottom bar and badges](docs/screenshots/main.webp)
 
 | Dialogue study (`F4`) | Settings & themes (`F2`) |
 | --- | --- |
@@ -33,7 +34,7 @@ What works now:
   drag-and-drop replaces the playlist. Audio-only inputs (including album-art-only files) get a
   real window and a compact audio card.
 - **Interface:** mpv-owned video window (native Wayland on Linux/niri/Hyprland, native mpv windows
-  on macOS and Windows), Blood ASS controller overlay, bottom-center title chip, clickable bar,
+  on macOS and Windows), Blood ASS controller overlay, title merged into the bottom bar, clickable bar,
   seek/volume drag, wheel, auto-hide/fade.
 - **Settings & themes (`F2`):** 5 built-in themes (`blood`, `clean`, `minimal`, `contrast`,
   `crimson`), visibility modes, UI scale, hide delay, fade, button visibility and subtitle
@@ -82,7 +83,7 @@ Read first:
 - [`docs/STUDY.md`](docs/STUDY.md) — dialogue study, subtitles and dual subtitles
 - [`docs/MPRIS.md`](docs/MPRIS.md) — MPRIS 2.2 and media-key integration
 - [`docs/MPV_API.md`](docs/MPV_API.md) — direct libmpv FFI binding API
-- [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — single-host startup/headless playback comparison
+- [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — real-video playback benchmark and headless startup comparison
 - [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) — format/input compatibility matrix
 
 ## What it is
@@ -261,8 +262,9 @@ that blood-mp does not rebind, such as `s` for screenshots, keep their mpv defau
 | Picture | `+` / `=` / keypad `+` | Zoom in 10% (`video-zoom +0.1`) |
 | Picture | `-` / `_` / keypad `-` | Zoom out 10% |
 | Picture | `z` | Reset zoom to 100% |
-| Picture | `Ctrl` + wheel / two-finger scroll | Zoom in / out |
-| Picture | Two-finger pinch on a touchscreen | Zoom in / out (touchpad pinch is not exposed by mpv) |
+| Picture | Wheel / two-finger scroll over the video | Zoom in / out smoothly (`video-zoom` ±0.15 per unit) |
+| Picture | `Ctrl` + wheel / two-finger scroll | Zoom in / out (±0.15 per unit, any pointer position) |
+| Picture | Two-finger pinch on a touchscreen | Zoom in / out (touchpad pinch is not exposed by mpv; two-finger scroll over the video zooms) |
 | Subtitles & tracks | `v` | Subtitles on / off |
 | Subtitles & tracks | `j` / `a` | Next subtitle / next audio track |
 | Subtitles & tracks | `F2` | Settings & themes panel |
@@ -455,7 +457,7 @@ reference.
     publish job combines them with one `SHA256SUMS` and creates the GitHub release.
   - `pages.yml` — publishes `site/` to GitHub Pages (repository Settings → Pages → Source:
     **GitHub Actions**); live at <https://abeb021.github.io/blood-mp/>.
-- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh` (see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)),
+- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh`, `scripts/bench-video.sh` (see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)),
   `scripts/compat.sh` (see [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)),
   `scripts/screenshots.sh` (headless screenshots/GIF), `scripts/release` (Linux),
   `scripts/release-macos.sh`, `scripts/release-windows.ps1`, `install.sh`.

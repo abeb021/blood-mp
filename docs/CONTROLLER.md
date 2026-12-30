@@ -41,7 +41,7 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `w`, `h` | `0` | Viewport size in OSD pixels. Zero/NaN/invalid gives an empty layout and empty draw. |
-| `title` | `""` | Media title shown in the bottom-center chip (auto-truncated/escaped) or audio card. |
+| `title` | `""` | Media title shown in the bottom bar's top row (auto-truncated/escaped) or audio card. |
 | `error` | `""` | In-window error pill text (command/playback/config failure); empty hides it. Rendered verbatim (escaped/budget-truncated), not clickable. |
 | `time_pos`, `duration` | `0` | Seconds. `duration <= 0`/non-finite = unknown: no seek progress, no total time, seek inert. |
 | `paused` | `false` | Picks play (triangle) vs pause (bars) icon. |
@@ -181,8 +181,9 @@ size.
 - Multiplied by `theme.scale` (clamped 0.5..3, from `ui-scale`); very small windows can still
   produce small controls/text.
 
-At unit scale 1 the bar is 64 px high with 16 px margins, 34 px buttons, 14 px text, a 4 px
-seek line with 5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
+At unit scale 1 the bar is 90 px high with 16 px margins: a 26 px title row at the top, a 22 px
+seek row, and a 34 px button row, plus 4 px vertical padding; 14 px text, a 4 px seek line with
+5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
 
 ### Compact and panel behavior
 
@@ -191,8 +192,8 @@ seek line with 5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
 | `>= 400` | Volume slider shown (`ui-hide-volume` can hide it). |
 | `>= 300` | Previous/next buttons shown (`ui-hide-previous`/`next` can hide them; dimmed when disabled). |
 | `>= 220` | Settings + playlist buttons shown; below that playlist only. |
-| always | Play, mute, fullscreen, seek bar, time label (when it fits), title chip (if room), buffering pill, speed/zoom/CC/CC2/delay badges. |
-| title | Bottom-center above the bar (centered in the area left of open panels), truncated with `…`; hidden if no room. |
+| always | Play, mute, fullscreen, seek bar, time label (when it fits), title in the bar (if room), buffering pill, speed/zoom/CC/CC2/delay badges. |
+| title | Centered in the bar's top row (between `bar_padding_y` and the seek row), plain text without a floating chip or horizontal padding, truncated with `…`; hidden if no room. Panels open above the bar, so the title never collides with them. |
 | playlist panel | Right-aligned above dock; max `theme.panel_rows_max` rows (default 8, hard cap 64), scrolled to keep `playlist_selected` roughly centered; hidden if no room. |
 | settings panel | Right-aligned above dock; width `max(panel_width, 360)` units; up to 12 rows (`MINI_PANEL_ROWS`), scrolled around selected row; header/footer. |
 | tracks panel | Right-aligned above dock; width `max(panel_width, 320)` units; Audio/Subtitles tabs; up to 12 rows; "No tracks" when empty. |
@@ -200,8 +201,8 @@ seek line with 5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
 | prompt | Centered modal; header, input, hint; sits above the dock if present. |
 | resume prompt | Centered modal card: title, `Continue from <time>?`, duration, Resume / Start over buttons. |
 | idle | Early layout: only the centered idle card (title, drop/open hints, shortcut line, Open… button) and the open prompt; no bar/panels/badges/error pill. |
-| compact audio (`audio_only`) | Centered audio card: title, time, seek bar, same control row (play/prev/next/mute/volume/fullscreen/settings/menu), no bottom bar/title chip. |
-| error pill | In normal mode, shown when `State.error` is non-empty and there is room; centered above title/bar in free area left of open panels, budget-truncated, never clickable. |
+| compact audio (`audio_only`) | Centered audio card: title, time, seek bar, same control row (play/prev/next/mute/volume/fullscreen/settings/menu), no bottom bar/title. |
+| error pill | In normal mode, shown when `State.error` is non-empty and there is room; centered above the bar in free area left of open panels, budget-truncated, never clickable. |
 
 ### Targets
 
@@ -226,7 +227,7 @@ ResumeAccept, ResumeDismiss, Tracks, Study, Prompt`.
 | `press(mut s, x, y) -> Action` | Updates pointer/hovered, hit-tests. `Seek`/`Volume` set `s.pressed` and return `None` (drag). Empty video sets `press_video` (unless idle) and returns `None`. Buttons/rows/tabs map via `action_for` immediately. |
 | `release(mut s, x, y) -> Action` | Ends a drag: `Seek` -> `SeekTo(seek_seconds)`; `Volume` -> `SetVolume(volume_at)`; a non-canceled click that started over empty video -> `TogglePause`; otherwise `None`. |
 | `cancel_press(mut s)` | Clears drag/click without action (second touch finger or canceled mouse state). |
-| `wheel(s, x, y, delta) -> Action` | Over `Bar`/`Mute`/`Volume`: `VolumeBy(delta * 5.0)`. Over an open panel (`Row`, `Panel`, `SettingRow`, `TrackRow`, `TrackTab`, `StudyRow`): `PlaylistMove` / `SettingsMove` / `TracksMove` / `TracksTab` (wheel over tabs switches tab) / `StudyMove` by ±1 (wheel up = previous). Else `None` (video/seek/buttons/closed panel). |
+| `wheel(s, x, y, delta) -> Action` | Hidden controller: `None`. Over `Bar`/`Mute`/`Volume`/`Title`: `VolumeBy(delta * 5.0)`. Over an open panel (`Row`, `Panel`, `SettingRow`, `TrackRow`, `TrackTab`, `StudyRow`): `PlaylistMove` / `SettingsMove` / `TracksMove` / `TracksTab` (wheel over tabs switches tab) / `StudyMove` by ±1 (wheel up = previous). Over empty video (no target): `ZoomBy(delta * 0.15)` so two-finger touchpad scrolling zooms the picture directly. Else `None` (seek/buttons/closed panel). |
 | `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. Includes `SettingRow(i)` -> `settings_adjust(s, i, 1)`; `TrackTab(i)` -> `TracksTab(i)` if changing; `TrackRow(i)` -> `TrackPick(tracks_tab, id)`; `StudyRow(i)` -> `StudyJump(start)`; `Open` -> `PromptOpen`; `ResumeAccept` -> `ResumeAccept(pos)`; `ResumeDismiss` -> `ResumeDismiss`; disabled targets -> `None`. |
 | `key_action(s, key) -> Action` | Contextual keyboard mapping; see table below. Text characters are handled by the runtime via `text_append`/`text_backspace`. |
 
@@ -320,12 +321,12 @@ Pass `format: "none"` (or empty data) to clear when `draw()` returns `""`. Geome
 1:1 in OSD pixels; `res_x = 0` lets mpv derive PlayResX from `res_y` and window aspect so square
 pixels hold, while `res_y = State.h` matches `osd-dimensions`.
 
-Normal-mode drawing order (bottom to top): title chip (normal mode), error pill (accent ring,
-verbatim text), top-right status badges (`speed`, `zoom`, `CC`/`CC off`, `CC2`, delay), panels
-in the order playlist/settings/tracks/study/resume, dock surface (compact audio card or bar),
-seek bar/tooltip/knob, volume/controls/hover plates/icons, time label, buffering pill. In idle
-mode only the idle card and open prompt are drawn. In compact audio mode the audio card replaces
-the bar/title chip. All colours/opacities multiply by `fade`; user text is escaped so
+Normal-mode drawing order (bottom to top): error pill (accent ring, verbatim text), top-right
+status badges (`speed`, `zoom`, `CC`/`CC off`, `CC2`, delay), panels in the order
+playlist/settings/tracks/study/resume, dock surface (bar with the title in its top row, or the
+compact audio card), seek bar/tooltip/knob, volume/controls/hover plates/icons, time label,
+buffering pill. In idle mode only the idle card and open prompt are drawn. In compact audio mode
+the audio card replaces the bar/title. All colours/opacities multiply by `fade`; user text is escaped so
 braces/backslashes/control characters cannot inject override tags. `status_badges(s)` returns
 the badge labels for a state.
 

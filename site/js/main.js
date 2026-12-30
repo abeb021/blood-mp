@@ -9,55 +9,6 @@
     }, 30);
   };
 
-  // Direct downloads for the visitor's desktop OS. Without JavaScript the
-  // header and hero links open the release page with every platform listed,
-  // and the platform links in the hero and install section stay direct.
-  const downloads = {
-    linux: {
-      href: 'https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-x86_64.AppImage',
-      label: 'Download for Linux',
-    },
-    macos: {
-      href: 'https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-macos-arm64.tar.gz',
-      label: 'Download for macOS',
-    },
-    windows: {
-      href: 'https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-windows-x86_64.zip',
-      label: 'Download for Windows',
-    },
-  };
-
-  const detectPlatform = () => {
-    const uaDataPlatform = navigator.userAgentData && navigator.userAgentData.platform
-      ? navigator.userAgentData.platform
-      : '';
-    const platform = (uaDataPlatform || navigator.platform || '').toLowerCase();
-    const ua = (navigator.userAgent || '').toLowerCase();
-    const touchPoints = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
-
-    if (platform.includes('win') || /windows|win32|win64/.test(ua)) {
-      return 'windows';
-    }
-    if ((platform.includes('mac') || /macintosh|mac os x/.test(ua))
-      && !/iphone|ipad|ipod/.test(ua) && touchPoints <= 1) {
-      return 'macos';
-    }
-    if (platform.includes('linux') || /linux|x11/.test(ua)) {
-      return /android/.test(ua) ? '' : 'linux';
-    }
-    return '';
-  };
-
-  const choice = downloads[detectPlatform()];
-  if (choice) {
-    document.querySelectorAll('[data-download]').forEach((link) => {
-      link.setAttribute('href', choice.href);
-    });
-    document.querySelectorAll('[data-download-label]').forEach((label) => {
-      label.textContent = choice.label;
-    });
-  }
-
   const legacyCopy = (text) => {
     const area = document.createElement('textarea');
     area.value = text;

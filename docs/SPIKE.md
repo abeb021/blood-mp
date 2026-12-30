@@ -89,7 +89,8 @@ in [`STUDY.md`](STUDY.md), MPRIS in [`MPRIS.md`](MPRIS.md) and the binding API i
   live `compute_bounds` results; overlay draws are full ASS payloads on dirty renders (no
   single-buffer/incremental optimization).
 - Touch pinch zoom uses mpv's `touch-pos` properties and works on touchscreens; **touchpad pinch
-  is not exposed by mpv** (Ctrl+wheel / two-finger scroll drives zoom instead).
+  gestures are not exposed by mpv** (two-finger scroll over the video, or Ctrl+wheel, drives zoom
+  instead).
 - `input.conf` is not loaded, and the player's forced input sections override mpv's default
   bindings for the keys it binds. `mpv.conf` profiles/sections are ignored and it is not
   live-reloaded.

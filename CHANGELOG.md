@@ -7,7 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `scripts/bench-video.sh` and a real-video section in `docs/BENCHMARKS.md`: headless Xvfb X11
+  playback of a 1080p60 H.264/AAC clip measuring startup to first frame, idle and playing
+  PSS/RSS, CPU on one core, dropped frames, FPS, threads and process count, with methodology
+  and caveats. The launch film's performance act uses these numbers.
+
+### Changed
+
+- **Title merged into the bottom bar:** the media title is now plain centered text in the top
+  row of the bottom controller bar instead of a floating chip above the video (so it never
+  covers video credits, subtitles or overlays). `bar_height` defaults to 90, `seek_top` to 30
+  and `title_height` to 26; panels and the error pill sit above the bar and remain clear of the
+  title. `Target.Title` stays hit-testable for wheel volume over the title row.
+- **Touchpad zoom:** mouse wheel / two-finger scroll over empty video now zooms the picture
+  smoothly (`WHEEL_ZOOM_STEP = 0.15` log2 units per wheel unit); wheel over the bar/title
+  adjusts volume and over panels navigates rows. `Ctrl+wheel` still zooms from any position
+  (`±0.15` per unit). Touchscreen pinch still uses mpv's `touch-pos`; touchpad pinch gestures
+  remain unavailable because mpv's Wayland backend does not expose
+  `zwp_pointer_gesture_pinch_v1`, so touchpads use two-finger scrolling over the video instead.
+- **Landing page:** hero now reads “A media player built on Blood” and leads with Blood
+  (mpv/FFmpeg/libass are credited under the engine section and footer); the hero has one
+  **Download** button that jumps to the Install section and a **GitHub** button with the
+  GitHub mark; the header Download link also jumps to Install, and the OS-detected direct
+  download buttons/hero platform links were removed. Mouse/controls copy documents
+  wheel-over-video zoom and the touchpad pinch limitation.
 
 ## [0.2.0] - 2026-12-30
 

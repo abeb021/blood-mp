@@ -149,8 +149,8 @@ test "layout at 1280x720 has the expected geometry" {
     let s = sample(1280.0, 720.0)
     let l = s.layout()
     assert near(l.scale, 1.0)
-    assert near(l.bar.x, 16.0) && near(l.bar.y, 640.0) && near(l.bar.w, 1248.0) && near(l.bar.h, 64.0)
-    assert near(l.seek.x, 26.0) && near(l.seek.y, 643.0) && near(l.seek.w, 1228.0) && near(l.seek.h, 22.0)
+    assert near(l.bar.x, 16.0) && near(l.bar.y, 614.0) && near(l.bar.w, 1248.0) && near(l.bar.h, 90.0)
+    assert near(l.seek.x, 26.0) && near(l.seek.y, 644.0) && near(l.seek.w, 1228.0) && near(l.seek.h, 22.0)
     assert near(l.play.x, 26.0) && near(l.play.y, 666.0) && near(l.play.w, 34.0)
     assert near(l.previous.x, 62.0) && near(l.next.x, 98.0) && near(l.mute.x, 134.0)
     assert near(l.volume.x, 172.0) && near(l.volume.w, 72.0)
@@ -162,8 +162,9 @@ test "layout at 1280x720 has the expected geometry" {
     assert l.title_text == "Film Night"
     assert l.title.w > 0.0
     assert near(l.title.x + l.title.w / 2.0, 640.0)
-    assert near(l.title.y + l.title.h, l.bar.y - s.theme.title_gap)
-    assert l.title.y + l.title.h < l.bar.y
+    assert near(l.title.y, l.bar.y + s.theme.bar_padding_y)
+    assert near(l.title.y + l.title.h, l.seek.y)
+    assert l.title.y >= l.bar.y && l.title.y + l.title.h <= l.seek.y + 0.001
     assert l.panel.w == 0.0 && l.rows.len() == 0 && !s.menu_open
 }
 
@@ -201,10 +202,10 @@ test "layout scales across viewports and stays inside them" {
 test "scale follows height and width and compacts after controls are dropped" {
     let hd = sample(1920.0, 1080.0).layout()
     assert near(hd.scale, 1.5)
-    assert near(hd.bar.h, 96.0)
+    assert near(hd.bar.h, 135.0)
     assert near(hd.bar.x, 24.0)
     assert near(hd.play.w, 51.0)
-    assert near(hd.bar.y, 960.0)
+    assert near(hd.bar.y, 921.0)
 
     let small = sample(320.0, 180.0).layout()
     assert near(small.scale, 0.6)
@@ -894,12 +895,16 @@ test "wheel over the bar adjusts volume" {
     if wheel(s, vx, vy, -2.0) is .VolumeBy(d) { assert near(d, -10.0) } else { assert false }
     let bar_y = l.bar.y + l.bar.h - 1.5 * l.scale
     if wheel(s, l.bar.x + l.bar.w / 2.0, bar_y, 0.5) is .VolumeBy(d) { assert near(d, 2.5) } else { assert false }
+    let (tx, ty) = center_of(l.title)
+    if wheel(s, tx, ty, 1.0) is .VolumeBy(d) { assert near(d, 5.0) } else { assert false }
     assert is_none(wheel(s, sx, sy, 1.0))
+    if wheel(s, 5.0, 5.0, 1.0) is .ZoomBy(d) { assert near(d, 0.15) } else { assert false }
+    if wheel(s, 5.0, 5.0, -2.0) is .ZoomBy(d) { assert near(d, -0.30) } else { assert false }
     assert is_none(wheel(s, mx, my, 0.0))
     assert is_none(wheel(s, mx, my, nan()))
-    assert is_none(wheel(s, 5.0, 5.0, 1.0))
     s.visible = false
     assert is_none(wheel(s, mx, my, 1.0))
+    assert is_none(wheel(s, 5.0, 5.0, 1.0))
 }
 
 test "key_action maps playback, volume, menu and quit keys" {
@@ -963,19 +968,23 @@ test "zoom state, label and badge follow video-zoom" {
     assert near(s.zoom, -10.0)
 }
 
-test "title moves to bottom center above the bar and clears an open panel" {
+test "title merges into the bottom bar and stays clear of panels" {
     let s = sample(1280.0, 720.0)
     let l = s.layout()
     assert near(l.title.x + l.title.w / 2.0, 640.0)
-    assert near(l.title.y + l.title.h, l.bar.y - s.theme.title_gap)
-    // With the playlist panel open the title centers in the free area left of it.
+    assert near(l.title.y, l.bar.y + s.theme.bar_padding_y)
+    assert l.title.y + l.title.h <= l.seek.y + 0.001
+    assert l.bar.y <= l.title.y && l.title.y + l.title.h <= l.bar.y + l.bar.h
+    // Panels open above the bar, so the merged title never collides with them.
     s.menu_open = true
     let p = s.layout()
-    let panel_left = p.panel.x
-    assert panel_left > 0.0
-    assert p.title.x + p.title.w <= panel_left
-    let free_center = (s.theme.bar_margin + panel_left - s.theme.bar_margin) / 2.0
-    assert (p.title.x + p.title.w / 2.0) > free_center - 2.0 && (p.title.x + p.title.w / 2.0) < free_center + 2.0
+    assert p.panel.y + p.panel.h <= p.bar.y + 0.001
+    assert disjoint(p.panel, p.title)
+    assert near(p.title.x + p.title.w / 2.0, 640.0)
+    s.menu_open = false
+    s.error = "Playback failed"
+    let e = s.layout()
+    assert disjoint(e.error_pill, e.title)
 }
 
 test "speed actions apply optimistically and stay in range" {
@@ -2677,12 +2686,13 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
 }
 
 test "audit fixes: plain title chip, seek hit band, disabled hover, volume tooltip, buffering clamp" {
-    // Title chip has no decorative marker: width is text + horizontal padding only.
+    // Title is plain text merged into the bar's top row: width is the text only.
     let s = sample(1280.0, 720.0)
     let l = s.layout()
-    let expect_w = text_width("Film Night", 18.0) + s.theme.title_pad_left + s.theme.title_pad_right
+    let expect_w = text_width("Film Night", 18.0)
     assert near(l.title.w, expect_w)
     assert l.title.x + l.title.w / 2.0 == 640.0
+    assert l.title.y >= l.bar.y && l.title.y + l.title.h <= l.seek.y + 0.001
 
     // Seek hit band is at least 24 px tall while the drawn seek geometry is unchanged.
     for size in [(1280.0f64, 720.0f64), (640.0, 360.0), (400.0, 800.0), (320.0, 180.0), (240.0, 140.0)] {

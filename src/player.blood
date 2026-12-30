@@ -3200,7 +3200,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
     } else if ev.name == input.ZOOM_IN_BINDING || ev.name == input.ZOOM_OUT_BINDING {
         if ev.pressed() || ev.repeated() {
             let step = if ev.scale.is_finite() && ev.scale > 0.0 { ev.scale } else { 1.0 }
-            let delta = if ev.name == input.ZOOM_IN_BINDING { 0.1 * step } else { -0.1 * step }
+            let delta = if ev.name == input.ZOOM_IN_BINDING { controller.WHEEL_ZOOM_STEP * step } else { -controller.WHEEL_ZOOM_STEP * step }
             if !s.state.shown() {
                 s.state.show()
                 s.mark_dirty()

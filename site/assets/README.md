@@ -9,14 +9,14 @@ Pages; there is no build step and no external request.
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Playing a film with dual subtitles, controller, title chip and CC badges | Hero |
+| `main.webp` | Playing a film with dual subtitles, controller, title in the bottom bar and CC badges | Hero |
 | `settings.webp` | Settings panel (`F2`) with theme, visibility, scale and subtitle rows | Settings section |
 | `study.webp` | Dialogue search (`F4`) with query `signal` and three sidecar matches | Subtitle section |
 | `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab | Tracks section |
 | `playlist.webp` | Playlist panel with three entries and a selected row | Open section |
 | `audio.webp` | Audio-only compact card (`Blue Hour`) | Mini gallery |
 | `idle.webp` | Idle window with hint and Open button | Mini gallery |
-| `demo.webp` | Dual subtitles with title chip and subtitle badges | Mini gallery |
+| `demo.webp` | Dual subtitles with title in the bottom bar and subtitle badges | Mini gallery |
 
 All screenshots are captured from the running player by `scripts/screenshots.sh` in a private
 headless Xvfb + nested sway session (`vo=wlshm`) using temporary fixtures with a dark animated
@@ -55,9 +55,10 @@ cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo
 
 ## Behaviour
 
-- The hero Download button and header link go to the platform release asset detected from the
-  browser (Linux AppImage, macOS arm64 tarball, Windows x86_64 zip); without JavaScript they open
-  the release page. Direct platform links are always visible in the hero and Install section.
+- The header and hero **Download** buttons jump to the Install section (`#install`), where the
+  direct Linux AppImage, Linux tarball, macOS arm64 and Windows x86_64 downloads live; the hero's
+  second button is **GitHub** with the GitHub mark. There is no OS-detection script and no
+  JavaScript needed for downloading.
 - Gallery screenshots open in a native `<dialog>` lightbox with previous/next controls; without
   JavaScript the links open the image directly.
 - Install tabs (NixOS, Home Manager, Linux script, macOS, Windows, From source) sync the

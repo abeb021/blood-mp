@@ -222,7 +222,7 @@ src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit
 src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 289
 nix/                    package/devShell, cc-wrapper, NixOS + Home Manager modules, MIME list
 packaging/              desktop entry, icon, AppImage AppRun
-scripts/                dev, gui-smoke.sh + smoke/pixdiff.py, bench.sh, compat.sh,
+scripts/                dev, gui-smoke.sh + smoke/pixdiff.py, bench.sh, bench-video.sh, compat.sh,
                         screenshots.sh, release
 site/                   static landing page (GitHub Pages, no build step/external assets)
 .github/workflows/      ci.yml, gui-smoke.yml, release.yml, pages.yml
@@ -241,7 +241,7 @@ in v0.1; `input.conf` support remains deliberately absent.
 - Open local files and URLs from argv (multiple = playlist); `--` handling; raw non-UTF-8 paths.
 - Video window via mpv; native Wayland; title; fullscreen; keyboard + mouse.
 - Controller overlay: play/pause, seek bar (hover/drag), volume/mute, time/duration, next/prev,
-  fullscreen, auto-hide + fade, error pill, title chip, badges.
+  fullscreen, auto-hide + fade, error pill, title in the bottom bar, badges.
 - Tracks/subtitles: audio/subtitle track switching, toggle subtitles, add external subtitle,
   tracks panel + dual subtitles.
 - Speed control; playlist next/prev/queue; playlist panel with click/keyboard/wheel.

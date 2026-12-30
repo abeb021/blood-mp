@@ -398,14 +398,20 @@ by the site maintainer. Options/environment: `BIN`, `OUT_DIR`, `SCREENSHOTS_KEEP
 ImageMagick supports it, otherwise PNG. Nothing is written outside `OUT_DIR` and a temp dir;
 the live session is never touched.
 
-### Benchmarks (`scripts/bench.sh`)
+### Benchmarks (`scripts/bench-video.sh`, `scripts/bench.sh`)
 
-Headless single-host comparison against system `mpv` (`--version` and
-`--no-config --vo=null --ao=null av://lavfi:testsrc2=duration=2`) using direct
-`posix_spawn` + `wait4` measurements (median wall/CPU time, max RSS). Results, methodology and
-caveats are recorded in [`BENCHMARKS.md`](BENCHMARKS.md); they are single-host measurements, not
-cross-machine claims, and do not include GUI/overlay cost. Environment: `BIN`, `MPV_BIN`,
-`BENCH_STARTUP_RUNS`, `BENCH_PLAYBACK_RUNS`, `BENCH_DURATION`; requires `python3`.
+`scripts/bench-video.sh` measures real 1080p60 video playback under an isolated headless
+Xvfb X11 display (startup to first frame, idle/playing PSS and RSS, CPU on one core, dropped
+frames, frames per second, threads, processes) with a real H.264/AAC clip or a generated
+1080p60 fixture. `scripts/bench.sh` is the original headless comparison against system `mpv`
+(`--version` and `--no-config --vo=null --ao=null av://lavfi:testsrc2=duration=2`) using
+direct `posix_spawn` + `wait4` measurements (median wall/CPU time, max RSS). Results,
+methodology and caveats are recorded in [`BENCHMARKS.md`](BENCHMARKS.md); they are single-host
+measurements, not cross-machine claims. Environment for `bench-video.sh`: `BIN`, `MPV_BIN`,
+`BENCH_VIDEO`, `BENCH_RUNS`, `BENCH_PLAY_SECONDS`, `BENCH_IDLE_SECONDS`, `BENCH_HWDEC`
+(requires `python3`, `Xvfb`, and `ffmpeg`/`ffprobe` for the default fixture). Environment for
+`bench.sh`: `BIN`, `MPV_BIN`, `BENCH_STARTUP_RUNS`, `BENCH_PLAYBACK_RUNS`, `BENCH_DURATION`
+(requires `python3`).
 
 ### Compatibility matrix (`scripts/compat.sh`)
 
