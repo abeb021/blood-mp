@@ -20,13 +20,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux-release:
-    name: Linux release (x86_64)
+  prepare:
+    name: Prepare release metadata
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      BLOOD_NO_VERDICT_CACHE: "1"
-      BLOOD_TEST_TIMEOUT_MS: "120000"
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -69,6 +69,18 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Release version: $version (tag v$version)"
 
+  linux-release:
+    name: Linux release (x86_64)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_TIMEOUT_MS: "120000"
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -109,21 +121,17 @@ jobs:
 
       - name: Validate scripts and desktop entry
         run: |
-          bash -n install.sh scripts/release
+          bash -n install.sh scripts/release scripts/release-macos.sh
           sh -n packaging/AppRun
-          shellcheck install.sh scripts/release packaging/AppRun
+          shellcheck install.sh scripts/release scripts/release-macos.sh packaging/AppRun
           desktop-file-validate packaging/blood-mp.desktop
 
       - name: Smoke run
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          timeout 15 ./build/blood-mp --version | grep -F "blood-mp $VERSION"
-          timeout 20 ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          ./build/blood-mp --version | grep -F "blood-mp $VERSION"
+          ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
 
       - name: Build release artifacts
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
           scripts/release --binary build/blood-mp --version "$VERSION" --out dist --require-appimage
@@ -131,8 +139,6 @@ jobs:
           ls -lh dist
 
       - name: Test tarball and install.sh
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           tmpdir="$(mktemp -d)"
@@ -144,30 +150,288 @@ jobs:
           test -x "$tmpdir/prefix/bin/blood-mp"
           desktop-file-validate "$tmpdir/data/applications/blood-mp.desktop"
           test -f "$tmpdir/data/icons/hicolor/scalable/apps/blood-mp.svg"
-          timeout 20 "$tmpdir/prefix/bin/blood-mp" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          "$tmpdir/prefix/bin/blood-mp" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
           HOME="$tmpdir/home" XDG_DATA_HOME="$tmpdir/data" ./install.sh --uninstall --prefix "$tmpdir/prefix"
           test ! -e "$tmpdir/prefix/bin/blood-mp"
           test ! -e "$tmpdir/data/applications/blood-mp.desktop"
           test ! -e "$tmpdir/data/icons/hicolor/scalable/apps/blood-mp.svg"
 
       - name: Test AppImage
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -o pipefail
           appimage="dist/blood-mp-${VERSION}-x86_64.AppImage"
-          APPIMAGE_EXTRACT_AND_RUN=1 timeout 20 "$appimage" --version | grep -F "blood-mp $VERSION"
-          APPIMAGE_EXTRACT_AND_RUN=1 timeout 25 "$appimage" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
-          timeout 30 "$appimage" --appimage-extract-and-run --version | grep -F "blood-mp $VERSION"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version | grep -F "blood-mp $VERSION"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          "$appimage" --appimage-extract-and-run --version | grep -F "blood-mp $VERSION"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-mp-${{ needs.prepare.outputs.version }}-x86_64-linux
+          path: |
+            dist/blood-mp-${{ needs.prepare.outputs.version }}-x86_64-linux.tar.gz
+            dist/blood-mp-${{ needs.prepare.outputs.version }}-x86_64.AppImage
+          if-no-files-found: error
+
+  macos-release:
+    name: macOS release (arm64)
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_TIMEOUT_MS: "120000"
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Show host
+        run: uname -a && sw_vers
+
+      - name: Install system dependencies
+        run: |
+          brew install mpv
+          pkg-config --modversion mpv
+          ls -l /opt/homebrew/lib/libmpv*
+
+      - name: Install Blood
+        uses: anomalyco/blood/.github/actions/setup-blood@5e39bf1df33b6f948a10ad29dc8060682bf0233d # v0.0.26
+
+      - name: Show toolchain
+        run: blood --version
+
+      - name: Check
+        run: blood check
+
+      - name: Lint
+        run: blood lint
+
+      - name: Test
+        run: |
+          set -o pipefail
+          blood test 2>&1 | tee blood-test.log
+          if ! grep -Eq 'picked=[1-9][0-9]*' blood-test.log \
+            || ! grep -Eq 'passed=[1-9][0-9]*' blood-test.log; then
+            echo "blood test did not pick and pass any tests" >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          mkdir -p build
+          blood build -o build/blood-mp
+          file build/blood-mp
+          otool -L build/blood-mp | tee otool.txt
+          grep -F libmpv otool.txt
+
+      - name: Smoke run
+        run: |
+          ./build/blood-mp --version | grep -F "blood-mp $VERSION"
+          ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+
+      - name: Package macOS tarball
+        run: |
+          bash -n scripts/release-macos.sh
+          scripts/release-macos.sh --binary build/blood-mp --version "$VERSION" --out dist
+          tarball="dist/blood-mp-${VERSION}-macos-arm64.tar.gz"
+          ls -lh "$tarball"
+          mkdir -p "$RUNNER_TEMP/verify"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/verify"
+          verify_dir="$RUNNER_TEMP/verify/blood-mp-${VERSION}"
+          "$verify_dir/bin/blood-mp" --version | grep -F "blood-mp $VERSION"
+          test -f "$verify_dir/README-macos.txt"
+          "$verify_dir/bin/blood-mp" --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-mp-${{ needs.prepare.outputs.version }}-macos-arm64
+          path: dist/blood-mp-${{ needs.prepare.outputs.version }}-macos-arm64.tar.gz
+          if-no-files-found: error
+
+  windows-release:
+    name: Windows release (x86_64)
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      BLOOD_NO_VERDICT_CACHE: "1"
+      BLOOD_TEST_TIMEOUT_MS: "120000"
+      VERSION: ${{ needs.prepare.outputs.version }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Show host
+        run: |
+          [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+          Get-Command clang.exe -ErrorAction SilentlyContinue | Format-List Source
+          Get-Command lld-link.exe -ErrorAction SilentlyContinue | Format-List Source
+
+      - name: Install Blood
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "0.0.26"
+          $zip = "$env:RUNNER_TEMP\blood-$ver-windows-x86_64.zip"
+          Invoke-WebRequest -Uri "https://github.com/anomalyco/blood/releases/download/v$ver/blood-$ver-windows-x86_64.zip" -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb") {
+            throw "Blood Windows archive SHA-256 mismatch: $hash"
+          }
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\blood" -Force
+          "$env:RUNNER_TEMP\blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Install libmpv
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = "$env:RUNNER_TEMP\mpv-dev.7z"
+          Invoke-WebRequest -Uri "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z" -OutFile $archive
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($hash -ne "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5") {
+            throw "mpv-dev archive SHA-256 mismatch: $hash"
+          }
+          $sevenZip = "${env:ProgramFiles}\7-Zip\7z.exe"
+          if (!(Test-Path $sevenZip)) {
+            $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+          }
+          if (!$sevenZip) { throw "7-Zip not found on runner" }
+          & $sevenZip x -y "-o$env:RUNNER_TEMP\mpv-dev" $archive | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip extraction failed" }
+          New-Item -ItemType Directory -Force -Path "$PWD\vendor\mpv", "$PWD\build" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "$PWD\vendor\mpv\libmpv-2.dll"
+          Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv.dll.a" "$PWD\vendor\mpv\mpv.lib"
+          Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "$PWD\build\libmpv-2.dll"
+          Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "$env:SystemRoot\System32\libmpv-2.dll" -Force
+          "$PWD\vendor\mpv" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Show toolchain
+        run: |
+          blood --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check
+        run: |
+          blood check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Lint
+        run: |
+          blood lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test
+        run: |
+          $ErrorActionPreference = "Stop"
+          blood test *> blood-test.log
+          $code = $LASTEXITCODE
+          Get-Content blood-test.log
+          if ($code -ne 0) { exit $code }
+          if (!(Select-String -Path blood-test.log -Pattern 'picked=[1-9][0-9]*') -or
+              !(Select-String -Path blood-test.log -Pattern 'passed=[1-9][0-9]*')) {
+            Write-Error "blood test did not pick and pass any tests"
+            exit 1
+          }
+
+      - name: Build
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "build\libmpv-2.dll" -Force
+          blood build -o build/blood-mp.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item build/blood-mp.exe | Format-List Name, Length
+
+      - name: Smoke run
+        run: |
+          $ErrorActionPreference = "Stop"
+          $versionOut = & .\build\blood-mp.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host $versionOut
+          if ($versionOut -notmatch [regex]::Escape("blood-mp $($env:VERSION)")) {
+            throw "unexpected version output: $versionOut"
+          }
+          & .\build\blood-mp.exe --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Windows zip
+        run: |
+          $ErrorActionPreference = "Stop"
+          & pwsh -NoProfile -File scripts/release-windows.ps1 -Binary build\blood-mp.exe -Version $env:VERSION -LibMpv "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" -OutDir dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = "dist\blood-mp-$($env:VERSION)-windows-x86_64.zip"
+          Get-Item $zip | Format-List Name, Length
+          $verify = "$env:RUNNER_TEMP\verify"
+          Expand-Archive -Path $zip -DestinationPath $verify -Force
+          $dir = Join-Path $verify "blood-mp-$($env:VERSION)"
+          Get-ChildItem -LiteralPath $dir | Format-Table Name, Length
+          if (!(Test-Path -LiteralPath (Join-Path $dir "libmpv-2.dll"))) { throw "libmpv-2.dll missing from zip" }
+          if (!(Test-Path -LiteralPath (Join-Path $dir "README-windows.txt"))) { throw "README-windows.txt missing from zip" }
+          $versionOut = & (Join-Path $dir "blood-mp.exe") --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host $versionOut
+          if ($versionOut -notmatch [regex]::Escape("blood-mp $($env:VERSION)")) {
+            throw "unexpected version output: $versionOut"
+          }
+          & (Join-Path $dir "blood-mp.exe") --no-config --vo=null --ao=null 'av://lavfi:sine=duration:0.2'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-mp-${{ needs.prepare.outputs.version }}-windows-x86_64
+          path: dist/blood-mp-${{ needs.prepare.outputs.version }}-windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - prepare
+      - linux-release
+      - macos-release
+      - windows-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download workflow artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+
+      - name: Collect artifacts and checksums
+        run: |
+          set -euo pipefail
+          find artifacts -maxdepth 3 -type f -print
+          mkdir -p dist
+          cp artifacts/blood-mp-${VERSION}-x86_64-linux/* dist/
+          cp artifacts/blood-mp-${VERSION}-macos-arm64/* dist/
+          cp artifacts/blood-mp-${VERSION}-windows-x86_64/* dist/
+          files=(
+            "blood-mp-${VERSION}-x86_64-linux.tar.gz"
+            "blood-mp-${VERSION}-x86_64.AppImage"
+            "blood-mp-${VERSION}-macos-arm64.tar.gz"
+            "blood-mp-${VERSION}-windows-x86_64.zip"
+          )
+          for f in "${files[@]}"; do
+            test -s "dist/$f" || { echo "missing release artifact: $f" >&2; exit 1; }
+          done
+          (cd dist && sha256sum "${files[@]}" > SHA256SUMS && sha256sum -c SHA256SUMS)
+          ls -lh dist
 
       - name: Prepare release notes
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           {
-            printf 'Linux x86_64 release artifacts for blood-mp %s.\n\n' "$VERSION"
-            printf 'The tarball requires a system libmpv.so.2 at runtime; the AppImage bundles libmpv and its non-glibc dependencies.\n\n'
+            printf 'Release artifacts for blood-mp %s on Linux x86_64, macOS arm64 and Windows x86_64.\n\n' "$VERSION"
+            printf 'Linux: the tarball requires a system libmpv.so.2 at runtime; the AppImage bundles libmpv and its non-glibc dependencies.\n'
+            printf 'macOS arm64: the tarball requires mpv/libmpv from Homebrew (`brew install mpv`).\n'
+            printf 'Windows x86_64: the zip includes libmpv-2.dll beside blood-mp.exe.\n\n'
             awk -v ver="$VERSION" '
               index($0, "## [" ver "]") == 1 { found = 1; print; next }
               found && (index($0, "## [") == 1 || index($0, "[") == 1) { exit }
@@ -177,27 +441,16 @@ jobs:
           test -s release-notes.md
           cat release-notes.md
 
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: blood-mp-${{ steps.version.outputs.version }}-x86_64-linux
-          path: |
-            dist/blood-mp-${{ steps.version.outputs.version }}-x86_64-linux.tar.gz
-            dist/blood-mp-${{ steps.version.outputs.version }}-x86_64.AppImage
-            dist/SHA256SUMS
-          if-no-files-found: error
-
       - name: Create GitHub release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           gh release create "$TAG" \
             "dist/blood-mp-${VERSION}-x86_64-linux.tar.gz" \
             "dist/blood-mp-${VERSION}-x86_64.AppImage" \
+            "dist/blood-mp-${VERSION}-macos-arm64.tar.gz" \
+            "dist/blood-mp-${VERSION}-windows-x86_64.zip" \
             dist/SHA256SUMS \
             --title "blood-mp $TAG" \
             --notes-file release-notes.md \

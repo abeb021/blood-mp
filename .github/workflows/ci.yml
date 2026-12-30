@@ -238,6 +238,9 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "$PWD\vendor\mpv\libmpv-2.dll"
           Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv.dll.a" "$PWD\vendor\mpv\mpv.lib"
           Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "$PWD\build\libmpv-2.dll"
+          # Cacheable native tests run with a scrubbed PATH of System32 only; put the
+          # DLL there on the ephemeral runner so the test binary's import resolves.
+          Copy-Item "$env:RUNNER_TEMP\mpv-dev\libmpv-2.dll" "$env:SystemRoot\System32\libmpv-2.dll" -Force
           "$PWD\vendor\mpv" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Show toolchain
