@@ -9,14 +9,14 @@ Pages; there is no build step and no external request.
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Playing a film with dual subtitles, controller, title in the bottom bar and CC badges | Hero |
+| `main.webp` | Playing a film with dual subtitles, controller, title under the seek line in the bottom bar and CC badges | Hero |
 | `settings.webp` | Settings panel (`F2`) with theme, visibility, scale and subtitle rows | Settings section |
 | `study.webp` | Dialogue search (`F4`) with query `signal` and three sidecar matches | Subtitle section |
 | `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab | Tracks section |
 | `playlist.webp` | Playlist panel with three entries and a selected row | Open section |
 | `audio.webp` | Audio-only compact card (`Blue Hour`) | Mini gallery |
 | `idle.webp` | Idle window with hint and Open button | Mini gallery |
-| `demo.webp` | Dual subtitles with title in the bottom bar and subtitle badges | Mini gallery |
+| `demo.webp` | Dual subtitles with title under the seek line in the bottom bar and subtitle badges | Mini gallery |
 
 All screenshots are captured from the running player by `scripts/screenshots.sh` in a private
 headless Xvfb + nested sway session (`vo=wlshm`) using temporary fixtures with a dark animated

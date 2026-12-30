@@ -241,7 +241,7 @@ in v0.1; `input.conf` support remains deliberately absent.
 - Open local files and URLs from argv (multiple = playlist); `--` handling; raw non-UTF-8 paths.
 - Video window via mpv; native Wayland; title; fullscreen; keyboard + mouse.
 - Controller overlay: play/pause, seek bar (hover/drag), volume/mute, time/duration, next/prev,
-  fullscreen, auto-hide + fade, error pill, title in the bottom bar, badges.
+  fullscreen, auto-hide + fade, error pill, title under the seek line in the bottom bar, badges.
 - Tracks/subtitles: audio/subtitle track switching, toggle subtitles, add external subtitle,
   tracks panel + dual subtitles.
 - Speed control; playlist next/prev/queue; playlist panel with click/keyboard/wheel.

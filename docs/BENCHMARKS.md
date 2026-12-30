@@ -53,7 +53,7 @@ loop and defaults on top of the same libmpv/FFmpeg stack.
 ### Environment
 
 - **Date:** 2026-12-30
-- **blood-mp:** `0.2.0` working tree on top of `36da05a` (title merged into the bottom bar,
+- **blood-mp:** `0.2.0` build of current main (title merged into the bottom bar under the seek row,
   wheel-over-video zoom), built with Blood 0.0.26, clang 23.1.7, lld 23.1.7, linked against
   system libmpv 0.42.0 (client API 2.6.0).
 - **Reference:** system `mpv v0.42.0` (`/run/current-system/sw/bin/mpv`), same

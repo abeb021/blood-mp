@@ -6,9 +6,39 @@ rendering).
 
 > **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
+## Performance
+
+Measured on real 1080p60 H.264/AAC video (the 41 s launch master, 139.6 MB) in an isolated
+headless Xvfb X11 session with VAAPI decode; 3 alternating runs, medians. `mpv` is the
+reference build of the same libmpv/FFmpeg/libass engine without the Blood controller overlay,
+run with the same arguments. Methodology and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+
+| Metric | blood-mp 0.2.0 | mpv 0.42.0 reference | Change vs reference |
+|---|---:|---:|---:|
+| Startup to first frame | 104.1 ms | 105.6 ms | −1.5 ms |
+| Idle PSS (10 s window) | 53.0 MB | 46.0 MB | +7.0 MB (overlay) |
+| Idle RSS (10 s window) | 75.8 MB | 68.1 MB | +7.7 MB |
+| Idle CPU, one core, 10 s window | 0.00% (<0.1%) | 0.00% (<0.1%) | same (<0.1%) |
+| Playing PSS, 1080p60 (median) | 140.5 MB | 121.5 MB | +19.0 MB |
+| Playing PSS, 1080p60 (peak) | 146.8 MB | 127.7 MB | +19.1 MB |
+| Playing CPU, one core | 143.4% | 150.4% | −7.0 pp |
+| Video frames dropped (10 s) | 0 | 1 | −1 |
+| Decoder frames dropped (10 s) | 0 | 0 | same |
+| Estimated video FPS | 60.0 | 60.0 | same |
+| Processes | 1 | 1 | same |
+
+> **104 ms to first frame · 53 MB idle · <0.1% idle CPU · 141 MB playing 1080p60 · 0 dropped frames · 1 process.**
+> A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
+
+The Blood controller adds about 7 MB of idle PSS and 19 MB playing PSS over the reference
+frontend, starts in the same ballpark, and keeps playback at 60 fps with zero dropped frames
+and one process. Single-host numbers on a shared Intel i5-12450H host; X11 software video
+output is used for headless reproducibility (no GPU/Wayland `gpu-next` claim). See
+[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) to reproduce with `scripts/bench-video.sh`.
+
 ## Screenshots
 
-![blood-mp playing video with the auto-hiding controller, title in the bottom bar and badges](docs/screenshots/main.webp)
+![blood-mp playing video with the auto-hiding controller, title under the seek line in the bottom bar and badges](docs/screenshots/main.webp)
 
 | Dialogue study (`F4`) | Settings & themes (`F2`) |
 | --- | --- |
@@ -33,9 +63,9 @@ What works now:
 - **Playback engine:** local files, URLs and `-` (stdin); multiple inputs form a playlist;
   drag-and-drop replaces the playlist. Audio-only inputs (including album-art-only files) get a
   real window and a compact audio card.
-- **Interface:** mpv-owned video window (native Wayland on Linux/niri/Hyprland, native mpv windows
-  on macOS and Windows), Blood ASS controller overlay, title merged into the bottom bar, clickable bar,
-  seek/volume drag, wheel, auto-hide/fade.
+- **Interface:** mpv-owned video window (native Wayland on Linux/niri/Hyprland, native mpv
+  windows on macOS and Windows), Blood ASS controller overlay, title merged into the bottom bar
+  under the seek line, clickable bar, seek/volume drag, wheel, auto-hide/fade.
 - **Settings & themes (`F2`):** 5 built-in themes (`blood`, `clean`, `minimal`, `contrast`,
   `crimson`), visibility modes, UI scale, hide delay, fade, button visibility and subtitle
   appearance/delay. Changes apply live, persist to `config.conf` without losing comments, and

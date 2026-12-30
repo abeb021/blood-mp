@@ -601,7 +601,7 @@ priv fn sanitize_theme(mut th: look.Theme) {
     th.bar_radius = look.length(th.bar_radius, 14.0)
     th.bar_gap = look.length(th.bar_gap, 2.0)
     th.button = look.length(th.button, 34.0)
-    th.seek_top = look.length(th.seek_top, 30.0)
+    th.seek_top = look.length(th.seek_top, 4.0)
     th.seek_height = look.length(th.seek_height, 22.0)
     th.seek_track = look.length(th.seek_track, 4.0)
     th.seek_knob = look.length(th.seek_knob, 5.5)
@@ -1535,7 +1535,7 @@ pub fn State.layout(s: State) -> Layout {
         prompt_input = pi
     }
 
-    // ---- Title chip (normal mode) ----------------------------------------------------
+    // ---- Title (normal mode) ---------------------------------------------------------
     let right_limit = w - margin
     if panel.w > 0.0 && panel.x - margin < right_limit { right_limit = panel.x - margin }
     if settings_panel.w > 0.0 && settings_panel.x - margin < right_limit { right_limit = settings_panel.x - margin }
@@ -1544,16 +1544,17 @@ pub fn State.layout(s: State) -> Layout {
     if resume_panel.w > 0.0 && resume_panel.x - margin < right_limit { right_limit = resume_panel.x - margin }
     if right_limit < margin { right_limit = margin }
 
-    // The title is merged into the top row of the bottom bar (not a chip
-    // floating over the video), keeping it clear of video text and subtitles.
+    // The title is merged into the bottom bar directly under the seek row
+    // (not a chip floating over the video), keeping it clear of video text
+    // and subtitles while staying above the button row.
     if !s.audio_only && s.title != "" && bar.w > 0.0 && bar.h > 0.0 {
         let title_size = th.title_size * u
         let title_h = th.title_height * u
         let tpad = th.bar_padding * u
         let avail_w = std.f64.max(bar.w - 2.0 * tpad, 0.0)
-        let title_y = bar.y + th.bar_padding_y * u
-        let seek_top_y = bar.y + th.seek_top * u
-        if title_h > 0.0 && avail_w > 12.0 * u && bar.y >= margin && title_y + title_h <= seek_top_y + 0.001 {
+        let title_y = bar.y + (th.seek_top + th.seek_height) * u
+        let button_top = bar.y + bar.h - th.bar_padding_y * u - th.button * u
+        if title_h > 0.0 && avail_w > 12.0 * u && bar.y >= margin && title_y + title_h <= button_top + 0.001 {
             let label = truncate(s.title, title_size, avail_w)
             if label != "" {
                 let tw = std.f64.min(text_width(label, title_size), avail_w)
@@ -1651,7 +1652,7 @@ pub fn State.layout(s: State) -> Layout {
     if menu.w > 0.0 && menu.h > 0.0 { spots.push(Spot { target: Target.Menu, rect: menu }) }
     if seek.w > 0.0 && seek.h > 0.0 && dock.w > 0.0 && dock.h > 0.0 {
         let reach = th.seek_knob * u
-        let band_h = std.f64.max(seek.h, 30.0)
+        let band_h = std.f64.max(seek.h, 24.0)
         if band_h > dock.h { band_h = dock.h }
         let cy = seek.y + seek.h / 2.0
         let band_y = cy - band_h / 2.0
@@ -2776,7 +2777,7 @@ pub fn State.draw(s: State) -> str {
         emit_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), ass.rounded_rect_path(b.x, b.y + 3.0 * u, b.w, b.h, radius))
         emit_shape(mut out, fade, th.hairline, 1.0, "", ass.rounded_rect_path(b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u))
         emit_shape(mut out, fade, th.bar, 1.0, "", ass.rounded_rect_path(b.x, b.y, b.w, b.h, radius))
-        // Title sits inside the bar's top row; no floating chip over the video.
+        // Title sits inside the bar, directly under the seek row.
         if l.title.w > 0.0 && l.title_text != "" {
             emit_text(mut out, s, fade, b.x + b.w / 2.0, l.title.y + l.title.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
         }

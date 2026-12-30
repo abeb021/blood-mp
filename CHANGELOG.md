@@ -9,18 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `scripts/bench-video.sh` and a real-video section in `docs/BENCHMARKS.md`: headless Xvfb X11
-  playback of a 1080p60 H.264/AAC clip measuring startup to first frame, idle and playing
-  PSS/RSS, CPU on one core, dropped frames, FPS, threads and process count, with methodology
-  and caveats. The launch film's performance act uses these numbers.
+- `scripts/bench-video.sh`, a Performance table in `README.md` (real 1080p60 playback versus
+  the `mpv` reference frontend) and the full real-video section in `docs/BENCHMARKS.md`:
+  headless Xvfb X11 playback of a 1080p60 H.264/AAC clip measuring startup to first frame, idle
+  and playing PSS/RSS, CPU on one core, dropped frames, FPS, threads and process count, with
+  methodology and caveats. The launch film's performance act uses these numbers.
 
 ### Changed
 
-- **Title merged into the bottom bar:** the media title is now plain centered text in the top
-  row of the bottom controller bar instead of a floating chip above the video (so it never
-  covers video credits, subtitles or overlays). `bar_height` defaults to 90, `seek_top` to 30
-  and `title_height` to 26; panels and the error pill sit above the bar and remain clear of the
-  title. `Target.Title` stays hit-testable for wheel volume over the title row.
+- **Title merged into the bottom bar:** the media title is now plain centered text in the row
+  directly under the seek row inside the bottom controller bar instead of a floating chip above
+  the video (so it never covers video credits, subtitles or overlays). `bar_height` defaults to
+  90, `seek_top` to 4 and `title_height` to 26: 4 px top padding, 22 px seek row, 26 px title
+  row, 34 px button row, 4 px bottom padding. The seek hit band is kept clear of the title at
+  small scales; panels and the error pill sit above the bar and remain clear of the title.
+  `Target.Title` stays hit-testable for wheel volume over the title row.
 - **Touchpad zoom:** mouse wheel / two-finger scroll over empty video now zooms the picture
   smoothly (`WHEEL_ZOOM_STEP = 0.15` log2 units per wheel unit); wheel over the bar/title
   adjusts volume and over panels navigates rows. `Ctrl+wheel` still zooms from any position

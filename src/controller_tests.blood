@@ -150,7 +150,7 @@ test "layout at 1280x720 has the expected geometry" {
     let l = s.layout()
     assert near(l.scale, 1.0)
     assert near(l.bar.x, 16.0) && near(l.bar.y, 614.0) && near(l.bar.w, 1248.0) && near(l.bar.h, 90.0)
-    assert near(l.seek.x, 26.0) && near(l.seek.y, 644.0) && near(l.seek.w, 1228.0) && near(l.seek.h, 22.0)
+    assert near(l.seek.x, 26.0) && near(l.seek.y, 618.0) && near(l.seek.w, 1228.0) && near(l.seek.h, 22.0)
     assert near(l.play.x, 26.0) && near(l.play.y, 666.0) && near(l.play.w, 34.0)
     assert near(l.previous.x, 62.0) && near(l.next.x, 98.0) && near(l.mute.x, 134.0)
     assert near(l.volume.x, 172.0) && near(l.volume.w, 72.0)
@@ -162,9 +162,10 @@ test "layout at 1280x720 has the expected geometry" {
     assert l.title_text == "Film Night"
     assert l.title.w > 0.0
     assert near(l.title.x + l.title.w / 2.0, 640.0)
-    assert near(l.title.y, l.bar.y + s.theme.bar_padding_y)
-    assert near(l.title.y + l.title.h, l.seek.y)
-    assert l.title.y >= l.bar.y && l.title.y + l.title.h <= l.seek.y + 0.001
+    assert near(l.title.y, l.seek.y + l.seek.h)
+    assert near(l.title.y + l.title.h, l.play.y)
+    assert l.title.y >= l.bar.y && l.title.y + l.title.h <= l.bar.y + l.bar.h
+    assert l.title.y > l.seek.y
     assert l.panel.w == 0.0 && l.rows.len() == 0 && !s.menu_open
 }
 
@@ -972,9 +973,11 @@ test "title merges into the bottom bar and stays clear of panels" {
     let s = sample(1280.0, 720.0)
     let l = s.layout()
     assert near(l.title.x + l.title.w / 2.0, 640.0)
-    assert near(l.title.y, l.bar.y + s.theme.bar_padding_y)
-    assert l.title.y + l.title.h <= l.seek.y + 0.001
+    assert near(l.title.y, l.seek.y + l.seek.h)
+    assert l.title.y >= l.seek.y + l.seek.h - 0.001
+    assert l.title.y + l.title.h <= l.play.y + 0.001
     assert l.bar.y <= l.title.y && l.title.y + l.title.h <= l.bar.y + l.bar.h
+    assert l.title.y > l.seek.y + l.seek.h / 2.0
     // Panels open above the bar, so the merged title never collides with them.
     s.menu_open = true
     let p = s.layout()
@@ -2692,7 +2695,7 @@ test "audit fixes: plain title chip, seek hit band, disabled hover, volume toolt
     let expect_w = text_width("Film Night", 18.0)
     assert near(l.title.w, expect_w)
     assert l.title.x + l.title.w / 2.0 == 640.0
-    assert l.title.y >= l.bar.y && l.title.y + l.title.h <= l.seek.y + 0.001
+    assert l.title.y >= l.seek.y + l.seek.h - 0.001 && l.title.y + l.title.h <= l.bar.y + l.bar.h
 
     // Seek hit band is at least 24 px tall while the drawn seek geometry is unchanged.
     for size in [(1280.0f64, 720.0f64), (640.0, 360.0), (400.0, 800.0), (320.0, 180.0), (240.0, 140.0)] {

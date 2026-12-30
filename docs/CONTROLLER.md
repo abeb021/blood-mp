@@ -41,7 +41,7 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `w`, `h` | `0` | Viewport size in OSD pixels. Zero/NaN/invalid gives an empty layout and empty draw. |
-| `title` | `""` | Media title shown in the bottom bar's top row (auto-truncated/escaped) or audio card. |
+| `title` | `""` | Media title shown in the bottom bar under the seek row (auto-truncated/escaped) or audio card. |
 | `error` | `""` | In-window error pill text (command/playback/config failure); empty hides it. Rendered verbatim (escaped/budget-truncated), not clickable. |
 | `time_pos`, `duration` | `0` | Seconds. `duration <= 0`/non-finite = unknown: no seek progress, no total time, seek inert. |
 | `paused` | `false` | Picks play (triangle) vs pause (bars) icon. |
@@ -181,9 +181,9 @@ size.
 - Multiplied by `theme.scale` (clamped 0.5..3, from `ui-scale`); very small windows can still
   produce small controls/text.
 
-At unit scale 1 the bar is 90 px high with 16 px margins: a 26 px title row at the top, a 22 px
-seek row, and a 34 px button row, plus 4 px vertical padding; 14 px text, a 4 px seek line with
-5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
+At unit scale 1 the bar is 90 px high with 16 px margins: 4 px top padding, a 22 px seek row,
+a 26 px title row directly under it, a 34 px button row and 4 px bottom padding; 14 px text, a
+4 px seek line with 5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
 
 ### Compact and panel behavior
 
@@ -193,7 +193,7 @@ seek row, and a 34 px button row, plus 4 px vertical padding; 14 px text, a 4 px
 | `>= 300` | Previous/next buttons shown (`ui-hide-previous`/`next` can hide them; dimmed when disabled). |
 | `>= 220` | Settings + playlist buttons shown; below that playlist only. |
 | always | Play, mute, fullscreen, seek bar, time label (when it fits), title in the bar (if room), buffering pill, speed/zoom/CC/CC2/delay badges. |
-| title | Centered in the bar's top row (between `bar_padding_y` and the seek row), plain text without a floating chip or horizontal padding, truncated with `…`; hidden if no room. Panels open above the bar, so the title never collides with them. |
+| title | Centered in the bar directly under the seek row (between the seek row and the button row), plain text without a floating chip or horizontal padding, truncated with `…`; hidden if no room. Panels open above the bar, so the title never collides with them. |
 | playlist panel | Right-aligned above dock; max `theme.panel_rows_max` rows (default 8, hard cap 64), scrolled to keep `playlist_selected` roughly centered; hidden if no room. |
 | settings panel | Right-aligned above dock; width `max(panel_width, 360)` units; up to 12 rows (`MINI_PANEL_ROWS`), scrolled around selected row; header/footer. |
 | tracks panel | Right-aligned above dock; width `max(panel_width, 320)` units; Audio/Subtitles tabs; up to 12 rows; "No tracks" when empty. |
@@ -323,8 +323,9 @@ pixels hold, while `res_y = State.h` matches `osd-dimensions`.
 
 Normal-mode drawing order (bottom to top): error pill (accent ring, verbatim text), top-right
 status badges (`speed`, `zoom`, `CC`/`CC off`, `CC2`, delay), panels in the order
-playlist/settings/tracks/study/resume, dock surface (bar with the title in its top row, or the
-compact audio card), seek bar/tooltip/knob, volume/controls/hover plates/icons, time label,
+playlist/settings/tracks/study/resume, dock surface (bar with the title in the row under the
+seek line, or the compact audio card), seek bar/tooltip/knob, volume/controls/hover plates/icons,
+time label,
 buffering pill. In idle mode only the idle card and open prompt are drawn. In compact audio mode
 the audio card replaces the bar/title. All colours/opacities multiply by `fade`; user text is escaped so
 braces/backslashes/control characters cannot inject override tags. `status_badges(s)` returns

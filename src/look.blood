@@ -42,7 +42,7 @@ pub struct Theme {
     pub bar_radius: f64 = 14.0
     pub bar_gap: f64 = 2.0
     pub button: f64 = 34.0
-    pub seek_top: f64 = 30.0
+    pub seek_top: f64 = 4.0
     pub seek_height: f64 = 22.0
     pub seek_track: f64 = 4.0
     pub seek_knob: f64 = 5.5
