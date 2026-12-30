@@ -63,7 +63,7 @@ How the flake works:
   (runtime), and puts `clang`, `ld.lld`, `ffmpeg`, `python3` and `git` on `PATH`.
 - `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `packaging/`,
   `package.blood`, `workspace.blood`, `blood-lint.json`, `LICENSE`, `README.md` and `docs/`.
-  `buildPhase` runs `blood check` and `blood build -o build/blood-mp`; `checkPhase` runs
+  `buildPhase` runs `blood check` and the optimized `blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp`; `checkPhase` runs
   `blood lint` and `blood test` (289 tests) headlessly through the same RPATH-injecting clang
   wrapper (`nix/cc-wrapper.nix`), so a broken test/lint fails `nix build`. It installs
   `$out/bin/blood-mp`, the desktop entry (`$out/share/applications/blood-mp.desktop`) and
@@ -171,7 +171,7 @@ the configured path must exist when the player is launched.
 package or touches the system profile:
 
 ```sh
-scripts/dev build            # blood check + blood build -o build/blood-mp
+scripts/dev build            # blood check + optimized release build -> build/blood-mp
 scripts/dev test             # blood check + blood lint + blood test (289 tests)
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
@@ -188,8 +188,9 @@ dev desktop entry and icon. This standalone helper is for non-Nix systems; its s
 MIME defaults on the packaged `blood-mp.desktop`. On NixOS/Home Manager use `devBinary` instead,
 which replaces the normal `blood-mp.desktop` entry as well.
 
-Alternatively stay in `nix develop` once and run `blood check`, `blood build -o build/blood-mp`
-and `./build/blood-mp` directly. Nix rebuilds are only needed when `flake.nix`/`nix/*` change, not
+Alternatively stay in `nix develop` once and run `blood check`, `scripts/dev build`
+(`--release --opt=z --lto=full --strip-blame`; falls back to `--opt=z --strip-blame` without
+LTO when `BLOOD_CC` is not Clang-named) and `./build/blood-mp` directly. Nix rebuilds are only needed when `flake.nix`/`nix/*` change, not
 after editing `src/*.blood`.
 
 ### Desktop entry, icon and MIME associations
@@ -269,12 +270,14 @@ export BLOOD_CC=$(command -v clang)
 blood check
 blood lint
 blood test             # 289 tests
-mkdir -p build
-blood build -o build/blood-mp
+scripts/dev build     # or blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
 ./build/blood-mp
 ```
 
-`blood build` links with `-lmpv` (from `package.blood`'s `Link { libs: ["mpv"] }`), so the linker
+`scripts/dev build` produces the ~0.68 MB `-Oz` LTO release binary with blame stripped
+(`--release --opt=z --lto=full --strip-blame`); plain `blood build` still works for debugging
+but produces the larger unstripped-blame binary (~1.3 MB) and will exceed the 800 KiB size
+budget. `blood build` links with `-lmpv` (from `package.blood`'s `Link { libs: ["mpv"] }`), so the linker
 must find `libmpv.so` via its default search path or `LIBRARY_PATH`. At runtime the binary needs
 `libmpv.so.2`; if the loader cannot find it:
 

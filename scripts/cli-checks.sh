@@ -23,7 +23,7 @@ BIN_ARG=${1:-${BIN:-$ROOT/build/blood-mp}}
 BIN_PATH=$(command -v "$BIN_ARG" 2>/dev/null || true)
 if [ -z "$BIN_PATH" ]; then
   printf 'cli-checks: blood-mp binary not found/executable: %s\n' "$BIN_ARG" >&2
-  printf 'Build it first: blood build -o build/blood-mp\n' >&2
+  printf 'Build it first: scripts/dev build (or blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp)\n' >&2
   exit 2
 fi
 case "$BIN_PATH" in

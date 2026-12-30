@@ -149,7 +149,7 @@ trap 'exit 143' TERM
 # --- preconditions ---------------------------------------------------------
 if [ ! -x "$BIN" ]; then
   printf 'screenshots: binary not found or not executable: %s\n' "$BIN" >&2
-  printf 'Build it first: blood build -o build/blood-mp\n' >&2
+  printf 'Build it first: scripts/dev build (or blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp)\n' >&2
   exit 2
 fi
 # The player runs with cwd inside the temp dir for clean relative fixture paths.

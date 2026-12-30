@@ -47,7 +47,7 @@ MAX_PLAY_PSS_MB=${BENCH_MAX_PLAY_PSS_MB:-}
 BIN_PATH=$(command -v "$BIN_ARG" 2>/dev/null || true)
 if [ -z "$BIN_PATH" ]; then
   printf 'bench-video: blood-mp binary not found/executable: %s\n' "$BIN_ARG" >&2
-  printf 'Build it first: blood build -o build/blood-mp\n' >&2
+  printf 'Build it first: scripts/dev build (or blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp)\n' >&2
   exit 2
 fi
 MPV_PATH=$(command -v "$MPV_ARG" 2>/dev/null || true)
