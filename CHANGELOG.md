@@ -175,4 +175,5 @@ the playback engine and subtitle/overlay rendering come from libmpv, FFmpeg and 
 - libmpv/client API 0.37 (CI, Ubuntu 24.04) through 0.42.0 (local/Nix) is tested; aarch64-linux
   is declared by the flake/package but is not built in CI.
 
+[0.2.0]: https://github.com/abeb021/blood-mp/releases/tag/v0.2.0
 [0.1.0]: https://github.com/abeb021/blood-mp/releases/tag/v0.1.0

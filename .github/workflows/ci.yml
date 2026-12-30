@@ -130,6 +130,7 @@ jobs:
     env:
       BLOOD_NO_VERDICT_CACHE: "1"
       BLOOD_TEST_TIMEOUT_MS: "120000"
+      BLOOD_CPU: "generic"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -139,7 +140,6 @@ jobs:
       - name: Install system dependencies
         run: |
           brew install mpv
-          pkg-config --modversion mpv
           ls -l /opt/homebrew/lib/libmpv*
 
       - name: Install Blood
@@ -193,6 +193,7 @@ jobs:
     env:
       BLOOD_NO_VERDICT_CACHE: "1"
       BLOOD_TEST_TIMEOUT_MS: "120000"
+      BLOOD_CPU: "x86-64"
     defaults:
       run:
         shell: pwsh

@@ -69,7 +69,7 @@ Resume positions: %LOCALAPPDATA%\blood-mp\resume.tsv
     Set-Content -LiteralPath (Join-Path $pkgdir "README-windows.txt") -Value $readme -Encoding ASCII
     if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::CreateFromDirectory($workdir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $true)
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($pkgdir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $true)
 } finally {
     if (Test-Path -LiteralPath $workdir) { Remove-Item -LiteralPath $workdir -Recurse -Force }
 }

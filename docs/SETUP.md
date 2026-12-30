@@ -316,7 +316,7 @@ The pinned Blood 0.0.26 toolchain has official macOS arm64 and Windows x86_64 re
   The resulting `blood-mp-<version>-macos-arm64.tar.gz` contains `bin/blood-mp` and docs; users
   still need `brew install mpv`. Config and resume positions live in
   `~/Library/Application Support/blood-mp`. The release workflow (`macos-release`) runs the
-  same checks on `macos-15`.
+  same checks on `macos-26` (Apple silicon).
 
 - **Windows x86_64 (Windows 10 or newer):** install LLVM (Clang + `lld-link.exe`), Visual Studio
   Build Tools with the C++ desktop workload and a Windows 10/11 SDK, and extract the Blood 0.0.26
