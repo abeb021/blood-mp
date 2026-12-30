@@ -365,6 +365,16 @@ The pinned Blood 0.0.26 toolchain has official macOS arm64 and Windows x86_64 re
 - Nix `checkPhase` runs `blood lint` + `blood test`; CI Linux/macOS/Windows run `blood check`,
   `blood lint` and `blood test`, then build and smoke-run.
 
+### CLI and config path checks (`scripts/cli-checks.sh`)
+
+`scripts/cli-checks.sh [BINARY]` runs the built binary headlessly with private temp `HOME`/
+`XDG_STATE_HOME`/config dirs and `--vo=null --ao=null`: an explicit `--config-dir` containing
+spaces and `&` loads `config.conf` and reports parse errors with exit code 2; `--no-config`
+overrides `--config-dir` and plays a short lavfi clip with exit code 0; `--config-dir=` and a
+missing `--config-dir` value fail with exit code 2; the literal `--config-dir=--strange` form
+is accepted; and a relative `XDG_CONFIG_HOME` falls back to the `HOME` config directory. It
+takes no display or audio device and is run by Linux CI and the Linux release job.
+
 ### Headless GUI smoke (`scripts/gui-smoke.sh`)
 
 Starts a private Xvfb display (chosen in `:90..:130`) and a nested **sway** session (X11 backend,
@@ -408,10 +418,20 @@ frames, frames per second, threads, processes) with a real H.264/AAC clip or a g
 direct `posix_spawn` + `wait4` measurements (median wall/CPU time, max RSS). Results,
 methodology and caveats are recorded in [`BENCHMARKS.md`](BENCHMARKS.md); they are single-host
 measurements, not cross-machine claims. Environment for `bench-video.sh`: `BIN`, `MPV_BIN`,
-`BENCH_VIDEO`, `BENCH_RUNS`, `BENCH_PLAY_SECONDS`, `BENCH_IDLE_SECONDS`, `BENCH_HWDEC`
-(requires `python3`, `Xvfb`, and `ffmpeg`/`ffprobe` for the default fixture). Environment for
-`bench.sh`: `BIN`, `MPV_BIN`, `BENCH_STARTUP_RUNS`, `BENCH_PLAYBACK_RUNS`, `BENCH_DURATION`
-(requires `python3`).
+`BENCH_VIDEO`, `BENCH_RUNS`, `BENCH_PLAY_SECONDS`, `BENCH_IDLE_SECONDS`, `BENCH_HWDEC`,
+plus optional guardrails `BENCH_MAX_STARTUP_MS`, `BENCH_MAX_IDLE_PSS_MB` and
+`BENCH_MAX_PLAY_PSS_MB` (unset by default; the table is printed before the exit check; requires
+`python3`, `Xvfb`, and `ffmpeg`/`ffprobe` for the default fixture). Environment for `bench.sh`:
+`BIN`, `MPV_BIN`, `BENCH_STARTUP_RUNS`, `BENCH_PLAYBACK_RUNS`, `BENCH_DURATION` (requires
+`python3`).
+
+### Binary size guardrail (`scripts/check-size.sh`)
+
+`scripts/check-size.sh [BINARY]` prints the built binary size against the default 1.5 MiB
+budget (`BLOOD_MP_MAX_BYTES` or `--max-bytes` overrides it), plus a largest-first ELF section
+breakdown when binutils `size -A` is available. It exits 1 when over budget and is run in Linux
+CI and the Linux release job on `build/blood-mp`. Baseline and current section shares are
+recorded in [`BENCHMARKS.md`](BENCHMARKS.md#regression-guardrails).
 
 ### Compatibility matrix (`scripts/compat.sh`)
 
@@ -452,7 +472,9 @@ pwsh -File scripts/release-windows.ps1 -Binary build/blood-mp.exe -Version 0.2.0
 - `SHA256SUMS` — checksums for the produced Linux artifacts (the release publish job builds
   one combined `SHA256SUMS` covering all platforms).
 
-`scripts/release-macos.sh` builds `blood-mp-<version>-macos-arm64.tar.gz` with
+The Linux release job also runs `scripts/check-size.sh build/blood-mp` before packaging, so an
+over-budget binary fails the release rather than shipping. `scripts/release-macos.sh` builds
+`blood-mp-<version>-macos-arm64.tar.gz` with
 `blood-mp-<version>/bin/blood-mp`, `README-macos.txt` and `share/doc/blood-mp/{LICENSE,README.md,CHANGELOG.md}`.
 `scripts/release-windows.ps1` builds `blood-mp-<version>-windows-x86_64.zip` with
 `blood-mp-<version>/blood-mp.exe`, `libmpv-2.dll`, `README-windows.txt`, `LICENSE`,
@@ -485,9 +507,9 @@ each platform without publishing.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| `ci.yml` | PRs, pushes to `main`, manual | **Linux (ubuntu-24.04, x86_64):** clang/lld/libmpv-dev (libmpv 0.37)/ffmpeg/pkg-config/desktop-file-utils/shellcheck, Blood 0.0.26; check, lint, test (with picked/passed count guard), build, headless smoke, CLI exit codes, desktop validation, shellcheck, dev desktop install/uninstall test. **Nix (x86_64-linux):** flake check `--all-systems`, formatter check, `nix build` (mpv 0.42) + closure size, clean-env `--version` and lavfi smoke run. Actions pinned to commit SHAs. |
+| `ci.yml` | PRs, pushes to `main`, manual | **Linux (ubuntu-24.04, x86_64):** clang/lld/libmpv-dev (libmpv 0.37)/ffmpeg/pkg-config/desktop-file-utils/shellcheck, Blood 0.0.26; check, lint, test (with picked/passed count guard), build, binary size budget (`scripts/check-size.sh`), headless smoke, CLI exit codes, config path integration checks (`scripts/cli-checks.sh`), desktop validation, shellcheck, dev desktop install/uninstall test, size-guardrail pass/fail self-check. **Nix (x86_64-linux):** flake check `--all-systems`, formatter check, `nix build` (mpv 0.42) + closure size, clean-env `--version` and lavfi smoke run. Actions pinned to commit SHAs. |
 | `gui-smoke.yml` | PRs, pushes to `main`, manual | Ubuntu 24.04 with libmpv 0.37, `xvfb`, `sway`, `xdotool`, ImageMagick, python3, ffmpeg, shellcheck; builds, script syntax/shellcheck/pixdiff compile check, runs `scripts/gui-smoke.sh` and `scripts/compat.sh`. |
-| `release.yml` | `v*` tags (release), manual (dry run) | Version/tag/CHANGELOG check; check/lint/test/build/smoke; validates scripts/desktop/AppRun; builds tarball + AppImage + SHA256SUMS; verifies checksums, `install.sh` install/uninstall and AppImage; extracts release notes; uploads artifacts; creates GitHub release on tag push. |
+| `release.yml` | `v*` tags (release), manual (dry run) | Version/tag/CHANGELOG check; check/lint/test/build/smoke; binary size budget (`scripts/check-size.sh`); CLI/config path checks (`scripts/cli-checks.sh`); validates scripts/desktop/AppRun; builds tarball + AppImage + SHA256SUMS; verifies checksums, `install.sh` install/uninstall and AppImage; extracts release notes; uploads artifacts; creates GitHub release on tag push. |
 | `pages.yml` | pushes to `main` touching `site/**` or the workflow, manual | Uploads `site/` as a Pages artifact and deploys to GitHub Pages (no build step). |
 
 CI runs on x86_64-linux; aarch64-linux is supported by the flake/package definition but is not

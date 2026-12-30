@@ -119,17 +119,21 @@ jobs:
           file build/blood-mp
           ldd build/blood-mp
 
+      - name: Binary size budget
+        run: ./scripts/check-size.sh build/blood-mp
+
       - name: Validate scripts and desktop entry
         run: |
-          bash -n install.sh scripts/release scripts/release-macos.sh
+          bash -n install.sh scripts/release scripts/release-macos.sh scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh
           sh -n packaging/AppRun
-          shellcheck install.sh scripts/release scripts/release-macos.sh packaging/AppRun
+          shellcheck install.sh scripts/release scripts/release-macos.sh scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh packaging/AppRun
           desktop-file-validate packaging/blood-mp.desktop
 
       - name: Smoke run
         run: |
           ./build/blood-mp --version | grep -F "blood-mp $VERSION"
           ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=duration=0.2'
+          ./scripts/cli-checks.sh build/blood-mp
 
       - name: Build release artifacts
         run: |

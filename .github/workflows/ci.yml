@@ -63,6 +63,9 @@ jobs:
           file build/blood-mp
           ldd build/blood-mp
 
+      - name: Binary size budget
+        run: ./scripts/check-size.sh build/blood-mp
+
       - name: Smoke run
         run: |
           timeout 15 ./build/blood-mp --version
@@ -80,10 +83,13 @@ jobs:
           test "$unknown" -eq 2
           test "$missing" -eq 1
 
+      - name: CLI and config path checks
+        run: ./scripts/cli-checks.sh build/blood-mp
+
       - name: Script and desktop checks
         run: |
-          bash -n scripts/dev
-          shellcheck scripts/dev
+          bash -n scripts/dev scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh
+          shellcheck scripts/dev scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh
           desktop-file-validate packaging/blood-mp.desktop
           tmpdir=$(mktemp -d)
           trap 'rm -rf "$tmpdir"' EXIT
@@ -92,6 +98,13 @@ jobs:
           test -f "$tmpdir/data/icons/hicolor/scalable/apps/blood-mp.svg"
           XDG_DATA_HOME="$tmpdir/data" ./scripts/dev uninstall-desktop
           test ! -e "$tmpdir/data/applications/blood-mp-dev.desktop"
+          printf 'guardrail' >"$tmpdir/tiny"
+          ./scripts/check-size.sh --binary "$tmpdir/tiny" --max-bytes 64 >/dev/null
+          head -c 65 /dev/zero >"$tmpdir/large"
+          if ./scripts/check-size.sh --binary "$tmpdir/large" --max-bytes 64 >/dev/null 2>&1; then
+            echo "check-size accepted an oversized file" >&2
+            exit 1
+          fi
 
   nix:
     name: Nix (x86_64-linux)

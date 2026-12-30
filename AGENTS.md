@@ -82,6 +82,9 @@ packaging/              desktop entry, icon, AppImage AppRun
 scripts/dev             fast dev loop (build/test/run/install-desktop/uninstall-desktop)
 scripts/gui-smoke.sh    headless Xvfb+nested sway pixel-diff GUI smoke (+ scripts/smoke/pixdiff.py)
 scripts/bench.sh        single-host startup/headless playback benchmark
+scripts/bench-video.sh  headless real-video playback benchmark (optional guardrail thresholds)
+scripts/check-size.sh   binary size budget check + ELF section report (enforced in Linux CI/release)
+scripts/cli-checks.sh   headless CLI/config path integration checks (enforced in Linux CI/release)
 scripts/compat.sh       format/input compatibility matrix
 scripts/screenshots.sh  headless screenshot + demo GIF generator (docs/screenshots)
 scripts/release         Linux tarball + AppImage + SHA256SUMS builder
@@ -139,6 +142,9 @@ nix flake check --all-systems
 
 scripts/gui-smoke.sh   # headless Xvfb + nested sway GUI smoke (never touches live session)
 scripts/bench.sh       # single-host benchmark vs system mpv (vo=null/ao=null)
+scripts/bench-video.sh # headless real-video benchmark (optional BENCH_MAX_* guardrails)
+scripts/check-size.sh  # binary size budget (default 1.5 MiB) + ELF section report
+scripts/cli-checks.sh   # headless CLI/config path integration checks
 scripts/compat.sh      # fixture format/input matrix (lavfi/ffmpeg, temp dir)
 scripts/screenshots.sh # headless screenshots + demo.gif into docs/screenshots
 scripts/release --binary build/blood-mp --version 0.2.0 --out dist --require-appimage

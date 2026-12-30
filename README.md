@@ -476,11 +476,11 @@ reference.
   private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally on
   Linux; macOS and Windows build and run the suite in CI.
 - **CI (`.github/workflows/`):**
-  - `ci.yml` — Linux (Ubuntu 24.04, libmpv 0.37): check, lint, tests, build, headless smoke, CLI
-    exit codes, desktop entry/shellcheck/dev-script checks; Nix job: flake check, formatter check,
-    package build (mpv 0.42) and smoke test; macOS job (macos-26 arm64, Homebrew mpv): check,
-    lint, tests, build, `otool` libmpv check and smoke; Windows job (windows-2025 x86_64,
-    `libmpv-2.dll`): check, lint, tests, build and smoke.
+  - `ci.yml` — Linux (Ubuntu 24.04, libmpv 0.37): check, lint, tests, build, binary size budget,
+    headless smoke, CLI exit codes, desktop entry/shellcheck/dev-script checks; Nix job: flake
+    check, formatter check, package build (mpv 0.42) and smoke test; macOS job (macos-26 arm64,
+    Homebrew mpv): check, lint, tests, build, `otool` libmpv check and smoke; Windows job
+    (windows-2025 x86_64, `libmpv-2.dll`): check, lint, tests, build and smoke.
   - `gui-smoke.yml` — headless Xvfb + nested sway (libmpv 0.37, `vo=wlshm`): runs
     `scripts/gui-smoke.sh` (pixel-diff play/pause/resume, playlist toggle, audio-only window,
     clean quit, CLI exit codes) and `scripts/compat.sh`.
@@ -490,10 +490,13 @@ reference.
     publish job combines them with one `SHA256SUMS` and creates the GitHub release.
   - `pages.yml` — publishes `site/` to GitHub Pages (repository Settings → Pages → Source:
     **GitHub Actions**); live at <https://abeb021.github.io/blood-mp/>.
-- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh`, `scripts/bench-video.sh` (see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)),
-  `scripts/compat.sh` (see [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)),
-  `scripts/screenshots.sh` (headless screenshots/GIF), `scripts/release` (Linux),
-  `scripts/release-macos.sh`, `scripts/release-windows.ps1`, `install.sh`.
+- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh`, `scripts/bench-video.sh` (with optional
+  startup/memory thresholds), `scripts/check-size.sh` (binary size budget and section report; see
+  [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)), `scripts/cli-checks.sh` (headless CLI/config path
+  integration checks), `scripts/compat.sh` (see
+  [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)), `scripts/screenshots.sh` (headless
+  screenshots/GIF), `scripts/release` (Linux), `scripts/release-macos.sh`,
+  `scripts/release-windows.ps1`, `install.sh`.
 - **Landing page:** static HTML/CSS in `site/` with local screenshots in `site/assets`; no
   external assets/fonts/analytics and no build step. A small local progressive-enhancement script
   adds theme toggle, install tabs, copy buttons and the screenshot lightbox; content remains

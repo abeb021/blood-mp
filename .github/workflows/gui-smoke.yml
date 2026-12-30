@@ -51,8 +51,8 @@ jobs:
 
       - name: Script checks
         run: |
-          bash -n scripts/gui-smoke.sh scripts/bench.sh scripts/compat.sh scripts/screenshots.sh
-          shellcheck scripts/gui-smoke.sh scripts/bench.sh scripts/compat.sh scripts/screenshots.sh
+          bash -n scripts/gui-smoke.sh scripts/bench.sh scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh scripts/compat.sh scripts/screenshots.sh
+          shellcheck scripts/gui-smoke.sh scripts/bench.sh scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh scripts/compat.sh scripts/screenshots.sh
           python3 -m py_compile scripts/smoke/pixdiff.py
 
       - name: Headless Wayland GUI smoke test

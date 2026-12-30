@@ -20,6 +20,12 @@
 #   BENCH_PLAY_SECONDS  seconds of video to play per run (default 10)
 #   BENCH_IDLE_SECONDS  idle CPU/memory window per run (default 10)
 #   BENCH_HWDEC         hwdec mode passed to both binaries (default auto-safe)
+#   BENCH_MAX_STARTUP_MS     optional guardrail: fail if blood-mp median startup exceeds this
+#   BENCH_MAX_IDLE_PSS_MB    optional guardrail: fail if blood-mp median idle PSS exceeds this
+#   BENCH_MAX_PLAY_PSS_MB    optional guardrail: fail if blood-mp median playing PSS exceeds this
+#
+# Guardrails are unset by default; the table and measurements are always produced first,
+# then any exceeded limit makes the script exit nonzero. Measurement semantics never change.
 #
 # Each run uses a fresh private XDG_STATE_HOME and XDG_RUNTIME_DIR so resume
 # state, config files and D-Bus/MPRIS from the live session never interfere.
@@ -34,6 +40,9 @@ RUNS=${BENCH_RUNS:-3}
 PLAY_SECONDS=${BENCH_PLAY_SECONDS:-10}
 IDLE_SECONDS=${BENCH_IDLE_SECONDS:-10}
 HWDEC=${BENCH_HWDEC:-auto-safe}
+MAX_STARTUP_MS=${BENCH_MAX_STARTUP_MS:-}
+MAX_IDLE_PSS_MB=${BENCH_MAX_IDLE_PSS_MB:-}
+MAX_PLAY_PSS_MB=${BENCH_MAX_PLAY_PSS_MB:-}
 
 BIN_PATH=$(command -v "$BIN_ARG" 2>/dev/null || true)
 if [ -z "$BIN_PATH" ]; then
@@ -59,10 +68,12 @@ fi
 printf 'bench-video: blood-mp=%s\n' "$BIN_PATH" >&2
 printf 'bench-video: mpv=%s\n' "$MPV_PATH" >&2
 
-python3 - "$BIN_PATH" "$MPV_PATH" "$RUNS" "$PLAY_SECONDS" "$IDLE_SECONDS" "$HWDEC" "${BENCH_VIDEO:-}" <<'PY'
+python3 - "$BIN_PATH" "$MPV_PATH" "$RUNS" "$PLAY_SECONDS" "$IDLE_SECONDS" "$HWDEC" "${BENCH_VIDEO:-}" \
+  "$MAX_STARTUP_MS" "$MAX_IDLE_PSS_MB" "$MAX_PLAY_PSS_MB" <<'PY'
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import signal
@@ -377,11 +388,27 @@ def version_line(binary: str, flag: str) -> str:
     return "unknown"
 
 
+def parse_limit(name: str, raw: str) -> float | None:
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        fail(f"{name} must be a positive number (got {raw!r})")
+    if not math.isfinite(value) or value <= 0:
+        fail(f"{name} must be a positive number (got {raw!r})")
+    return value
+
+
 def main() -> None:
-    bin_path, mpv_path, runs_s, play_s, idle_s, hwdec, video_arg = sys.argv[1:8]
+    (bin_path, mpv_path, runs_s, play_s, idle_s, hwdec, video_arg,
+     max_startup_s, max_idle_pss_s, max_play_pss_s) = sys.argv[1:11]
     runs, play_seconds, idle_seconds = int(runs_s), float(play_s), float(idle_s)
     if runs < 1 or play_seconds < 3 or idle_seconds < 1:
         fail("run counts and durations must be positive (play >= 3 s)")
+    max_startup = parse_limit("BENCH_MAX_STARTUP_MS", max_startup_s)
+    max_idle_pss = parse_limit("BENCH_MAX_IDLE_PSS_MB", max_idle_pss_s)
+    max_play_pss = parse_limit("BENCH_MAX_PLAY_PSS_MB", max_play_pss_s)
     print(f"bench-video: blood-mp version: {version_line(bin_path, '--version')}", file=sys.stderr)
     print(f"bench-video: mpv version: {version_line(mpv_path, '--version')}", file=sys.stderr)
 
@@ -484,6 +511,27 @@ def main() -> None:
         line("Threads while playing (median)", "threads_play", "{:.0f}")
         line("Processes", "procs", "{:.0f}")
         print()
+
+        blood_row = next(r for r in rows if r["name"] == "blood-mp")
+        limits = (
+            ("startup to first frame", "startup", max_startup, "BENCH_MAX_STARTUP_MS", "ms"),
+            ("idle PSS (median)", "idle_pss", max_idle_pss, "BENCH_MAX_IDLE_PSS_MB", "MB"),
+            ("playing PSS (median)", "play_pss", max_play_pss, "BENCH_MAX_PLAY_PSS_MB", "MB"),
+        )
+        exceeded = False
+        for label, key, limit, env_name, unit in limits:
+            if limit is None:
+                continue
+            actual = blood_row[key]
+            if actual > limit:
+                exceeded = True
+                print(f"bench-video: guardrail FAIL {env_name}: {label} {actual:.1f} {unit} "
+                      f"> {limit:g} {unit}", file=sys.stderr)
+            else:
+                print(f"bench-video: guardrail OK {env_name}: {label} {actual:.1f} {unit} "
+                      f"<= {limit:g} {unit}", file=sys.stderr)
+        if exceeded:
+            sys.exit("bench-video: guardrail check failed")
 
 
 if __name__ == "__main__":

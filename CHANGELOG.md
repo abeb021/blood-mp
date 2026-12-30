@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headless Xvfb X11 playback of a 1080p60 H.264/AAC clip measuring startup to first frame, idle
   and playing PSS/RSS, CPU on one core, dropped frames, FPS, threads and process count, with
   methodology and caveats. The launch film's performance act uses these numbers.
+- **Optimization guardrails:** `scripts/check-size.sh` reports binary size, budget usage and
+  ELF section sizes (largest first) and enforces a default 1.5 MiB budget in Linux CI and the
+  Linux release job; `scripts/bench-video.sh` accepts optional `BENCH_MAX_STARTUP_MS`,
+  `BENCH_MAX_IDLE_PSS_MB` and `BENCH_MAX_PLAY_PSS_MB` thresholds without changing measurement
+  semantics. Usage, baseline size and section shares are documented in `docs/BENCHMARKS.md` and
+  `docs/SETUP.md`. Added `scripts/cli-checks.sh`, a fast headless integration check for
+  `--config-dir` paths with spaces, `--no-config` precedence, empty/missing values, the
+  `--config-dir=--strange` form and relative `XDG_CONFIG_HOME` fallback, run in Linux CI and the
+  release job.
 
 ### Changed
 

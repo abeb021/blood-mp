@@ -11,6 +11,66 @@ for your own hardware and software.
 - **Headless startup/synthetic** (`scripts/bench.sh`): `--version` startup and null-output
   `testsrc2` playback, no window or overlay rendering.
 
+## Regression guardrails
+
+Two lightweight guardrails keep the optimization work from regressing; neither changes what
+is measured.
+
+### Binary size budget (`scripts/check-size.sh`)
+
+`scripts/check-size.sh` reports the built binary's file size, the percentage of its budget
+used, remaining headroom, and (on Linux ELF with binutils `size -A`) a largest-first section
+breakdown. It exits `1` when the binary exceeds the budget and `2` for invalid arguments or an
+unreadable binary. Linux CI and the Linux release job run it on `build/blood-mp` before
+packaging; run it locally after building:
+
+```sh
+blood build -o build/blood-mp
+scripts/check-size.sh
+scripts/check-size.sh --binary build/blood-mp --max-bytes 1500000
+BLOOD_MP_MAX_BYTES=1500000 scripts/check-size.sh
+```
+
+The default budget is **1,572,864 bytes (1.5 MiB)** (`BLOOD_MP_MAX_BYTES` or `--max-bytes`
+overrides it). Baseline on 2026-12-30: **1,309,064 bytes (1.25 MiB)**, 83.2% of budget with
+257.6 KiB headroom. Top sections of that Linux x86_64 build (Blood 0.0.26, clang/lld 23.1.7):
+
+| Section | Bytes | Share |
+|---|---:|---:|
+| `.text` | 1,030,048 | 78.69% |
+| `.blood_loc` | 89,186 | 6.81% |
+| `.blood_blame` | 85,924 | 6.56% |
+| `.rodata` | 78,132 | 5.97% |
+| `.data.rel.ro` | 4,208 | 0.32% |
+| `.dynsym` | 2,712 | 0.21% |
+
+The remaining sections are reported by the script. Change the budget only deliberately when a
+feature's size cost is justified; the section report makes unexpected `.text` or metadata
+growth visible in review. Other platforms still get the file-size budget check; section
+breakdown requires GNU binutils `size -A` on ELF.
+
+### Playback thresholds (`scripts/bench-video.sh`)
+
+The real-video benchmark accepts optional threshold environment variables:
+
+- `BENCH_MAX_STARTUP_MS` — fail if blood-mp's median startup to first frame exceeds this.
+- `BENCH_MAX_IDLE_PSS_MB` — fail if blood-mp's median idle PSS exceeds this.
+- `BENCH_MAX_PLAY_PSS_MB` — fail if blood-mp's median playing PSS exceeds this.
+
+All three are unset by default, so normal runs and measurement semantics are unchanged. When
+set, the script still prints the full markdown table first, then reports each check to stderr
+and exits nonzero if any limit was exceeded. Values must be positive numbers. Example local
+guardrail run (tune limits to your host; the figures above are single-host measurements on a
+shared machine):
+
+```sh
+BENCH_MAX_STARTUP_MS=150 BENCH_MAX_IDLE_PSS_MB=60 BENCH_MAX_PLAY_PSS_MB=145 \
+  scripts/bench-video.sh
+```
+
+Only blood-mp's medians are checked (mpv remains the reference column); peak PSS stays
+informational because it varies more between runs on a shared host.
+
 ## Real-video playback (`scripts/bench-video.sh`)
 
 ### How to reproduce
@@ -33,6 +93,8 @@ BENCH_VIDEO=/path/to/1080p60.mp4 scripts/bench-video.sh
 - `BENCH_PLAY_SECONDS` — seconds of video played per run (default 10)
 - `BENCH_IDLE_SECONDS` — idle CPU/memory window per run (default 10)
 - `BENCH_HWDEC` — `hwdec` mode passed to both binaries (default `auto-safe`)
+- `BENCH_MAX_STARTUP_MS`, `BENCH_MAX_IDLE_PSS_MB`, `BENCH_MAX_PLAY_PSS_MB` — optional
+  blood-mp threshold checks; unset by default (see [Regression guardrails](#regression-guardrails))
 
 Requirements: Linux (`/proc`), `Xvfb`, `python3`, and `ffmpeg`/`ffprobe` (for the default
 fixture and metadata). Every run gets a fresh private `XDG_STATE_HOME` and
