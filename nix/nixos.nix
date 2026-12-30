@@ -36,13 +36,41 @@ in
         under the XDG MIME spec. Set to false to install only the package.
       '';
     };
+
+    devBinary = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/home/you/src/blood-mp/build/blood-mp";
+      description = ''
+        Optional absolute path to a locally built binary from a checkout. When set, the
+        system `blood-mp` command and `blood-mp.desktop` entry (including MIME handlers)
+        exec that binary directly, so rebuilding the checkout with `scripts/dev build`
+        updates them without a system rebuild. `blood-mp-dev` stays available as an
+        alias. The wrapper does not copy the binary; the path must exist at launch.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable (
+    let
+      selectedPackage =
+        if cfg.devBinary != null then
+          (import ./dev-package.nix { inherit lib pkgs; }) { devBinary = cfg.devBinary; }
+        else
+          cfg.package;
+    in
     lib.mkMerge [
       {
-        environment.systemPackages = [ cfg.package ];
+        environment.systemPackages = [ selectedPackage ];
       }
+      (lib.mkIf (cfg.devBinary != null) {
+        assertions = [
+          {
+            assertion = lib.hasPrefix "/" cfg.devBinary;
+            message = "programs.blood-mp.devBinary must be an absolute path (got `${cfg.devBinary}`).";
+          }
+        ];
+      })
       (lib.mkIf cfg.defaultForVideo {
         assertions = [
           {

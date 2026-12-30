@@ -466,7 +466,8 @@ priv fn cli_help_text() -> str {
     scripts, run, IPC, log files, extra config files and ytdl are rejected.
     Options may appear before or after inputs; "--" ends option parsing.
 
-    Config directory: XDG_CONFIG_HOME/blood-mp, or ~/.config/blood-mp.
+    Config directory: XDG_CONFIG_HOME/blood-mp, ~/.config/blood-mp (Linux),
+    ~/Library/Application Support/blood-mp (macOS), or %APPDATA%/blood-mp (Windows).
     """
     text.push("\n")
     text

@@ -43,17 +43,27 @@ in
       default = null;
       example = "/home/you/src/blood-mp/build/blood-mp";
       description = ''
-        Optional absolute path to a locally built binary from a checkout. When set, a
-        `blood-mp-dev` command runs that binary directly, so rebuilding the checkout
-        with `scripts/dev build` does not require a Home Manager switch.
+        Optional absolute path to a locally built binary from a checkout. When set, the
+        `blood-mp` command and `blood-mp.desktop` entry (including file associations)
+        exec that binary directly, so rebuilding the checkout with `scripts/dev build`
+        updates the player, launchers and file handlers without a Home Manager switch.
+        `blood-mp-dev` stays available as an alias. The wrapper does not copy the
+        binary; the path must exist when the player is launched.
       '';
     };
   };
 
   config = lib.mkIf cfg.enable (
+    let
+      selectedPackage =
+        if cfg.devBinary != null then
+          (import ./dev-package.nix { inherit lib pkgs; }) { devBinary = cfg.devBinary; }
+        else
+          cfg.package;
+    in
     lib.mkMerge [
       {
-        home.packages = [ cfg.package ];
+        home.packages = [ selectedPackage ];
       }
       (lib.mkIf (cfg.devBinary != null) {
         assertions = [
@@ -61,11 +71,6 @@ in
             assertion = lib.hasPrefix "/" cfg.devBinary;
             message = "programs.blood-mp.devBinary must be an absolute path (got `${cfg.devBinary}`).";
           }
-        ];
-        home.packages = [
-          (pkgs.writeShellScriptBin "blood-mp-dev" ''
-            exec ${lib.escapeShellArg cfg.devBinary} "$@"
-          '')
         ];
       })
       (lib.mkIf cfg.defaultForVideo {

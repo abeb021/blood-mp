@@ -1069,6 +1069,7 @@ test "mpris: private session bus integration serves properties, commands and sig
 
 @timeout(ms: 5000)
 test "mpris: poll keeps partial frames buffered and answers once complete" {
+    if std.os.target() is .Windows { return }
     provide { std.sys.Host } {
         let pair = try {
             std.sys.Unix.pair_nonblocking()?

@@ -113,6 +113,29 @@ test "library: path_join and dirname/basename/stem/extension" {
     assert extension_lower("") == ""
 }
 
+test "library: Windows-style path helpers" {
+    assert path_join(r"C:\Media", "ep1.mkv") == r"C:\Media\ep1.mkv"
+    assert path_join(r"C:\Media\", "ep1.mkv") == r"C:\Media\ep1.mkv"
+    assert path_join("C:", "ep1.mkv") == r"C:\ep1.mkv"
+    assert path_join(r"C:\Media", r"\abs\x.mkv") == r"\abs\x.mkv"
+
+    assert dirname(r"C:\Media\Show\ep1.mkv") == r"C:\Media\Show"
+    assert dirname(r"C:\Media\Show\") == r"C:\Media"
+    assert dirname(r"C:\ep1.mkv") == r"C:\"
+    assert dirname(r"\\server\share\ep1.mkv") == r"\\server\share"
+    assert basename(r"C:\Media\Show\ep1.mkv") == "ep1.mkv"
+    assert basename(r"C:\") == r"C:\"
+    assert stem(r"C:\Media\episode.tar.gz") == "episode.tar"
+    assert extension_lower(r"C:\Media\EP.MKV") == "mkv"
+
+    assert expand_path(r"~\video.mkv", r"C:\Users\u") == r"C:\Users\u\video.mkv"
+    let m3u = serialize_m3u_entries([PlaylistEntry { path: "ep1.mkv", title: "One", duration: 5.0 }])
+    let entries = parse_m3u_entries(m3u, r"C:\Media")
+    assert entries.len() == 1 && entries[0].path == r"C:\Media\ep1.mkv"
+    let root = lib_resolve_playlist_path(r"D:\Videos\ep.mkv", r"C:\Media")
+    assert root == r"D:\Videos\ep.mkv"
+}
+
 test "library: media and playlist extension detection" {
     for p in [
         "a.mp4", "b.MKV", "c.webm", "d.ogg", "e.ogv", "f.mov", "g.avi", "h.flv",

@@ -81,6 +81,35 @@ pub struct Theme {
 /// The stock "blood" theme (same values as `Theme {}`).
 pub fn blood() -> Theme { Theme {} }
 
+/// Default controller sans font for `os`. Linux uses Noto Sans; macOS and
+/// Windows use system fonts libass can resolve without extra packages.
+pub fn default_font_for(os: std.os.Os) -> str {
+    match os {
+        .MacOs => "Helvetica Neue",
+        .Windows => "Segoe UI",
+        _ => "Noto Sans",
+    }
+}
+
+/// Default controller monospace font for `os`.
+pub fn default_mono_font_for(os: std.os.Os) -> str {
+    match os {
+        .MacOs => "Menlo",
+        .Windows => "Consolas",
+        _ => "Noto Sans Mono",
+    }
+}
+
+/// Default controller sans font for the current build target.
+pub fn default_font() -> str {
+    default_font_for(std.os.target())
+}
+
+/// Default controller monospace font for the current build target.
+pub fn default_mono_font() -> str {
+    default_mono_font_for(std.os.target())
+}
+
 /// Clamp to 0..1; NaN becomes 0.
 pub fn clamp01(v: f64) -> f64 {
     if v != v { return 0.0 }

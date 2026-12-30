@@ -278,27 +278,92 @@ test "config: directory resolution" {
     assert config_dir_from(.Some(""), .Some("/xdg"), .Some("/home/u")) == .Some("/xdg/blood-mp")
 }
 
+test "config: directory resolution on macOS and Windows" {
+    let mac_xdg = Config.dir_from_os(.None, .Some("/Users/u/.config"), .Some("/Users/u"), .None, .MacOs)
+    assert mac_xdg == .Some("/Users/u/.config/blood-mp")
+    let mac_default = Config.dir_from_os(.None, .None, .Some("/Users/u"), .None, .MacOs)
+    assert mac_default == .Some("/Users/u/Library/Application Support/blood-mp")
+    let mac_relative_xdg = Config.dir_from_os(.None, .Some("relative"), .Some("/Users/u"), .None, .MacOs)
+    assert mac_relative_xdg == .Some("/Users/u/Library/Application Support/blood-mp")
+    assert Config.dir_from_os(.None, .None, .None, .None, .MacOs) is .None
+
+    let win_home = r"C:\Users\u"
+    let win_appdata = r"C:\Users\u\AppData\Roaming"
+    let win_default = Config.dir_from_os(.None, .None, .Some(win_home.clone()), .Some(win_appdata.clone()), .Windows)
+    assert win_default == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
+    let win_home_fallback = Config.dir_from_os(.None, .None, .Some(win_home.clone()), .None, .Windows)
+    assert win_home_fallback == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
+    let win_xdg = Config.dir_from_os(.None, .Some(r"D:\cfg"), .Some(win_home.clone()), .Some(win_appdata.clone()), .Windows)
+    assert win_xdg == .Some(r"D:\cfg\blood-mp")
+    let win_relative = Config.dir_from_os(.None, .Some("relative"), .Some(win_home.clone()), .Some("relative"), .Windows)
+    assert win_relative == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
+    assert Config.dir_from_os(.None, .None, .None, .None, .Windows) is .None
+    let win_cli = Config.dir_from_os(.Some(r"E:\portable"), .None, .None, .None, .Windows)
+    assert win_cli == .Some(r"E:\portable")
+}
+
 test "config: directory resolution from environment" {
     provide { std.sys.Env.Test } {
-        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/xdg")
-        std.sys.Env.Test.set("HOME", "/home/u")
-        assert config_dir(.None) == .Some("/xdg/blood-mp")
-        assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
-        assert config_default_dir() == .Some("/xdg/blood-mp")
+        if std.os.target() is .Windows {
+            std.sys.Env.Test.set("APPDATA", r"C:\Users\u\AppData\Roaming")
+            std.sys.Env.Test.set("HOME", r"C:\Users\u")
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", r"D:\xdg")
+            assert config_dir(.None) == .Some(r"D:\xdg\blood-mp")
+            assert config_dir(.Some(r"E:\cli\cfg")) == .Some(r"E:\cli\cfg")
+            assert config_default_dir() == .Some(r"D:\xdg\blood-mp")
 
-        std.sys.Env.Test.unset("XDG_CONFIG_HOME")
-        assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+            std.sys.Env.Test.unset("XDG_CONFIG_HOME")
+            assert config_default_dir() == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
 
-        std.sys.Env.Test.set("XDG_CONFIG_HOME", "")
-        assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "")
+            assert config_default_dir() == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
 
-        std.sys.Env.Test.set("XDG_CONFIG_HOME", "relative/path")
-        assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "relative/path")
+            assert config_default_dir() == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
 
-        std.sys.Env.Test.unset("HOME")
-        assert config_default_dir() is .None
-        // Explicit CLI dir still works when the environment has no home.
-        assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+            std.sys.Env.Test.unset("APPDATA")
+            assert config_default_dir() == .Some(r"C:\Users\u\AppData\Roaming\blood-mp")
+
+            std.sys.Env.Test.unset("HOME")
+            assert config_default_dir() is .None
+            assert config_dir(.Some(r"E:\cli\cfg")) == .Some(r"E:\cli\cfg")
+        } else if std.os.target() is .MacOs {
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "/xdg")
+            std.sys.Env.Test.set("HOME", "/Users/u")
+            assert config_dir(.None) == .Some("/xdg/blood-mp")
+            assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+            assert config_default_dir() == .Some("/xdg/blood-mp")
+
+            std.sys.Env.Test.unset("XDG_CONFIG_HOME")
+            assert config_default_dir() == .Some("/Users/u/Library/Application Support/blood-mp")
+
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "relative/path")
+            assert config_default_dir() == .Some("/Users/u/Library/Application Support/blood-mp")
+
+            std.sys.Env.Test.unset("HOME")
+            assert config_default_dir() is .None
+            assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+        } else {
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "/xdg")
+            std.sys.Env.Test.set("HOME", "/home/u")
+            assert config_dir(.None) == .Some("/xdg/blood-mp")
+            assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+            assert config_default_dir() == .Some("/xdg/blood-mp")
+
+            std.sys.Env.Test.unset("XDG_CONFIG_HOME")
+            assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "")
+            assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+
+            std.sys.Env.Test.set("XDG_CONFIG_HOME", "relative/path")
+            assert config_default_dir() == .Some("/home/u/.config/blood-mp")
+
+            std.sys.Env.Test.unset("HOME")
+            assert config_default_dir() is .None
+            // Explicit CLI dir still works when the environment has no home.
+            assert config_dir(.Some("/cli/cfg")) == .Some("/cli/cfg")
+        }
     }
 }
 

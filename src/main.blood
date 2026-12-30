@@ -36,6 +36,9 @@ pub fn theme_from_config_with_style(cfg: Config, style: str) -> look.Theme {
         if trimmed != "" {
             theme.font = trimmed
         }
+    } else if !(std.os.target() is .Linux) {
+        theme.font = look.default_font()
+        theme.mono = look.default_mono_font()
     }
     theme
 }
@@ -105,21 +108,72 @@ pub fn config_with(cfg: Config, key: str, value: str) -> Config {
     out
 }
 
-/// Resume-store path: `${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv`.
-/// Returns None when neither an absolute `XDG_STATE_HOME` nor a non-empty
-/// `HOME` is available.
-pub fn resume_path_from(xdg_state_home: Option<str>, home: Option<str>) -> Option<str> {
+priv fn resume_join_for(os: std.os.Os, base: str, child: str) -> str {
+    if os is .Windows {
+        std.path.join_in(std.path.PathFlavor.Windows, base, child)
+    } else {
+        std.path.join(base, child)
+    }
+}
+
+/// Resume-store path for `os`: an absolute `XDG_STATE_HOME/blood-mp/resume.tsv`
+/// when set; otherwise the platform state directory:
+/// `HOME/.local/state/blood-mp/resume.tsv` on Linux/Unix,
+/// `HOME/Library/Application Support/blood-mp/resume.tsv` on macOS, and
+/// `LOCALAPPDATA/blood-mp/resume.tsv` (falling back to
+/// `HOME/AppData/Local/blood-mp/resume.tsv`) on Windows.
+/// Returns None when no base directory is available.
+pub fn resume_path_from_os(
+    xdg_state_home: Option<str>,
+    home: Option<str>,
+    local_appdata: Option<str>,
+    os: std.os.Os,
+) -> Option<str> {
     let base: Option<str> = .None
-    if xdg_state_home is .Some(x) && x.len() > 0 && x.starts_with("/") {
-        base = .Some(std.path.join(x, "blood-mp"))
-    } else if home is .Some(h) && h.len() > 0 {
-        let state = std.path.join(std.path.join(h, ".local"), "state")
-        base = .Some(std.path.join(state, "blood-mp"))
+    if xdg_state_home is .Some(x) {
+        let absolute = if os is .Windows {
+            x.len() > 0 && std.path.is_fully_qualified_win(x)
+        } else {
+            x.len() > 0 && x.starts_with("/")
+        }
+        if absolute {
+            base = .Some(resume_join_for(os, x, "blood-mp"))
+        }
+    }
+    if base is .None {
+        match os {
+            .Windows => {
+                if local_appdata is .Some(a) && a.len() > 0 && std.path.is_fully_qualified_win(a) {
+                    base = .Some(resume_join_for(.Windows, a, "blood-mp"))
+                } else if home is .Some(h) && h.len() > 0 {
+                    let local = resume_join_for(.Windows, resume_join_for(.Windows, h, "AppData"), "Local")
+                    base = .Some(resume_join_for(.Windows, local, "blood-mp"))
+                }
+            }
+            .MacOs => {
+                if home is .Some(h) && h.len() > 0 {
+                    let support = resume_join_for(.MacOs, resume_join_for(.MacOs, h, "Library"), "Application Support")
+                    base = .Some(resume_join_for(.MacOs, support, "blood-mp"))
+                }
+            }
+            _ => {
+                if home is .Some(h) && h.len() > 0 {
+                    let state = std.path.join(std.path.join(h, ".local"), "state")
+                    base = .Some(std.path.join(state, "blood-mp"))
+                }
+            }
+        }
     }
     match base {
-        .Some(dir) => .Some(std.path.join(dir, "resume.tsv")),
+        .Some(dir) => .Some(resume_join_for(os, dir, "resume.tsv")),
         .None => .None,
     }
+}
+
+/// Resume-store path wrapper with Linux/XDG behavior (used by tests and docs;
+/// `main` calls `resume_path_from_os` with the target OS and LOCALAPPDATA).
+pub fn resume_path_from(xdg_state_home: Option<str>, home: Option<str>) -> Option<str> {
+    resume_path_from_os(xdg_state_home, home, .None, .Linux)
 }
 
 /// Lower 24 bits of an `AARRGGBB`/`RRGGBB` color as uppercase `RRGGBB`.
@@ -134,6 +188,13 @@ pub fn rgb_hex(n: u32) -> str {
         out.push(hex[idx..idx + 1].clone())
     }
     out
+}
+
+priv fn main_home_env() -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("HOME") {
+        .Some(h) => .Some(h),
+        .None => std.sys.Env.var_non_empty("USERPROFILE"),
+    }
 }
 
 /// Parse CLI, load configuration, open libmpv and run the event loop.
@@ -163,12 +224,19 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     let config_text = ""
     let config_path: Option<str> = .None
     let mpv_conf_opts: Vec<(str, str)> = []
-    let home = std.sys.Env.var_non_empty("HOME") ?? ""
-    let resume_path = resume_path_from(std.sys.Env.var_non_empty("XDG_STATE_HOME"), std.sys.Env.var_non_empty("HOME"))
+    let home = main_home_env() ?? ""
+    let local_appdata = std.sys.Env.var_non_empty("LOCALAPPDATA")
+    let resume_path = resume_path_from_os(
+        std.sys.Env.var_non_empty("XDG_STATE_HOME"),
+        main_home_env(),
+        local_appdata,
+        std.os.target(),
+    )
     if !cli.no_config {
         let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME")
-        let home_env = std.sys.Env.var_non_empty("HOME")
-        match Config.dir_from(cli.config_dir, xdg, home_env) {
+        let home_env = main_home_env()
+        let appdata = std.sys.Env.var_non_empty("APPDATA")
+        match Config.dir_from_os(cli.config_dir, xdg, home_env, appdata, std.os.target()) {
             .Some(dir) => {
                 let paths = ConfigPaths.at(dir)
                 config_path = .Some(paths.config.clone())

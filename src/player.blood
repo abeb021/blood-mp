@@ -90,8 +90,10 @@ pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(
     out.push(("osd-on-seek", "no"))
     out.push(("idle", "once"))
     out.push(("force-window", "yes"))
-    out.push(("wayland-app-id", "blood-mp"))
-    out.push(("x11-name", "blood-mp"))
+    if std.os.target() is .Linux {
+        out.push(("wayland-app-id", "blood-mp"))
+        out.push(("x11-name", "blood-mp"))
+    }
     out.push(("terminal", "no"))
     out.push(("input-terminal", "no"))
     out.push(("input-default-bindings", "yes"))
@@ -2801,6 +2803,14 @@ priv fn prompt_submit_runtime(mut s: Session, p: mpv.Player, raw: str) -> str ne
 /// true when a connection was established; no bus leaves the session
 /// unchanged (no error, no startup failure).
 pub fn Session.attach_mpris(mut s: Session) -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll } {
+    // MPRIS is D-Bus session-bus integration for Linux desktops. Other
+    // platforms compile the same best-effort code path but never attach.
+    if !(std.os.target() is .Linux) {
+        s.mpris = .None
+        s.mpris_active = false
+        s.mpris_inhibit_active = false
+        return false
+    }
     match mpris.Mpris.connect() {
         .Some(m) => {
             s.mpris = .Some(m)
@@ -2931,6 +2941,12 @@ pub fn Session.mpris_tick(
     p: mpv.Player,
     now_ns: u64,
 ) -> bool needs { mpv.Lib, std.Unsafe, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    if !(std.os.target() is .Linux) {
+        s.mpris = .None
+        s.mpris_active = false
+        s.mpris_inhibit_active = false
+        return false
+    }
     let quit = false
     let opt = move s.mpris
     s.mpris = .None

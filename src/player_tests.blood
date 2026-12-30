@@ -56,8 +56,13 @@ test "player: default options, force-window and option precedence" {
     assert opt_value(idle, "osd-on-seek") == .Some("no")
     assert opt_value(idle, "idle") == .Some("once")
     assert opt_value(idle, "force-window") == .Some("yes")
-    assert opt_value(idle, "wayland-app-id") == .Some("blood-mp")
-    assert opt_value(idle, "x11-name") == .Some("blood-mp")
+    if std.os.target() is .Linux {
+        assert opt_value(idle, "wayland-app-id") == .Some("blood-mp")
+        assert opt_value(idle, "x11-name") == .Some("blood-mp")
+    } else {
+        assert opt_value(idle, "wayland-app-id") is .None
+        assert opt_value(idle, "x11-name") is .None
+    }
     assert opt_value(idle, "terminal") == .Some("no")
     assert opt_value(idle, "input-terminal") == .Some("no")
     assert opt_value(idle, "input-default-bindings") == .Some("yes")

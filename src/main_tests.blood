@@ -143,6 +143,26 @@ test "main: resume_path_from follows XDG_STATE_HOME then HOME" {
     assert resume_path_from(.None, .None) is .None
 }
 
+test "main: resume_path_from_os follows platform state directories" {
+    let mac = resume_path_from_os(.None, .Some("/Users/u"), .None, .MacOs)
+    assert mac == .Some("/Users/u/Library/Application Support/blood-mp/resume.tsv")
+    let mac_xdg = resume_path_from_os(.Some("/state"), .Some("/Users/u"), .None, .MacOs)
+    assert mac_xdg == .Some("/state/blood-mp/resume.tsv")
+    assert resume_path_from_os(.None, .None, .None, .MacOs) is .None
+
+    let win_home = r"C:\Users\u"
+    let win_local = r"C:\Users\u\AppData\Local"
+    let win = resume_path_from_os(.None, .Some(win_home.clone()), .Some(win_local.clone()), .Windows)
+    assert win == .Some(r"C:\Users\u\AppData\Local\blood-mp\resume.tsv")
+    let win_fallback = resume_path_from_os(.None, .Some(win_home.clone()), .None, .Windows)
+    assert win_fallback == .Some(r"C:\Users\u\AppData\Local\blood-mp\resume.tsv")
+    let win_xdg = resume_path_from_os(.Some(r"D:\state"), .Some(win_home.clone()), .Some(win_local.clone()), .Windows)
+    assert win_xdg == .Some(r"D:\state\blood-mp\resume.tsv")
+    let win_relative = resume_path_from_os(.Some("relative"), .Some(win_home.clone()), .Some("relative"), .Windows)
+    assert win_relative == .Some(r"C:\Users\u\AppData\Local\blood-mp\resume.tsv")
+    assert resume_path_from_os(.None, .None, .None, .Windows) is .None
+}
+
 test "main: rgb_hex keeps lower 24 bits uppercase" {
     assert rgb_hex(0x00E5383B) == "E5383B"
     assert rgb_hex(0xE5383B) == "E5383B"

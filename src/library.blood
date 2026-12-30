@@ -186,7 +186,11 @@ pub fn file_url_to_path(s: str) -> Option<str> {
         return .Some(lib_percent_decode("//$rest"))
     }
     if slash == 0 {
-        return .Some(lib_percent_decode(rest))
+        let decoded = lib_percent_decode(rest)
+        if std.os.target() is .Windows && decoded.len() >= 3 && decoded.byte(0) == '/' && lib_ascii_alpha(decoded.byte(1)) && decoded.byte(2) == ':' {
+            return .Some(decoded[1..].clone())
+        }
+        return .Some(decoded)
     }
     let authority = rest[..slash].clone()
     let path = rest[slash..].clone()
@@ -197,69 +201,93 @@ pub fn file_url_to_path(s: str) -> Option<str> {
     }
 }
 
-/// Joins a directory and a child name with `/`. An empty directory returns the
-/// child, an empty child returns the directory, and an absolute child (leading
-/// `/`) is returned unchanged. Existing slashes on the directory are not
-/// duplicated.
+priv fn lib_is_path_sep(b: u8) -> bool {
+    b == '/' || b == '\\'
+}
+
+/// Joins a directory and a child name, using `\\` when the directory uses
+/// Windows separators or a drive prefix and `/` otherwise. An empty directory
+/// returns the child, an empty child returns the directory, and an absolute
+/// child (leading `/` or, for Windows directories, `\\`) is returned
+/// unchanged. Existing separators on the directory are not duplicated.
 pub fn path_join(dir: str, name: str) -> str {
     if dir == "" { return name.clone() }
     if name == "" { return dir.clone() }
+    let win = dir.contains("\\") || (dir.len() >= 2 && dir.len() <= 3 && dir.byte(1) == ':')
     if name.starts_with("/") { return name.clone() }
-    if dir.ends_with("/") {
+    if win && name.starts_with("\\") { return name.clone() }
+    if dir.ends_with("/") || dir.ends_with("\\") {
         "$dir$name"
+    } else if win {
+        "$dir\\$name"
     } else {
         "$dir/$name"
     }
 }
 
-/// Expands a leading `~` or `~/` using `home`. `~user` is left untouched, and
-/// when `home` is empty the input is returned unchanged.
+/// Expands a leading `~`, `~/` or `~\\` using `home`. `~user` is left
+/// untouched, and when `home` is empty the input is returned unchanged.
 pub fn expand_path(s: str, home: str) -> str {
     if home == "" { return s.clone() }
     if s == "~" { return home.clone() }
-    if s.starts_with("~/") {
+    if s.starts_with("~/") || s.starts_with("~\\") {
         return path_join(home, s[2..].clone())
     }
     s.clone()
 }
 
-/// POSIX-style directory part of `path`, without a trailing slash (except
-/// root). A bare file name has an empty dirname; `/` stays `/`.
+/// Directory part of `path`, without a trailing separator (except root). A
+/// bare file name has an empty dirname; `/` stays `/`. Both `/` and `\\` are
+/// treated as separators so Windows paths work in saved playlists.
 pub fn dirname(path: str) -> str {
     if path == "" { return "" }
     let n = path.len()
     let end = n
-    while end > 1 && path.byte(end - 1) == '/' {
+    while end > 1 && lib_is_path_sep(path.byte(end - 1)) {
         end -= 1
     }
-    if end == 1 && path.byte(0) == '/' { return "/" }
+    if end == 1 && lib_is_path_sep(path.byte(0)) { return "/" }
+    if end == 2 && path.byte(1) == ':' {
+        if n >= 3 && lib_is_path_sep(path.byte(2)) { return path[..3].clone() }
+        return path[..2].clone()
+    }
     let i = end
     while i > 0 {
         i -= 1
-        if path.byte(i) == '/' {
+        if lib_is_path_sep(path.byte(i)) {
             let d = i
-            while d > 0 && path.byte(d - 1) == '/' {
+            while d > 0 && lib_is_path_sep(path.byte(d - 1)) {
                 d -= 1
             }
-            if d == 0 { return "/" }
+            if d == 0 {
+                if path.byte(0) == '\\' { return "\\" }
+                return "/"
+            }
+            if d == 2 && path.byte(1) == ':' {
+                return path[..i + 1].clone()
+            }
             return path[..d].clone()
         }
     }
     ""
 }
 
-/// Final component of `path`, ignoring trailing slashes. Root is `/` and the
-/// empty path is empty.
+/// Final component of `path`, ignoring trailing separators. Root is `/` (or
+/// `\\`/`C:\\`) and the empty path is empty.
 pub fn basename(path: str) -> str {
     if path == "" { return "" }
     let n = path.len()
     let end = n
-    while end > 1 && path.byte(end - 1) == '/' {
+    while end > 1 && lib_is_path_sep(path.byte(end - 1)) {
         end -= 1
     }
-    if end == 1 && path.byte(0) == '/' { return "/" }
+    if end == 1 && lib_is_path_sep(path.byte(0)) { return "/" }
+    if end == 2 && path.byte(1) == ':' {
+        if n >= 3 && lib_is_path_sep(path.byte(2)) { return path[..3].clone() }
+        return path[..2].clone()
+    }
     let start = end
-    while start > 0 && path.byte(start - 1) != '/' {
+    while start > 0 && !lib_is_path_sep(path.byte(start - 1)) {
         start -= 1
     }
     path[start..end].clone()
@@ -714,7 +742,7 @@ priv fn lib_resolve_playlist_path(entry: str, base_dir: str) -> str {
     match file_url_to_path(p) {
         .Some(local) => local,
         .None => {
-            if is_url(p) || p.starts_with("/") {
+            if is_url(p) || p.starts_with("/") || p.starts_with("\\") || std.path.is_fully_qualified_win(p) {
                 p.clone()
             } else if base_dir == "" {
                 p.clone()

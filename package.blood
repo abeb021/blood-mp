@@ -13,6 +13,13 @@ Package {
             "mpv_client_name", "mpv_hook_add", "mpv_hook_continue", "malloc", "free",
         ]
         linux: Link { libs: ["mpv"] }
-        macos: Link { libs: ["mpv"] }
+        macos: Link {
+            libs: ["mpv"]
+            ld_flags: ["-L/opt/homebrew/lib", "-Wl,-rpath,/opt/homebrew/lib"]
+        }
+        windows: Link {
+            libs: ["mpv"]
+            lib_dirs: ["vendor/mpv"]
+        }
     }
 }
