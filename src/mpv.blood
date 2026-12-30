@@ -285,6 +285,7 @@ pub fn api_version() -> (u32, u32) needs { Lib } {
 }
 
 /// Owned text for an mpv error code (including 0 and unknown codes).
+@inline(never)
 pub fn error_text(code: i32) -> str needs { Lib, std.Unsafe } {
     text(Lib.error_string(code))
 }
@@ -338,6 +339,7 @@ pub fn Player.open(options: [(str, str)]) -> Result<Player, PlayerError> needs {
 }
 
 /// Terminate and destroy the player handle, consuming the wrapper.
+@inline(never)
 pub fn Player.close(move p: Player) needs { Lib } {
     let Player { h } = move p
     Lib.terminate_destroy(h)
@@ -385,6 +387,7 @@ pub fn Player.get_property(p: Player, name: str) -> Option<str> needs { Lib, std
 /// Observe a property under caller token `id`. Use `FORMAT_STRING` for text
 /// events, `FORMAT_DOUBLE` for numeric events, or `FORMAT_NONE` for
 /// unset/change notifications without a value. Returns an mpv status code.
+@inline(never)
 pub fn Player.observe(p: Player, id: u64, name: str, format: i32) -> i32 needs { Lib } {
     provide { std.mem.Arena } {
         let n = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => { return ERROR_INVALID_PARAMETER } }
@@ -608,6 +611,7 @@ pub fn Player.wait(p: Player, timeout: f64) -> Event needs { Lib, std.Unsafe } {
 }
 
 /// Non-blocking poll for an event (`wait(0.0)`).
+@inline(never)
 pub fn Player.poll(p: Player) -> Event needs { Lib, std.Unsafe } {
     Player.wait(p, 0.0)
 }

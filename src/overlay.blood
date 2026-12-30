@@ -77,6 +77,7 @@ pub fn Overlay.apply(mut o: Overlay, p: mpv.Player, ass: str, res_y: u64) -> Ove
 }
 
 /// ASS PlayResY for a controller state (`0` when the size is unusable).
+@inline(never)
 pub fn res_y_for(s: controller.State) -> u64 {
     if !s.h.is_finite() || s.h <= 0.0 {
         return 0

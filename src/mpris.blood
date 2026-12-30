@@ -207,6 +207,7 @@ priv fn align_up(n: u64, a: u64) -> u64 {
     if r == 0 { n } else { n + (a - r) }
 }
 
+@inline(never)
 priv fn align_buf(mut b: std.bytes.Bytes, n: u64) {
     while b.len() % n != 0 {
         b.push_byte(0)
@@ -251,6 +252,7 @@ priv fn write_bool_value(mut b: std.bytes.Bytes, v: bool) {
     if v { b.push_u32_le(1) } else { b.push_u32_le(0) }
 }
 
+@inline(never)
 priv fn write_variant_sig_only(mut b: std.bytes.Bytes, sig: str) {
     write_signature(mut b, sig)
 }
@@ -260,6 +262,7 @@ priv fn write_var_str(mut b: std.bytes.Bytes, s: str) {
     write_string(mut b, s)
 }
 
+@inline(never)
 priv fn write_var_objpath(mut b: std.bytes.Bytes, s: str) {
     write_variant_sig_only(mut b, "o")
     write_string(mut b, s)
@@ -270,6 +273,7 @@ priv fn write_var_bool(mut b: std.bytes.Bytes, v: bool) {
     write_bool_value(mut b, v)
 }
 
+@inline(never)
 priv fn write_var_u32(mut b: std.bytes.Bytes, v: u32) {
     write_variant_sig_only(mut b, "u")
     write_u32_value(mut b, v)
@@ -292,6 +296,7 @@ priv fn write_array_payload(mut b: std.bytes.Bytes, elem_align: u64, payload: st
     b.push_bytes(payload.view_of())
 }
 
+@inline(never)
 priv fn write_string_array(mut b: std.bytes.Bytes, parts: [str]) {
     let payload = std.bytes.Bytes.new()
     for s in parts {
@@ -300,6 +305,7 @@ priv fn write_string_array(mut b: std.bytes.Bytes, parts: [str]) {
     write_array_payload(mut b, 4, payload)
 }
 
+@inline(never)
 priv fn write_var_str_array(mut b: std.bytes.Bytes, parts: [str]) {
     write_variant_sig_only(mut b, "as")
     write_string_array(mut b, parts)
@@ -686,6 +692,29 @@ priv fn decode_one(data: [u8], at: u64, sig: str, idx: u64) -> Option<(Value, u6
     }
 }
 
+priv fn value_str(move v: Value) -> Option<str> {
+    match v {
+        .Str(s) => .Some(s),
+        _ => .None,
+    }
+}
+
+priv fn value_path(move v: Value) -> Option<str> {
+    match v {
+        .Str(s) => .Some(s),
+        .ObjectPath(s) => .Some(s),
+        _ => .None,
+    }
+}
+
+priv fn value_signature(move v: Value) -> Option<str> {
+    match v {
+        .Str(s) => .Some(s),
+        .Signature(s) => .Some(s),
+        _ => .None,
+    }
+}
+
 priv fn decode_body(sig: str, data: [u8]) -> Option<Vec<Value>> {
     let vals: Vec<Value> = []
     let si: u64 = 0
@@ -741,56 +770,19 @@ priv fn parse_header(data: [u8]) -> Option<MessageHeader> {
             return .None
         }
         match code {
-            HEADER_PATH => {
-                hdr.path = match val {
-                    .ObjectPath(s) => s,
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
-            HEADER_INTERFACE => {
-                hdr.interface = match val {
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
-            HEADER_MEMBER => {
-                hdr.member = match val {
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
-            HEADER_ERROR_NAME => {
-                hdr.error_name = match val {
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
+            HEADER_PATH => hdr.path = value_path(move val) ?? return .None,
+            HEADER_INTERFACE => hdr.interface = value_str(move val) ?? return .None,
+            HEADER_MEMBER => hdr.member = value_str(move val) ?? return .None,
+            HEADER_ERROR_NAME => hdr.error_name = value_str(move val) ?? return .None,
             HEADER_REPLY_SERIAL => {
                 hdr.reply_serial = match val {
                     .UInt32(v) => v,
                     _ => return .None,
                 }
             }
-            HEADER_DESTINATION => {
-                hdr.destination = match val {
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
-            HEADER_SENDER => {
-                hdr.sender = match val {
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
-            HEADER_SIGNATURE => {
-                hdr.signature = match val {
-                    .Signature(s) => s,
-                    .Str(s) => s,
-                    _ => return .None,
-                }
-            }
+            HEADER_DESTINATION => hdr.destination = value_str(move val) ?? return .None,
+            HEADER_SENDER => hdr.sender = value_str(move val) ?? return .None,
+            HEADER_SIGNATURE => hdr.signature = value_signature(move val) ?? return .None,
             HEADER_UNIX_FDS => {
                 // Accepted and ignored; we never send or receive fds.
             }
@@ -875,10 +867,12 @@ priv fn valid_object_path(s: str) -> bool {
     seg > 0
 }
 
+@inline(never)
 priv fn track_path(id: str) -> str {
     if valid_object_path(id) { id.clone() } else { NO_TRACK.clone() }
 }
 
+@inline(never)
 priv fn in_list(xs: [str], name: str) -> bool {
     for x in xs {
         if x == name {
@@ -935,111 +929,47 @@ priv fn write_property_variant(
     prop: str,
 ) -> bool {
     if iface == ROOT_INTERFACE {
-        if prop == "CanQuit" {
-            write_var_bool(mut b, state.can_quit)
-            return true
+        match prop {
+            "CanQuit" => { write_var_bool(mut b, state.can_quit); true }
+            "Fullscreen" => { write_var_bool(mut b, state.fullscreen); true }
+            "CanSetFullscreen" => { write_var_bool(mut b, true); true }
+            "CanRaise" => { write_var_bool(mut b, true); true }
+            "HasTrackList" => { write_var_bool(mut b, false); true }
+            "Identity" => { write_var_str(mut b, IDENTITY); true }
+            "DesktopEntry" => { write_var_str(mut b, DESKTOP_ENTRY); true }
+            "SupportedUriSchemes" => { write_var_str_array(mut b, ["file", "http", "https"]); true }
+            "SupportedMimeTypes" => { write_var_str_array(mut b, []); true }
+            _ => false,
         }
-        if prop == "Fullscreen" {
-            write_var_bool(mut b, state.fullscreen)
-            return true
+    } else if iface == PLAYER_INTERFACE {
+        match prop {
+            "PlaybackStatus" => { write_var_str(mut b, normalized_status(state.playback_status)); true }
+            "LoopStatus" => { write_var_str(mut b, normalized_loop(state.loop_status)); true }
+            "Rate" => { write_var_double(mut b, state.rate); true }
+            "Shuffle" => { write_var_bool(mut b, state.shuffle); true }
+            "Metadata" => { write_variant_sig_only(mut b, "a{sv}"); write_metadata(mut b, state); true }
+            "Volume" => { write_var_double(mut b, state.volume); true }
+            "Position" => {
+                let pos = if state.position_us < 0 { 0 } else { state.position_us }
+                write_var_i64(mut b, pos)
+                true
+            }
+            "MinimumRate" => { write_var_double(mut b, MINIMUM_RATE); true }
+            "MaximumRate" => { write_var_double(mut b, MAXIMUM_RATE); true }
+            "CanGoNext" => { write_var_bool(mut b, state.can_next); true }
+            "CanGoPrevious" => { write_var_bool(mut b, state.can_prev); true }
+            "CanPlay" => { write_var_bool(mut b, state.can_play); true }
+            "CanPause" => { write_var_bool(mut b, state.can_pause); true }
+            "CanSeek" => { write_var_bool(mut b, state.can_seek); true }
+            "CanControl" => { write_var_bool(mut b, state.can_control); true }
+            _ => false,
         }
-        if prop == "CanSetFullscreen" {
-            write_var_bool(mut b, true)
-            return true
-        }
-        if prop == "CanRaise" {
-            write_var_bool(mut b, true)
-            return true
-        }
-        if prop == "HasTrackList" {
-            write_var_bool(mut b, false)
-            return true
-        }
-        if prop == "Identity" {
-            write_var_str(mut b, IDENTITY)
-            return true
-        }
-        if prop == "DesktopEntry" {
-            write_var_str(mut b, DESKTOP_ENTRY)
-            return true
-        }
-        if prop == "SupportedUriSchemes" {
-            write_var_str_array(mut b, ["file", "http", "https"])
-            return true
-        }
-        if prop == "SupportedMimeTypes" {
-            write_var_str_array(mut b, [])
-            return true
-        }
-        return false
+    } else {
+        false
     }
-    if iface == PLAYER_INTERFACE {
-        if prop == "PlaybackStatus" {
-            write_var_str(mut b, normalized_status(state.playback_status))
-            return true
-        }
-        if prop == "LoopStatus" {
-            write_var_str(mut b, normalized_loop(state.loop_status))
-            return true
-        }
-        if prop == "Rate" {
-            write_var_double(mut b, state.rate)
-            return true
-        }
-        if prop == "Shuffle" {
-            write_var_bool(mut b, state.shuffle)
-            return true
-        }
-        if prop == "Metadata" {
-            write_variant_sig_only(mut b, "a{sv}")
-            write_metadata(mut b, state)
-            return true
-        }
-        if prop == "Volume" {
-            write_var_double(mut b, state.volume)
-            return true
-        }
-        if prop == "Position" {
-            let pos = if state.position_us < 0 { 0 } else { state.position_us }
-            write_var_i64(mut b, pos)
-            return true
-        }
-        if prop == "MinimumRate" {
-            write_var_double(mut b, MINIMUM_RATE)
-            return true
-        }
-        if prop == "MaximumRate" {
-            write_var_double(mut b, MAXIMUM_RATE)
-            return true
-        }
-        if prop == "CanGoNext" {
-            write_var_bool(mut b, state.can_next)
-            return true
-        }
-        if prop == "CanGoPrevious" {
-            write_var_bool(mut b, state.can_prev)
-            return true
-        }
-        if prop == "CanPlay" {
-            write_var_bool(mut b, state.can_play)
-            return true
-        }
-        if prop == "CanPause" {
-            write_var_bool(mut b, state.can_pause)
-            return true
-        }
-        if prop == "CanSeek" {
-            write_var_bool(mut b, state.can_seek)
-            return true
-        }
-        if prop == "CanControl" {
-            write_var_bool(mut b, state.can_control)
-            return true
-        }
-    }
-    false
 }
 
+@inline(never)
 priv fn write_prop_entry(
     mut payload: std.bytes.Bytes,
     state: PlayerState,
@@ -1085,6 +1015,7 @@ priv fn write_properties_changed_body(
     write_string_array(mut body, empty.view_of())
 }
 
+@inline(never)
 priv fn same_artists(a: Vec<str>, b: Vec<str>) -> bool {
     if a.len() != b.len() {
         return false
@@ -1173,6 +1104,7 @@ priv struct Dispatch {
     reply: DispatchReply = DispatchReply.Error { name: "", message: "" }
 }
 
+@inline(never)
 priv fn dispatch_error(name: str, message: str) -> Dispatch {
     Dispatch {
         commands: [],
@@ -1180,6 +1112,7 @@ priv fn dispatch_error(name: str, message: str) -> Dispatch {
     }
 }
 
+@inline(never)
 priv fn dispatch_reply(signature: str, move body: std.bytes.Bytes) -> Dispatch {
     Dispatch {
         commands: [],
@@ -1195,6 +1128,7 @@ priv fn value_as_text(v: Value) -> Option<str> {
     }
 }
 
+@inline(never)
 priv fn body_of(hdr: MessageHeader, data: [u8]) -> [u8] {
     data[hdr.body_start..hdr.body_start + hdr.body_len.to_u64()]
 }
@@ -1208,6 +1142,16 @@ priv fn decode_expected(
         return .None
     }
     decode_body(expected, body_of(hdr, data))
+}
+
+@inline(never)
+priv fn dispatch_command(move cmd: MprisCommand) -> Dispatch {
+    let cmds: Vec<MprisCommand> = []
+    cmds.push(cmd)
+    Dispatch {
+        commands: cmds,
+        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
+    }
 }
 
 priv fn dispatch_set_property(
@@ -1224,73 +1168,36 @@ priv fn dispatch_set_property(
             return dispatch_error(ERROR_PROPERTY_READ_ONLY, "Property '$prop' is read-only")
         }
         match value {
-            .Bool(b) => {
-                let cmds: Vec<MprisCommand> = []
-                cmds.push(MprisCommand.SetFullscreen(b))
-                Dispatch {
-                    commands: cmds,
-                    reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                }
-            }
+            .Bool(b) => dispatch_command(MprisCommand.SetFullscreen(b)),
             _ => dispatch_error(ERROR_INVALID_ARGS, "Fullscreen expects a boolean"),
         }
     } else if iface == PLAYER_INTERFACE {
         if !is_player_prop(prop) {
             return dispatch_error(ERROR_UNKNOWN_PROPERTY, "Unknown property '$prop'")
         }
-        if prop == "LoopStatus" {
-            match value {
+        match prop {
+            "LoopStatus" => match value {
                 .Str(s) => {
                     if s != "None" && s != "Track" && s != "Playlist" {
                         return dispatch_error(ERROR_INVALID_ARGS, "Invalid LoopStatus")
                     }
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.LoopStatus(s.clone()))
-                    Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
+                    dispatch_command(MprisCommand.LoopStatus(s.clone()))
                 }
                 _ => dispatch_error(ERROR_INVALID_ARGS, "LoopStatus expects a string"),
-            }
-        } else if prop == "Shuffle" {
-            match value {
-                .Bool(b) => {
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.Shuffle(b))
-                    Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
-                }
+            },
+            "Shuffle" => match value {
+                .Bool(b) => dispatch_command(MprisCommand.Shuffle(b)),
                 _ => dispatch_error(ERROR_INVALID_ARGS, "Shuffle expects a boolean"),
-            }
-        } else if prop == "Volume" {
-            match value {
-                .Double(v) => {
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.SetVolume(v))
-                    Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
-                }
+            },
+            "Volume" => match value {
+                .Double(v) => dispatch_command(MprisCommand.SetVolume(v)),
                 _ => dispatch_error(ERROR_INVALID_ARGS, "Volume expects a double"),
-            }
-        } else if prop == "Rate" {
-            match value {
-                .Double(v) => {
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.SetRate(v))
-                    Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
-                }
+            },
+            "Rate" => match value {
+                .Double(v) => dispatch_command(MprisCommand.SetRate(v)),
                 _ => dispatch_error(ERROR_INVALID_ARGS, "Rate expects a double"),
-            }
-        } else {
-            dispatch_error(ERROR_PROPERTY_READ_ONLY, "Property '$prop' is read-only")
+            },
+            _ => dispatch_error(ERROR_PROPERTY_READ_ONLY, "Property '$prop' is read-only"),
         }
     } else {
         dispatch_error(ERROR_UNKNOWN_INTERFACE, "Unknown interface '$iface'")
@@ -1359,20 +1266,10 @@ priv fn dispatch_method_call(hdr: MessageHeader, data: [u8], state: PlayerState)
             return dispatch_error(ERROR_INVALID_ARGS, "Method '${hdr.member}' takes no arguments")
         }
         if hdr.member == "Raise" {
-            let cmds: Vec<MprisCommand> = []
-            cmds.push(MprisCommand.Raise)
-            return Dispatch {
-                commands: cmds,
-                reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-            }
+            return dispatch_command(MprisCommand.Raise)
         }
         if hdr.member == "Quit" {
-            let cmds: Vec<MprisCommand> = []
-            cmds.push(MprisCommand.Quit)
-            return Dispatch {
-                commands: cmds,
-                reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-            }
+            return dispatch_command(MprisCommand.Quit)
         }
         return dispatch_error(ERROR_UNKNOWN_METHOD, "Unknown method '${hdr.member}'")
     }
@@ -1383,24 +1280,20 @@ priv fn dispatch_method_call(hdr: MessageHeader, data: [u8], state: PlayerState)
             if hdr.signature != "" {
                 return dispatch_error(ERROR_INVALID_ARGS, "Method '${hdr.member}' takes no arguments")
             }
-            let cmds: Vec<MprisCommand> = []
-            if hdr.member == "Play" {
-                cmds.push(MprisCommand.Play)
+            let cmd = if hdr.member == "Play" {
+                MprisCommand.Play
             } else if hdr.member == "Pause" {
-                cmds.push(MprisCommand.Pause)
+                MprisCommand.Pause
             } else if hdr.member == "PlayPause" {
-                cmds.push(MprisCommand.PlayPause)
+                MprisCommand.PlayPause
             } else if hdr.member == "Next" {
-                cmds.push(MprisCommand.Next)
+                MprisCommand.Next
             } else if hdr.member == "Previous" {
-                cmds.push(MprisCommand.Previous)
+                MprisCommand.Previous
             } else {
-                cmds.push(MprisCommand.Stop)
+                MprisCommand.Stop
             }
-            return Dispatch {
-                commands: cmds,
-                reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-            }
+            return dispatch_command(move cmd)
         }
         if hdr.member == "Seek" {
             let vals = match decode_expected(hdr, data, "x") {
@@ -1409,12 +1302,7 @@ priv fn dispatch_method_call(hdr: MessageHeader, data: [u8], state: PlayerState)
             }
             match vals[0] {
                 .Int64(off) => {
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.Seek(off))
-                    return Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
+                    return dispatch_command(MprisCommand.Seek(off))
                 }
                 _ => return dispatch_error(ERROR_INVALID_ARGS, "Invalid Seek offset"),
             }
@@ -1426,12 +1314,7 @@ priv fn dispatch_method_call(hdr: MessageHeader, data: [u8], state: PlayerState)
             }
             match vals[1] {
                 .Int64(pos) => {
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.SetPosition(pos.to_f64()))
-                    return Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
+                    return dispatch_command(MprisCommand.SetPosition(pos.to_f64()))
                 }
                 _ => return dispatch_error(ERROR_INVALID_ARGS, "Invalid SetPosition position"),
             }
@@ -1443,12 +1326,7 @@ priv fn dispatch_method_call(hdr: MessageHeader, data: [u8], state: PlayerState)
             }
             match vals[0] {
                 .Str(uri) => {
-                    let cmds: Vec<MprisCommand> = []
-                    cmds.push(MprisCommand.OpenUri(uri.clone()))
-                    return Dispatch {
-                        commands: cmds,
-                        reply: DispatchReply.Reply { signature: "", body: std.bytes.Bytes.new() },
-                    }
+                    return dispatch_command(MprisCommand.OpenUri(uri.clone()))
                 }
                 _ => return dispatch_error(ERROR_INVALID_ARGS, "Invalid OpenUri argument"),
             }
@@ -1484,6 +1362,7 @@ priv fn io_step(err: std.sys.IoError) -> IoStep {
     }
 }
 
+@inline(never)
 priv fn close_raw(fd: i32) needs { std.sys.Net } {
     if fd >= 0 {
         let f = std.os.from_raw(fd)
@@ -1503,6 +1382,7 @@ priv fn fd_set_nonblocking(fd: i32) -> bool needs { std.sys.Net } {
     ok
 }
 
+@inline(never)
 priv fn fd_read_some(fd: i32, mut into: std.bytes.Bytes, max: u64) -> IoStep needs { std.sys.Net } {
     let f = std.os.from_raw(fd)
     let step: IoStep = try {
@@ -1526,6 +1406,7 @@ priv fn fd_write_some(fd: i32, tx: std.bytes.Bytes, from: u64) -> IoStep needs {
     step
 }
 
+@inline(never)
 priv fn wait_fd(fd: i32, for_write: bool, timeout_ms: u64) -> bool needs { std.sys.Poll } {
     let p = try {
         std.sys.Poll.open()?
@@ -1566,6 +1447,7 @@ priv fn wait_fd(fd: i32, for_write: bool, timeout_ms: u64) -> bool needs { std.s
     ready
 }
 
+@inline(never)
 priv fn send_all(fd: i32, bytes: std.bytes.Bytes) -> bool needs { std.sys.Net, std.sys.Poll } {
     let total = bytes.len()
     if total == 0 {
@@ -1598,6 +1480,7 @@ priv struct ReplyResult {
     body: Vec<u8> = []
 }
 
+@inline(never)
 priv fn read_line(fd: i32, mut rx: std.bytes.Bytes, timeout_ms: u64) -> Option<str> needs { std.sys.Net, std.sys.Poll } {
     loop {
         let n = rx.len()
@@ -1626,6 +1509,7 @@ priv fn read_line(fd: i32, mut rx: std.bytes.Bytes, timeout_ms: u64) -> Option<s
     }
 }
 
+@inline(never)
 priv fn send_auth_line(fd: i32, line: str, leading_nul: bool) -> bool needs { std.sys.Net, std.sys.Poll } {
     let b = std.bytes.Bytes.new()
     if leading_nul {
@@ -1637,6 +1521,7 @@ priv fn send_auth_line(fd: i32, line: str, leading_nul: bool) -> bool needs { st
     send_all(fd, b)
 }
 
+@inline(never)
 priv fn hex_digit_value(c: u8) -> u8 {
     if c >= '0' && c <= '9' {
         c - '0'
@@ -1662,6 +1547,7 @@ priv fn hex_ascii(s: str) -> str {
     out
 }
 
+@inline(never)
 priv fn authenticate(fd: i32, mut rx: std.bytes.Bytes) -> bool needs { std.sys.Net, std.sys.Poll } {
     let uid = match std.os.current_euid() {
         .Some(u) => u,
@@ -1670,75 +1556,32 @@ priv fn authenticate(fd: i32, mut rx: std.bytes.Bytes) -> bool needs { std.sys.N
     let uid_dec = "${uid}"
     let ident = hex_ascii(uid_dec)
 
-    // Spec form: EXTERNAL with the hex-encoded ASCII decimal uid as initial response.
-    if !send_auth_line(fd, "AUTH EXTERNAL ${ident}", true) {
-        return false
-    }
-    let first = match read_line(fd, mut rx, 2000) {
-        .Some(l) => l,
-        .None => return false,
-    }
-    if first.starts_with("OK") {
-        return send_auth_line(fd, "BEGIN", false)
-    }
-    if first.starts_with("DATA") {
-        if !send_auth_line(fd, "DATA ${ident}", false) {
+    // Try the spec form with initial response, bare EXTERNAL, then the decimal
+    // uid directly; minimal peers accept different subsets.
+    let attempts: [str; 3] = ["AUTH EXTERNAL ${ident}", "AUTH EXTERNAL", "AUTH EXTERNAL ${uid_dec}"]
+    let leading_nul: [bool; 3] = [true, false, false]
+    for i in 0..3 {
+        if !send_auth_line(fd, attempts[i], leading_nul[i]) {
             return false
         }
-        let next = match read_line(fd, mut rx, 2000) {
+        let first = match read_line(fd, mut rx, 2000) {
             .Some(l) => l,
             .None => return false,
         }
-        if next.starts_with("OK") {
+        if first.starts_with("OK") {
             return send_auth_line(fd, "BEGIN", false)
         }
-    }
-
-    // Fallback 1: bare EXTERNAL, answering the server's DATA challenge ourselves.
-    if !send_auth_line(fd, "AUTH EXTERNAL", false) {
-        return false
-    }
-    let second = match read_line(fd, mut rx, 2000) {
-        .Some(l) => l,
-        .None => return false,
-    }
-    if second.starts_with("OK") {
-        return send_auth_line(fd, "BEGIN", false)
-    }
-    if second.starts_with("DATA") {
-        if !send_auth_line(fd, "DATA ${ident}", false) {
-            return false
-        }
-        let next = match read_line(fd, mut rx, 2000) {
-            .Some(l) => l,
-            .None => return false,
-        }
-        if next.starts_with("OK") {
-            return send_auth_line(fd, "BEGIN", false)
-        }
-    }
-
-    // Fallback 2: some minimal peers accept the decimal uid string directly.
-    if !send_auth_line(fd, "AUTH EXTERNAL ${uid_dec}", false) {
-        return false
-    }
-    let third = match read_line(fd, mut rx, 2000) {
-        .Some(l) => l,
-        .None => return false,
-    }
-    if third.starts_with("OK") {
-        return send_auth_line(fd, "BEGIN", false)
-    }
-    if third.starts_with("DATA") {
-        if !send_auth_line(fd, "DATA ${ident}", false) {
-            return false
-        }
-        let next = match read_line(fd, mut rx, 2000) {
-            .Some(l) => l,
-            .None => return false,
-        }
-        if next.starts_with("OK") {
-            return send_auth_line(fd, "BEGIN", false)
+        if first.starts_with("DATA") {
+            if !send_auth_line(fd, "DATA ${ident}", false) {
+                return false
+            }
+            let next = match read_line(fd, mut rx, 2000) {
+                .Some(l) => l,
+                .None => return false,
+            }
+            if next.starts_with("OK") {
+                return send_auth_line(fd, "BEGIN", false)
+            }
         }
     }
     false
@@ -1909,6 +1752,7 @@ priv fn next_serial(mut m: Mpris) -> u32 {
     s
 }
 
+@inline(never)
 priv fn close_connection(mut m: Mpris) needs { std.sys.Net } {
     if m.fd >= 0 {
         close_raw(m.fd)
@@ -1919,6 +1763,7 @@ priv fn close_connection(mut m: Mpris) needs { std.sys.Net } {
     m.inhibit_cookie = 0
 }
 
+@inline(never)
 priv fn send_message(mut m: Mpris, msg: std.bytes.Bytes) -> bool needs { std.sys.Net, std.sys.Poll } {
     if m.fd < 0 {
         return false
@@ -2141,6 +1986,7 @@ priv fn pump_once(mut m: Mpris, timeout_ms: u64) needs { std.sys.Net, std.sys.Po
     }
 }
 
+@inline(never)
 priv fn finish_handshake(fd: i32, move rx: std.bytes.Bytes) -> Option<Mpris> needs { std.sys.Net, std.sys.Poll } {
     if !authenticate(fd, mut rx) {
         return .None
@@ -2231,6 +2077,7 @@ priv fn finish_handshake(fd: i32, move rx: std.bytes.Bytes) -> Option<Mpris> nee
 /// Parses `unix:path=...` (with optional extra comma-separated keys and
 /// percent escapes) and returns `.None` on any failure. `unix:abstract=...`
 /// is parsed but cannot be dialed with Blood 0.0.26 std (see module comment).
+@inline(never)
 pub fn connect_address(address: str) -> Option<Mpris> needs { std.sys.Unix, std.sys.Net, std.sys.Poll } {
     let ep = match parse_bus_address(address) {
         .Some(e) => e,
@@ -2295,6 +2142,24 @@ pub fn Mpris.poll(mut m: Mpris, timeout_ms: u64) -> Vec<MprisCommand> needs { st
     cmds
 }
 
+priv fn send_properties_changed(
+    mut m: Mpris,
+    state: PlayerState,
+    interface: str,
+    changed: [str],
+) needs { std.sys.Net, std.sys.Poll } {
+    let body = std.bytes.Bytes.new()
+    write_properties_changed_body(mut body, state, interface, changed)
+    let fields: Vec<HeaderField> = []
+    fields.push(HeaderField.Path(OBJECT_PATH.clone()))
+    fields.push(HeaderField.Interface(PROPERTIES_INTERFACE.clone()))
+    fields.push(HeaderField.Member("PropertiesChanged"))
+    fields.push(HeaderField.Signature("sa{sv}as"))
+    let serial = next_serial(mut m)
+    let msg = build_message(MSG_SIGNAL, 0, serial, fields, body)
+    let _ = send_message(mut m, msg)
+}
+
 /// Send a `PropertiesChanged` signal for `interface` with the named properties
 /// encoded from the current state. Unknown names are ignored.
 pub fn Mpris.emit_properties_changed(
@@ -2308,16 +2173,7 @@ pub fn Mpris.emit_properties_changed(
     if interface != ROOT_INTERFACE && interface != PLAYER_INTERFACE {
         return
     }
-    let body = std.bytes.Bytes.new()
-    write_properties_changed_body(mut body, m.state, interface, changed)
-    let fields: Vec<HeaderField> = []
-    fields.push(HeaderField.Path(OBJECT_PATH.clone()))
-    fields.push(HeaderField.Interface(PROPERTIES_INTERFACE.clone()))
-    fields.push(HeaderField.Member("PropertiesChanged"))
-    fields.push(HeaderField.Signature("sa{sv}as"))
-    let serial = next_serial(mut m)
-    let msg = build_message(MSG_SIGNAL, 0, serial, fields, body)
-    let _ = send_message(mut m, msg)
+    send_properties_changed(mut m, m.state, interface, changed)
 }
 
 /// Store new player state and, when `emit` is true, emit `PropertiesChanged`
@@ -2329,28 +2185,10 @@ pub fn Mpris.set_state(mut m: Mpris, state: PlayerState, emit: bool) needs { std
     let player_changed = changed_names(m.state, state, PLAYER_INTERFACE)
     if emit && m.fd >= 0 {
         if root_changed.len() > 0 {
-            let body = std.bytes.Bytes.new()
-            write_properties_changed_body(mut body, state, ROOT_INTERFACE, root_changed.view_of())
-            let fields: Vec<HeaderField> = []
-            fields.push(HeaderField.Path(OBJECT_PATH.clone()))
-            fields.push(HeaderField.Interface(PROPERTIES_INTERFACE.clone()))
-            fields.push(HeaderField.Member("PropertiesChanged"))
-            fields.push(HeaderField.Signature("sa{sv}as"))
-            let serial = next_serial(mut m)
-            let msg = build_message(MSG_SIGNAL, 0, serial, fields, body)
-            let _ = send_message(mut m, msg)
+            send_properties_changed(mut m, state, ROOT_INTERFACE, root_changed)
         }
         if player_changed.len() > 0 {
-            let body = std.bytes.Bytes.new()
-            write_properties_changed_body(mut body, state, PLAYER_INTERFACE, player_changed.view_of())
-            let fields: Vec<HeaderField> = []
-            fields.push(HeaderField.Path(OBJECT_PATH.clone()))
-            fields.push(HeaderField.Interface(PROPERTIES_INTERFACE.clone()))
-            fields.push(HeaderField.Member("PropertiesChanged"))
-            fields.push(HeaderField.Signature("sa{sv}as"))
-            let serial = next_serial(mut m)
-            let msg = build_message(MSG_SIGNAL, 0, serial, fields, body)
-            let _ = send_message(mut m, msg)
+            send_properties_changed(mut m, state, PLAYER_INTERFACE, player_changed)
         }
     }
     m.state = state.clone()

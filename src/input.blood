@@ -59,6 +59,7 @@ pub fn zoom_wheel_body(client: str) -> str {
 }
 
 /// Escape or right mouse button closes the open menu (or hides the controller).
+@inline(never)
 pub fn close_body(client: str) -> str {
     let out = binding_line("ESC", client, CLOSE_BINDING)
     out.push(binding_line("MBTN_RIGHT", client, CLOSE_BINDING))
@@ -135,6 +136,7 @@ pub fn keys_body(client: str) -> str {
 }
 
 /// `define-section <name> "<body>" force`: replaces and forces our bindings.
+@inline(never)
 pub fn define_section_command(name: str, body: str) -> Vec<str> {
     let out: Vec<str> = []
     out.push("define-section")
@@ -150,6 +152,7 @@ pub fn text_section_command(client: str) -> Vec<str> {
 }
 
 /// `enable-section <name>`.
+@inline(never)
 pub fn enable_section_command(name: str) -> Vec<str> {
     let out: Vec<str> = []
     out.push("enable-section")
@@ -158,6 +161,7 @@ pub fn enable_section_command(name: str) -> Vec<str> {
 }
 
 /// `disable-section <name>`.
+@inline(never)
 pub fn disable_section_command(name: str) -> Vec<str> {
     let out: Vec<str> = []
     out.push("disable-section")
@@ -223,6 +227,7 @@ pub fn KeyEvent.repeated(e: KeyEvent) -> bool {
 /// messages, short argument lists or malformed arguments. Accepts the
 /// 5-argument mpv 0.37-0.39 shape (scale defaults to 1), the 6-argument
 /// synthetic shape, and the 7-argument mpv 0.40+ shape (extra args ignored).
+@inline(never)
 pub fn decode_message(args: [str]) -> Option<KeyEvent> {
     if args.len() < 5 || args[0] != "key-binding" {
         return .None
@@ -282,12 +287,9 @@ pub struct OsdSize {
 
 /// Truncate `text` to at most `max_bytes` UTF-8 bytes without splitting a code
 /// point. Strings already within the limit are copied unchanged.
+@inline(never)
 pub fn cap_text(text: str, max_bytes: u64) -> str {
-    if text.len() <= max_bytes {
-        return text.clone()
-    }
-    let cut = text.floor_char_boundary(max_bytes)
-    text[..cut].clone()
+    library.cap_text(text, max_bytes)
 }
 
 priv fn mouse_pos_inner(text: str) -> Option<MousePos> fails { std.json.Bad } {
@@ -327,6 +329,7 @@ priv fn osd_size_inner(text: str) -> Option<OsdSize> fails { std.json.Bad } {
 
 /// Parse mpv's `osd-dimensions` JSON (`{"w":..,"h":..,...}`). Trailing
 /// garbage or malformed JSON yields `None`.
+@inline(never)
 pub fn parse_osd_dimensions(text: str) -> Option<OsdSize> {
     match try osd_size_inner(text) {
         .Ok(v) => v,

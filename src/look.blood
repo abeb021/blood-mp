@@ -169,6 +169,7 @@ pub fn parse_rgb(text: str) -> Option<str> {
 /// OSD pixels per layout unit for a viewport: 1.0 at 1280x720, growing up to 2.2 on large
 /// windows, shrinking to 0.6 on small ones. Tiny viewports also shrink so the bar (at most
 /// 64 units high) always fits inside the window.
+@inline(never)
 pub fn Theme.scale_for(t: Theme, w: f64, h: f64) -> f64 {
     if !(w > 0.0) || !(h > 0.0) || !w.is_finite() || !h.is_finite() { return 0.0 }
     let fit = std.f64.clamp(std.f64.min(w / 720.0, h / 720.0), 0.6, 2.2)

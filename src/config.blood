@@ -187,6 +187,7 @@ priv fn config_paths_optional(p: ConfigPaths) -> (Option<str>, Option<str>) need
 /// Key and value are trimmed. There are no inline comments and no quote
 /// handling: everything after the first `=` up to the end of the line is the
 /// value. Duplicate keys are allowed; the last value wins.
+@inline(never)
 pub fn Config.parse(text: str) -> Config fails { ConfigError } {
     config_parse(text)?
 }
@@ -229,6 +230,7 @@ priv fn config_parse(text: str) -> Config fails { ConfigError } {
 }
 
 /// Value of `key`, or None.
+@inline(never)
 pub fn Config.get(c: Config, key: str) -> Option<str> {
     config_get(c, key)
 }
@@ -246,6 +248,7 @@ pub fn Config.contains(c: Config, key: str) -> bool {
     config_contains(c, key)
 }
 
+@inline(never)
 priv fn config_contains(c: Config, key: str) -> bool {
     for e in c.entries {
         if e.0 == key {
@@ -288,6 +291,7 @@ pub fn Config.get_f64(c: Config, key: str) -> Option<f64> {
     config_get_f64(c, key)
 }
 
+@inline(never)
 priv fn config_get_f64(c: Config, key: str) -> Option<f64> {
     match config_get(c, key) {
         .Some(v) => config_parse_f64(v),
@@ -313,6 +317,7 @@ pub fn Config.get_color(c: Config, key: str) -> Option<u32> {
     config_get_color(c, key)
 }
 
+@inline(never)
 priv fn config_get_color(c: Config, key: str) -> Option<u32> {
     match config_get(c, key) {
         .Some(v) => config_parse_color(v),
@@ -436,6 +441,7 @@ pub fn Config.file_exists(path: str) -> bool needs { std.sys.Fs } {
     config_file_exists(path)
 }
 
+@inline(never)
 priv fn config_file_exists(path: str) -> bool needs { std.sys.Fs } {
     std.sys.Fs.exists(path) ?? false
 }
@@ -461,12 +467,9 @@ priv fn config_save(path: str, text: str) -> () needs { std.sys.Fs } fails { std
     std.sys.write_text(path, text)?
 }
 
+@inline(never)
 priv fn strip_bom(text: str) -> str {
-    if text.starts_with(UTF8_BOM) {
-        text[3..].clone()
-    } else {
-        text.clone()
-    }
+    library.strip_bom(text)
 }
 
 priv fn valid_key(key: str) -> bool {

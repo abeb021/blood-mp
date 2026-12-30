@@ -277,6 +277,7 @@ pub fn parse_flag(value: str) -> bool {
 /// Maximum bytes kept from the observed `media-title` property.
 pub const MAX_MEDIA_TITLE_BYTES: u64 = 2048
 
+@inline(never)
 priv fn count_value(v: f64) -> u64 {
     if !v.is_finite() || v <= 0.0 {
         0
@@ -312,6 +313,7 @@ pub struct TrackList {
     pub has_sub: bool = false
 }
 
+@inline(never)
 priv fn track_list_inner(text: str) -> Option<TrackList> fails { std.json.Bad } {
     let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
@@ -437,6 +439,7 @@ pub fn is_audio_only_list(tl: TrackList) -> bool {
     tl.tracks.len() > 0 && !tl.has_video
 }
 
+@inline(never)
 priv fn track_items_equal(a: Vec<controller.TrackItem>, b: Vec<controller.TrackItem>) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
@@ -964,20 +967,7 @@ pub fn apply_unset(mut s: controller.State, token: u64) -> bool {
 
 /// Format a finite number without trailing zeros (`12.5`, `-5`, `0`).
 pub fn format_number(v: f64) -> str {
-    if !v.is_finite() || v == 0.0 {
-        return "0"
-    }
-    let fixed = std.text.fmt_f64_fixed(v, 3)
-    let end = fixed.len()
-    let cut = end
-    while cut > 0 && fixed.byte(cut - 1) == '0' {
-        cut -= 1
-    }
-    if cut > 0 && fixed.byte(cut - 1) == '.' {
-        cut -= 1
-    }
-    let out = fixed[..cut].clone()
-    if out == "-0" { "0" } else { out }
+    library.format_number(v)
 }
 
 /// Map a controller action to an mpv command. UI-only actions (`OpenMenu`,
@@ -1061,6 +1051,7 @@ priv fn one(a: str) -> Vec<str> {
     out
 }
 
+@inline(never)
 priv fn two(a: str, b: str) -> Vec<str> {
     let out: Vec<str> = []
     out.push(a.clone())
@@ -1068,6 +1059,7 @@ priv fn two(a: str, b: str) -> Vec<str> {
     out
 }
 
+@inline(never)
 priv fn three(a: str, b: str, c: str) -> Vec<str> {
     let out: Vec<str> = []
     out.push(a.clone())
@@ -1079,8 +1071,6 @@ priv fn three(a: str, b: str, c: str) -> Vec<str> {
 // ---------------------------------------------------------------------------
 // mpv.conf parser and safety guard
 // ---------------------------------------------------------------------------
-
-const UTF8_BOM: str = "\u{FEFF}"
 
 priv fn is_ascii_ws_byte(b: u8) -> bool {
     b == 32 || b == 9 || b == 13 || b == 11 || b == 12 || b == 10
@@ -1204,7 +1194,7 @@ priv fn parse_mpv_conf_entry(line: str) -> Option<(str, str)> {
 /// the file (including inside a profile block) rejects the whole file with the
 /// canonical offending key. Malformed lines are skipped safely.
 pub fn parse_mpv_conf(text: str) -> Result<Vec<(str, str)>, str> {
-    let body = if text.starts_with(UTF8_BOM) { text[3..].clone() } else { text.clone() }
+    let body = library.strip_bom(text)
     let out: Vec<(str, str)> = []
     let applying = true
     for line in std.text.lines(body) {
@@ -1274,6 +1264,7 @@ pub fn split_artists(raw: str) -> Vec<str> {
     out
 }
 
+@inline(never)
 priv fn metadata_inner(text: str) -> Option<MediaMetadata> fails { std.json.Bad } {
     let bytes: [u8] = text
     let scan = std.json.Cursor.new(bytes)
@@ -1320,6 +1311,7 @@ pub fn parse_metadata(text: str) -> Option<MediaMetadata> {
 }
 
 /// Normalize an MPRIS LoopStatus string to the three valid values.
+@inline(never)
 pub fn normalize_loop_status(status: str) -> str {
     if status == "Track" || status == "Playlist" {
         status.clone()
@@ -1640,6 +1632,7 @@ pub fn Session.clear_metadata(mut s: Session) -> bool {
 
 /// Update `media_path`, bumping the MPRIS track id when moving to a different
 /// non-empty media path. Returns true when the path changed.
+@inline(never)
 pub fn Session.note_media_path(mut s: Session, path: str) -> bool {
     if path == s.media_path { return false }
     if s.media_path != "" {
@@ -1667,6 +1660,7 @@ pub fn mpris_track_path(s: Session) -> str {
     "/org/mpris/MediaPlayer2/Track/${n}"
 }
 
+@inline(never)
 priv fn seconds_to_micros(value: f64) -> i64 {
     if !value.is_finite() || value <= 0.0 { return 0 }
     let scaled = value * 1_000_000.0
@@ -1740,6 +1734,7 @@ pub fn Session.mark_time_dirty(mut s: Session) {
 
 /// Record that the overlay was synchronized at `now_ns` (or that nothing
 /// needed drawing/clearing because the controller is hidden).
+@inline(never)
 pub fn Session.mark_synced(mut s: Session, now_ns: u64) {
     s.last_render_ns = now_ns
     s.has_rendered = true
@@ -1997,6 +1992,7 @@ priv fn sync_secondary_subtitle(mut s: Session, p: mpv.Player) -> Option<str> ne
 
 /// Reset known pseudo/override mpv properties that disappeared from the
 /// config between reloads, keeping state and player consistent.
+@inline(never)
 priv fn reset_removed_config_props(p: mpv.Player, old_cfg: blood_mp.Config, new_cfg: blood_mp.Config) needs { mpv.Lib } {
     for e in old_cfg.entries {
         if blood_mp.Config.contains(new_cfg, e.0) { continue }
@@ -2178,6 +2174,7 @@ priv fn Session.finish_live_cue(mut s: Session) {
 
 /// Handle an observed `sub-text` value: live-capture non-empty lines when no
 /// sidecar cues are loaded, finalizing on empty/unset.
+@inline(never)
 priv fn handle_sub_text(mut s: Session, value: str) {
     let cleaned = input.cap_text(std.text.trim(subtitles.clean_text(value)), subtitles.MAX_CUE_BYTES)
     if cleaned == "" {
@@ -2244,40 +2241,29 @@ pub fn Session.load_media_cues(mut s: Session, path: str) needs { std.sys.Fs } {
     for f in files {
         names.push(library.basename(f))
     }
-    match subtitles.load_sidecar(path, names.clone()) {
-        .Some(cues) => {
-            if cues.len() > 0 {
-                s.cues = cues
-                s.cues_from_sidecar = true
-                let picks = subtitles.pick_sidecar(names, path)
-                let chosen = if picks.len() > 0 { picks[0].clone() } else { "" }
-                // Prefer the name of the candidate that actually produced these cues.
-                for i in 0..picks.len() {
-                    let full = library.path_join(dir, picks[i])
-                    match subtitles.load_cues(full) {
-                        .Some(check) => {
-                            if check.len() == s.cues.len()
-                                && (check.len() == 0 || check[0].text == s.cues[0].text)
-                            {
-                                chosen = picks[i].clone()
-                                break
-                            }
-                        }
-                        .None => {}
-                    }
+    let picks = subtitles.pick_sidecar(names, path)
+    for i in 0..picks.len() {
+        let chosen = picks[i]
+        let full = library.path_join(dir, chosen)
+        match subtitles.load_cues(full) {
+            .Some(cues) => {
+                if cues.len() > 0 {
+                    s.cues = cues
+                    s.cues_from_sidecar = true
+                    s.sidecar_name = chosen.clone()
+                    s.state.study_status = "Loaded ${s.cues.len()} lines from ${chosen}"
+                    return
                 }
-                s.sidecar_name = chosen.clone()
-                s.state.study_status = "Loaded ${s.cues.len()} lines from ${chosen}"
-                return
             }
+            .None => {}
         }
-        .None => {}
     }
     s.state.study_status = "No sidecar subtitles (.srt/.ass) — playing lines are captured live"
 }
 
 /// Process a path change observed from mpv: reset cues/sidecar state, close the
 /// study panel and load sidecar subtitles.
+@inline(never)
 pub fn Session.process_media_path(mut s: Session, path: str, now_ns: u64) needs { std.sys.Fs } {
     let _ = s.note_media_path(path)
     s.media_pending = false
@@ -2295,6 +2281,7 @@ pub fn Session.process_media_path(mut s: Session, path: str, now_ns: u64) needs 
 }
 
 /// Load the resume store once (missing/unreadable files yield an empty store).
+@inline(never)
 pub fn Session.ensure_resume_loaded(mut s: Session) needs { std.sys.Fs } {
     if s.resume_loaded { return }
     s.resume_loaded = true
@@ -2424,6 +2411,7 @@ pub fn Session.loop_needs_restart(s: Session) -> bool {
 }
 
 /// Seek back to the loop cue start if playback drifted out of its window.
+@inline(never)
 pub fn Session.enforce_loop(mut s: Session, p: mpv.Player) needs { mpv.Lib, std.Unsafe } {
     if !s.loop_needs_restart() { return }
     let .Some(cue) = s.loop_cue else { return }
@@ -2867,13 +2855,17 @@ priv fn prompt_submit_runtime(mut s: Session, p: mpv.Player, raw: str) -> str ne
 /// Connect to the session bus and attach MPRIS to `s` best-effort. Returns
 /// true when a connection was established; no bus leaves the session
 /// unchanged (no error, no startup failure).
+priv fn reset_mpris(mut s: Session) {
+    s.mpris = .None
+    s.mpris_active = false
+    s.mpris_inhibit_active = false
+}
+
 pub fn Session.attach_mpris(mut s: Session) -> bool needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll } {
     // MPRIS is D-Bus session-bus integration for Linux desktops. Other
     // platforms compile the same best-effort code path but never attach.
     if !(std.os.target() is .Linux) {
-        s.mpris = .None
-        s.mpris_active = false
-        s.mpris_inhibit_active = false
+        reset_mpris(mut s)
         return false
     }
     match mpris.Mpris.connect() {
@@ -3007,9 +2999,7 @@ pub fn Session.mpris_tick(
     now_ns: u64,
 ) -> bool needs { mpv.Lib, std.Unsafe, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     if !(std.os.target() is .Linux) {
-        s.mpris = .None
-        s.mpris_active = false
-        s.mpris_inhibit_active = false
+        reset_mpris(mut s)
         return false
     }
     let quit = false
@@ -3279,46 +3269,14 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
             return apply_and_check(mut s, p, action)
         }
         false
-    } else if ev.name == input.TEXT_BINDING {
+    } else if ev.name == input.TEXT_BINDING || ev.name == input.KEY_BINDING {
         if ev.pressed() || ev.repeated() {
-            if ev.key == "ENTER" {
-                let action = controller.key_action(s.state, "ENTER")
-                return apply_and_check(mut s, p, action)
-            }
-            if ev.key == "UP" || ev.key == "DOWN" || ev.key == "PGUP" || ev.key == "PGDWN"
-                || ev.key == "F2" || ev.key == "F3" || ev.key == "F4"
-            {
-                let action = controller.key_action(s.state, ev.key)
-                return apply_and_check(mut s, p, action)
-            }
-            if ev.key == "BS" {
-                s.state.text_backspace()
-                if s.state.study_open {
-                    s.refresh_study()
-                } else {
-                    s.mark_dirty()
-                }
-                return false
-            }
-            if ev.text != "" {
-                s.state.text_append(ev.text)
-                if s.state.study_open {
-                    s.refresh_study()
-                } else {
-                    s.mark_dirty()
-                }
-                return false
-            }
-            return false
-        }
-        false
-    } else if ev.name == input.KEY_BINDING {
-        if ev.pressed() || ev.repeated() {
-            if s.state.text_active() {
-                if ev.key == "ESC" || ev.key == "ENTER" || ev.key == "UP" || ev.key == "DOWN"
+            if ev.name == input.TEXT_BINDING || s.state.text_active() {
+                let special = ev.key == "ENTER" || ev.key == "UP" || ev.key == "DOWN"
                     || ev.key == "PGUP" || ev.key == "PGDWN"
                     || ev.key == "F2" || ev.key == "F3" || ev.key == "F4"
-                {
+                    || (ev.name == input.KEY_BINDING && ev.key == "ESC")
+                if special {
                     let action = controller.key_action(s.state, ev.key)
                     return apply_and_check(mut s, p, action)
                 }

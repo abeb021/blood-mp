@@ -23,8 +23,6 @@ pub const REPLAY_LEAD_SECONDS: f64 = 0.25
 /// Largest timestamp accepted by parsers and `format_time` (359999:59:59).
 pub const MAX_TIME_SECONDS: f64 = 1295999999.0
 
-const UTF8_BOM: str = "\u{FEFF}"
-
 /// One displayable subtitle cue. Times are seconds from media start.
 /// `text` is normalized single-line display text (see the namespace docs).
 @derive(Eq, Show)
@@ -61,12 +59,9 @@ priv struct AssLayout {
 // ---- Text cleanup -----------------------------------------------------------------
 
 /// Strip leading UTF-8 BOM; returns an owned string.
+@inline(never)
 priv fn strip_bom(text: str) -> str {
-    if text.starts_with(UTF8_BOM) {
-        text[3..].clone()
-    } else {
-        text.clone()
-    }
+    library.strip_bom(text)
 }
 
 /// Strip BOM, normalize CRLF/CR to LF, and split into lines.
@@ -303,23 +298,20 @@ priv fn normalize_spaces(s: str) -> str {
     std.text.from_utf8_lossy(out)
 }
 
-/// UTF-8-safe truncation to `MAX_CUE_BYTES`.
-priv fn cap_text(text: str) -> str {
-    if text.len() <= MAX_CUE_BYTES { return text.clone() }
-    let cut = std.text.floor_char_boundary(text, MAX_CUE_BYTES)
-    if cut == 0 { return "" }
-    std.text.trim_end(text[..cut])
-}
-
 /// Clean one cue's raw text into display form (see namespace docs).
+@inline(never)
 pub fn clean_text(raw: str) -> str {
     let stripped = strip_markup(raw)
     let decoded = decode_entities(stripped)
     let spaced = normalize_spaces(decoded)
-    cap_text(spaced)
+    if spaced.len() <= MAX_CUE_BYTES { return spaced }
+    let cut = std.text.floor_char_boundary(spaced, MAX_CUE_BYTES)
+    if cut == 0 { return "" }
+    std.text.trim_end(spaced[..cut])
 }
 
 /// Append a cleaned cue if valid, non-empty and under the cue cap.
+@inline(never)
 priv fn push_cue(mut out: Vec<Cue>, start: f64, end: f64, raw_text: str) -> bool {
     if out.len() >= MAX_CUES { return false }
     if !start.is_finite() || !end.is_finite() || end < start { return false }
@@ -332,6 +324,7 @@ priv fn push_cue(mut out: Vec<Cue>, start: f64, end: f64, raw_text: str) -> bool
 // ---- Timestamp parsing and formatting -------------------------------------------------
 
 /// Digits-only non-negative integer, bounded to 9 digits to avoid overflow.
+@inline(never)
 priv fn parse_digits(s: str) -> Option<u64> {
     if s.len() == 0 || s.len() > 9 { return .None }
     let n: u64 = 0
@@ -575,6 +568,7 @@ pub fn parse_srt(text: str) -> Vec<Cue> {
     out
 }
 
+@inline(never)
 priv fn starts_with_ci(s: str, prefix: str) -> bool {
     if s.len() < prefix.len() { return false }
     for i in 0..prefix.len() {
@@ -592,6 +586,7 @@ priv fn is_vtt_header(line: str) -> bool {
     b == ' ' || b == '\t'
 }
 
+@inline(never)
 priv fn is_vtt_keyword(line: str, keyword: str) -> bool {
     if !starts_with_ci(line, keyword) { return false }
     if line.len() == keyword.len() { return true }
@@ -833,6 +828,7 @@ pub fn parse_auto(text: str, path_hint: str) -> Vec<Cue> {
     parse_srt(text)
 }
 
+@inline(never)
 priv fn basename_start(path: str) -> u64 {
     let start: u64 = 0
     for i in 0..path.len() {
@@ -931,6 +927,7 @@ priv fn sort_start(v: f64) -> f64 {
 }
 
 /// Sort `(start, cue_index)` pairs by start time, then original index.
+@inline(never)
 priv fn sort_time_keys(mut keys: Vec<(f64, u64)>) {
     keys.sort_by { (a: (f64, u64), b: (f64, u64)) -> std.Ordering =>
         if a.0 < b.0 {
@@ -1038,6 +1035,7 @@ pub fn search(cues: Vec<Cue>, query: str, limit: u64) -> Vec<SearchHit> {
 /// Read and parse a subtitle file, choosing the parser with `parse_auto`.
 /// Returns None for I/O errors, invalid UTF-8 or unreadable paths. The file is
 /// read with `std.sys.Fs.read_text`, then bounded by `MAX_CUES`/`MAX_CUE_BYTES`.
+@inline(never)
 pub fn load_cues(path: str) -> Option<Vec<Cue>> needs { std.sys.Fs } {
     try {
         let text = std.sys.Fs.read_text(path)?

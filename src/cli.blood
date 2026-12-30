@@ -159,6 +159,7 @@ priv fn parse_cli(args: [str]) -> Cli fails { CliError } {
     parse_cli_bytes(raw)?
 }
 
+@inline(never)
 priv fn copy_bytes(raw: std.bytes.Bytes) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     b.push_bytes(raw.view_of())
@@ -324,6 +325,7 @@ priv fn cli_is_denied_option(name: str) -> bool {
 }
 
 /// Option names are ASCII letters/digits, starting with a letter, then `-` or `_`.
+@inline(never)
 priv fn valid_option_name(name: str) -> bool {
     if name.len() == 0 {
         return false
