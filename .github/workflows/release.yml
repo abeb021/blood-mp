@@ -368,14 +368,16 @@ jobs:
           Get-ChildItem -LiteralPath $dir | Format-Table Name, Length
           if (!(Test-Path -LiteralPath (Join-Path $dir "libmpv-2.dll"))) { throw "libmpv-2.dll missing from zip" }
           if (!(Test-Path -LiteralPath (Join-Path $dir "README-windows.txt"))) { throw "README-windows.txt missing from zip" }
-          $versionOut = & (Join-Path $dir "blood-mp.exe") --version
+          Push-Location $dir
+          $versionOut = & .\blood-mp.exe --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host $versionOut
           if ($versionOut -notmatch [regex]::Escape("blood-mp $($env:VERSION)")) {
             throw "unexpected version output: $versionOut"
           }
-          & (Join-Path $dir "blood-mp.exe") --no-config --vo=null --ao=null 'av://lavfi:sine=duration:0.2'
+          & .\blood-mp.exe --no-config --vo=null --ao=null 'av://lavfi:sine=duration:0.2'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
