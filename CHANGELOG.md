@@ -13,15 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Binary size:** release/Nix/CI builds now use
     `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
     `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
-    The stripped Linux x86_64 ELF shrinks from **1,309,064 to 676,448 bytes (−48.4%)**
-    (Nix generic CPU LTO build 704,608 bytes, non-LTO fallback 743,664 bytes); the release
+    The stripped Linux x86_64 ELF shrinks from **1,309,064 to 675,856 bytes (−48.4%)**
+    (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
     tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
-  - **Startup:** media `loadfile` is issued before deferred observations and input-section setup;
-    the text input section is defined on demand; sidecar subtitle scanning and resume-store
-    loading are deferred until needed; file-launched sessions start with the overlay hidden
-    until interaction, pause or a modal state. Blood-side startup work is only ~4–5 ms of the
-    ~100 ms first-frame path (most is dynamic loading of libmpv/FFmpeg/libass and the mpv/X11
-    pipeline).
+  - **Startup:** input sections are installed before `loadfile`, core playback/media
+    observations stay ordered with load, and interactive/UI observations are deferred until
+    `Loaded`; theme/resume-path environment work overlaps media loading; the text input section
+    is defined on demand; sidecar subtitle scanning and resume-store loading are deferred until
+    needed; file-launched sessions start with the overlay hidden until interaction, pause or a
+    modal state. Blood-side startup work is only ~4–5 ms of the ~100 ms first-frame path (most
+    is dynamic loading of libmpv/FFmpeg/libass and the mpv/X11 pipeline).
   - **Memory:** passive playback no longer allocates mpv's full-frame OSD draw cache
     (~8.3 MB) or libass frame bitmaps at launch; the overlay is created on first pointer/key
     interaction, pause, buffering, resume prompt, panel or error. Measured playing PSS dropped

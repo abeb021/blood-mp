@@ -100,23 +100,25 @@ Option application order:
    `change-list <base> append` so repeated entries accumulate.
 
 Later scalar options win, so CLI options override `mpv.conf` and built-in defaults (for example
-`--vo=null --ao=null` stays effective in headless runs). A built-in default whose option key is
-also supplied later in `mpv.conf` or the CLI is omitted, avoiding redundant pre-init option sets
-while keeping the last value. `open` wraps `open_raw` (which takes raw `std.bytes.Bytes` inputs):
-after opening and applying list options it registers the load-identity observations (`track-list`,
-`path`, `metadata`, `media-title`) first so their events stay ordered with `FILE_LOADED`, then
-loads the first input with `loadfile <input> replace` and later ones with `loadfile <input>
-append`, then installs the mouse and keys sections and the remaining observations while mpv opens
-the media. The text input section is defined on demand the first time a prompt or study search
-needs it (and enabled/disabled on changes). Inputs that are valid UTF-8 use `Player.command`;
+`--vo=null --ao=null` stays effective in headless runs). `open` wraps `open_raw` (which takes raw
+`std.bytes.Bytes` inputs): after opening and applying list options it registers the pre-load
+observations (playback state and `track-list`, `path`, `metadata`, `media-title`, playlist), then
+installs the mouse and keys sections, then loads the first input with `loadfile <input> replace`
+and later ones with `loadfile <input> append`. For media input the remaining interactive/UI
+observations are deferred (`Session.observes_pending`) until `Loaded`, so they stay off the
+pre-loadfile startup path; an idle player (no inputs) installs them immediately. The text input
+section is defined on demand the first time a prompt or study search needs it (and enabled/disabled
+on changes). Inputs that are valid UTF-8 use `Player.command`;
 non-UTF-8 Linux paths are passed verbatim with `Player.command_bytes`. No inputs leaves mpv idle
 with `force-window=yes`; `idle=once` exits after the playlist finishes. Setup/command failures
 close the handle and return `PlayerError { code, text }`.
 
 ### Observed properties
 
-`OBSERVED` has 28 tokens (tokens 1–22 are mandatory: a failed observation there aborts open;
-tokens 23–28 are observational extras that tolerate older/unavailable properties):
+`OBSERVED` has 29 tokens (tokens 1–22 are mandatory: a failed observation there aborts open;
+tokens 23–29 are observational extras that tolerate older/unavailable properties). Playback-state
+and playlist/media identity tokens are installed before `loadfile`; the remaining interactive/UI
+observations are installed for idle players at open and deferred until `Loaded` for media inputs:
 
 | Token | Property | Format | Controller / session effect |
 | --- | --- | --- | --- |

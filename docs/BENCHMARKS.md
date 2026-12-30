@@ -34,15 +34,15 @@ BLOOD_MP_MAX_BYTES=819200 scripts/check-size.sh
 The default budget is **819,200 bytes (800 KiB)** (`BLOOD_MP_MAX_BYTES` or `--max-bytes`
 overrides it). Baseline on 2026-12-30 after the size-optimized build
 (`blood build --release --opt=z --lto=full --strip-blame`):
-**676,448 bytes (660.6 KiB)**, 82.6% of budget with 139.4 KiB headroom. The non-LTO fallback
-(`--release --opt=z --strip-blame`, used when `BLOOD_CC` is not Clang-named) is 743,664 bytes;
-the Nix `BLOOD_CPU=generic` LTO build is 704,608 bytes. Top sections of the Linux x86_64 LTO
+**675,856 bytes (660.0 KiB)**, 82.5% of budget with 140.0 KiB headroom. The non-LTO fallback
+(`--release --opt=z --strip-blame`, used when `BLOOD_CC` is not Clang-named) is ~744 KB;
+the Nix `BLOOD_CPU=generic` LTO build is ~0.70 MB. Top sections of the Linux x86_64 LTO
 build (Blood 0.0.26, clang/lld 23.1.7):
 
 | Section | Bytes | Share |
 |---|---:|---:|
-| `.text` | 598,755 | 88.51% |
-| `.rodata` | 61,971 | 9.16% |
+| `.text` | 598,160 | 88.50% |
+| `.rodata` | 61,971 | 9.17% |
 | `.data.rel.ro` | 3,992 | 0.59% |
 | `.tbss` | 2,664 | 0.39% |
 | `.dynsym` | 2,472 | 0.37% |
@@ -142,15 +142,15 @@ window, 3 alternating runs, medians unless noted):
 
 | Metric | blood-mp | mpv (default frontend) |
 |---|---:|---:|
-| Startup to first frame (ms, median) | 99.9 | 113.5 |
-| Idle PSS (MB, median over 10 s) | 44.7 | 51.0 |
+| Startup to first frame (ms, median) | 103.2 | 117.3 |
+| Idle PSS (MB, median over 10 s) | 51.9 | 52.3 |
 | Idle PSS (MB, peak) | 52.0 | 52.3 |
-| Idle RSS (MB, median) | 75.8 | 76.6 |
+| Idle RSS (MB, median) | 75.7 | 76.6 |
 | Idle CPU (one core, 10 s, %) | 0.00 | 0.00 |
-| Playing PSS (MB, median) | 120.4 | 117.7 |
-| Playing PSS (MB, peak) | 128.6 | 131.5 |
-| Playing RSS (MB, median) | 149.0 | 153.1 |
-| Playing CPU (one core, %) | 108.7 | 106.7 |
+| Playing PSS (MB, median) | 122.4 | 125.6 |
+| Playing PSS (MB, peak) | 128.5 | 132.2 |
+| Playing RSS (MB, median) | 149.0 | 153.0 |
+| Playing CPU (one core, %) | 165.6 | 155.2 |
 | Video frames dropped | 0 | 0 |
 | Decoder frames dropped | 0 | 0 |
 | Estimated video FPS | 60.0 | 60.0 |
@@ -168,12 +168,14 @@ both binaries because `mpv` is the reference full player on the same engine; the
 presents blood-mp's own numbers.
 
 The 0.2.0+ optimization pass added `--release --opt=z --lto=full --strip-blame` release builds
-(1.31 MB → 0.68 MB ELF, Nix generic 0.70 MB, tarball payload down ~39%), deferred sidecar and
-text-section setup, issued `loadfile` before deferred observations, skipped the full-frame ASS
-overlay until the user asks for it (saving ~15 MB RSS when watching without the overlay), and
-removed most Blood-side draw/input allocation churn (2 allocations per main controls draw
-instead of 354). Idle memory, RSS and peak memory improve; median playing PSS is within run
-variance and playing CPU is at parity in this shared-host capture.
+(1.31 MB → 0.68 MB ELF, Nix generic ~0.70 MB, tarball payload down ~39%), deferred sidecar and
+text-section setup, installed input sections before `loadfile` and deferred interactive
+observations until `Loaded`, skipped the full-frame ASS overlay until the user asks for it
+(saving ~15 MB RSS when watching without the overlay), and removed most Blood-side draw/input
+allocation churn (2 allocations per main controls draw instead of 354). Startup, idle
+PSS/RSS, playing PSS/RSS and peak memory all improve in this capture; playing CPU varies by
+about ±10 pp on the shared host between captures (here 165.6% vs 155.2%, earlier 108.7% vs
+106.7%), with both players at 60 fps and zero dropped frames.
 
 ### Methodology
 

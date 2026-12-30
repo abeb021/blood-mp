@@ -2,7 +2,7 @@
 
 **Blood Media Player** — a fast, tiny native media player for Linux, macOS and Windows written
 in **Blood**, with playback powered by **mpv/libmpv** (with **FFmpeg** codecs and **libass**
-subtitle rendering). One ~0.7 MB binary, one process.
+subtitle rendering). One ~0.68 MB binary, one process.
 
 > **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
@@ -16,25 +16,26 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 | Metric | blood-mp 0.2.0+ | mpv 0.42.0 default | Change vs mpv |
 |---|---:|---:|---:|
-| Startup to first frame | 99.9 ms | 113.5 ms | −13.6 ms (faster) |
-| Idle PSS (10 s window) | 44.7 MB | 51.0 MB | −6.3 MB |
-| Idle RSS (10 s window) | 75.8 MB | 76.6 MB | −0.8 MB |
+| Startup to first frame | 103.2 ms | 117.3 ms | −14.1 ms (faster) |
+| Idle PSS (10 s window) | 51.9 MB | 52.3 MB | −0.4 MB |
+| Idle RSS (10 s window) | 75.7 MB | 76.6 MB | −0.9 MB |
 | Idle CPU, one core, 10 s window | 0.00% (<0.1%) | 0.00% (<0.1%) | same (<0.1%) |
-| Playing PSS, 1080p60 (median) | 120.4 MB | 117.7 MB | +2.7 MB (within variance) |
-| Playing PSS, 1080p60 (peak) | 128.6 MB | 131.5 MB | −2.9 MB |
-| Playing RSS (median) | 149.0 MB | 153.1 MB | −4.1 MB |
-| Playing CPU, one core | 108.7% | 106.7% | +2.0 pp (same) |
+| Playing PSS, 1080p60 (median) | 122.4 MB | 125.6 MB | −3.2 MB |
+| Playing PSS, 1080p60 (peak) | 128.5 MB | 132.2 MB | −3.7 MB |
+| Playing RSS (median) | 149.0 MB | 153.0 MB | −4.0 MB |
+| Playing CPU, one core | 165.6% | 155.2% | +10.4 pp (host noise) |
 | Video frames dropped (10 s) | 0 | 0 | same |
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 0.68 MB (676 KB) | — | −48% vs previous 1.31 MB build |
+| Frontend binary | 675,856 bytes (660 KiB) | — | −48.4% vs previous 1,309,064 B build |
 
-> **100 ms to first frame · 45 MB idle · <0.1% idle CPU · 120 MB playing 1080p60 · 0 dropped frames · 1 process · 0.68 MB binary.**
+> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 676 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
-Blood-mp starts faster than default `mpv`, uses less idle memory and less playing RSS, keeps
-playing CPU and frame timing at parity, and stays in one process. Passive playback does not
+Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing PSS/RSS and peak
+memory, keeps frame timing at parity (playing CPU varies by ±10 pp on the shared host across
+captures; earlier capture 108.7% vs 106.7%), and stays in one process. Passive playback does not
 allocate the full-frame ASS overlay cache until the pointer, keyboard, pause or a panel asks
 for the controller (saving ~15 MB RSS while watching); the controller redraw is also leaner
 (2 heap allocations per main controls frame, down from 354). The release build uses `-Oz`

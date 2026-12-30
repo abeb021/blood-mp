@@ -81,47 +81,30 @@ pub const OBSERVED: [(u64, str, i32); 29] = [
 /// `mpv.conf` is parsed in Blood and `input.conf` is never loaded.
 /// `force-window=yes` is always included so audio-only playback still shows a
 /// window (explicit `--force-window=no` can override it).
-priv fn option_overridden(name: str, mpv_conf: [(str, str)], passthrough: [(str, str)]) -> bool {
-    let key = std.text.lower(std.text.trim(name))
-    for opt in mpv_conf {
-        if std.text.lower(std.text.trim(opt.0)) == key { return true }
-    }
-    for opt in passthrough {
-        if std.text.lower(std.text.trim(opt.0)) == key { return true }
-    }
-    false
-}
-
-priv fn push_default(mut out: Vec<(str, str)>, mpv_conf: [(str, str)], passthrough: [(str, str)], name: str, value: str) {
-    if !option_overridden(name, mpv_conf, passthrough) {
-        out.push((name.clone(), value.clone()))
-    }
-}
-
 pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
-    push_default(mut out, mpv_conf, passthrough, "vo", "gpu-next")
-    push_default(mut out, mpv_conf, passthrough, "hwdec", "auto-safe")
-    push_default(mut out, mpv_conf, passthrough, "osc", "no")
-    push_default(mut out, mpv_conf, passthrough, "osd-bar", "no")
-    push_default(mut out, mpv_conf, passthrough, "osd-on-seek", "no")
-    push_default(mut out, mpv_conf, passthrough, "idle", "once")
-    push_default(mut out, mpv_conf, passthrough, "force-window", "yes")
+    out.push(("vo", "gpu-next"))
+    out.push(("hwdec", "auto-safe"))
+    out.push(("osc", "no"))
+    out.push(("osd-bar", "no"))
+    out.push(("osd-on-seek", "no"))
+    out.push(("idle", "once"))
+    out.push(("force-window", "yes"))
     if std.os.target() is .Linux {
-        push_default(mut out, mpv_conf, passthrough, "wayland-app-id", "blood-mp")
-        push_default(mut out, mpv_conf, passthrough, "x11-name", "blood-mp")
+        out.push(("wayland-app-id", "blood-mp"))
+        out.push(("x11-name", "blood-mp"))
     }
-    push_default(mut out, mpv_conf, passthrough, "terminal", "no")
-    push_default(mut out, mpv_conf, passthrough, "input-terminal", "no")
-    push_default(mut out, mpv_conf, passthrough, "input-default-bindings", "yes")
-    push_default(mut out, mpv_conf, passthrough, "input-vo-keyboard", "yes")
+    out.push(("terminal", "no"))
+    out.push(("input-terminal", "no"))
+    out.push(("input-default-bindings", "yes"))
+    out.push(("input-vo-keyboard", "yes"))
     // Dropping files on the video window replaces the playlist (mpv 0.37+).
     // The built-in handler is always on before 0.42 and defaults to yes in 0.42,
     // so the 0.42-only `input-builtin-drag-and-drop` option is not passed.
-    push_default(mut out, mpv_conf, passthrough, "drag-and-drop", "auto")
-    push_default(mut out, mpv_conf, passthrough, "auto-window-resize", "no")
-    push_default(mut out, mpv_conf, passthrough, "keepaspect-window", "no")
-    push_default(mut out, mpv_conf, passthrough, "title", TITLE)
+    out.push(("drag-and-drop", "auto"))
+    out.push(("auto-window-resize", "no"))
+    out.push(("keepaspect-window", "no"))
+    out.push(("title", TITLE))
     for opt in mpv_conf {
         out.push((opt.0.clone(), opt.1.clone()))
     }
@@ -172,7 +155,11 @@ priv fn install_sections(p: mpv.Player) -> i32 needs { mpv.Lib, std.Unsafe } {
 }
 
 priv fn preload_observe(token: u64) -> bool {
-    token == TOK_TRACK_LIST || token == TOK_PATH || token == TOK_METADATA || token == TOK_MEDIA_TITLE
+    token == TOK_TIME_POS || token == TOK_DURATION || token == TOK_PAUSE
+        || token == TOK_MUTE || token == TOK_VOLUME || token == TOK_MEDIA_TITLE
+        || token == TOK_PLAYLIST_COUNT || token == TOK_PLAYLIST_POS || token == TOK_PLAYLIST
+        || token == TOK_SPEED || token == TOK_TRACK_LIST || token == TOK_PATH
+        || token == TOK_METADATA
 }
 
 priv fn install_observes(p: mpv.Player, preload: bool) -> i32 needs { mpv.Lib } {
@@ -245,18 +232,22 @@ pub fn open_raw(options: [(str, str)], inputs: [std.bytes.Bytes]) -> Result<mpv.
             return .Err(mpv.PlayerError { code: list_code, text })
         }
     }
-    // Keep load-identity observations (track-list, path, metadata, title)
-    // registered before loadfile so their events stay ordered with FILE_LOADED.
+    // Keep core playback and media-identity observations registered before
+    // loadfile so their events stay ordered with FILE_LOADED.
     let pre_obs = install_observes(p, true)
     if pre_obs < 0 {
         let text = mpv.error_text(pre_obs)
         mpv.Player.close(move p)
         return .Err(mpv.PlayerError { code: pre_obs, text })
     }
-    // Issue loadfile before installing input sections and the remaining
-    // observations so mpv can start opening/decoding the media while that setup
-    // runs. Deferred observations report their initial values on registration;
-    // input bindings are active before the window shows.
+    // Install input sections before loadfile so mpv starts opening the media
+    // with no further client commands interleaved into the playback startup.
+    let code = install_sections(p)
+    if code < 0 {
+        let text = mpv.error_text(code)
+        mpv.Player.close(move p)
+        return .Err(mpv.PlayerError { code, text })
+    }
     for i in 0..inputs.len() {
         let flag = if i == 0 { "replace" } else { "append" }
         let load_code = load_input_raw(p, inputs[i], flag)
@@ -266,19 +257,25 @@ pub fn open_raw(options: [(str, str)], inputs: [std.bytes.Bytes]) -> Result<mpv.
             return .Err(mpv.PlayerError { code: load_code, text })
         }
     }
-    let code = install_sections(p)
-    if code < 0 {
-        let text = mpv.error_text(code)
-        mpv.Player.close(move p)
-        return .Err(mpv.PlayerError { code, text })
-    }
-    let obs_code = install_observes(p, false)
-    if obs_code < 0 {
-        let text = mpv.error_text(obs_code)
-        mpv.Player.close(move p)
-        return .Err(mpv.PlayerError { code: obs_code, text })
+    // Idle players need the remaining state immediately for the idle screen;
+    // playback sessions install them once the file is loaded so they stay off
+    // the pre-loadfile startup path.
+    if inputs.len() == 0 {
+        let obs_code = install_observes(p, false)
+        if obs_code < 0 {
+            let text = mpv.error_text(obs_code)
+            mpv.Player.close(move p)
+            return .Err(mpv.PlayerError { code: obs_code, text })
+        }
     }
     .Ok(p)
+}
+
+/// Register the live/interactive observations deferred by `open_raw` for a
+/// player that was opened with media input. The runtime calls this once,
+/// guarded by `Session.observes_pending`, when the file finishes loading.
+pub fn install_deferred_observes(p: mpv.Player) -> i32 needs { mpv.Lib } {
+    install_observes(p, false)
 }
 
 // ---------------------------------------------------------------------------
@@ -1494,6 +1491,8 @@ pub struct Session {
     pub has_rendered: bool = false
     /// Tracked for the upcoming tracks/subtitle menu (not drawn yet).
     pub sub_visible: bool = true
+    /// True while observations deferred by `open_raw` still need installing.
+    pub observes_pending: bool = true
     /// True once at least one file finished loading.
     pub loaded_any: bool = false
     /// True for a session launched with media inputs: controls start hidden
@@ -3441,6 +3440,18 @@ priv fn sync_secondary_after_tracks(mut s: Session, p: mpv.Player) needs { mpv.L
     }
 }
 
+priv fn ensure_deferred_observes(mut s: Session, p: mpv.Player) needs { mpv.Lib, std.Unsafe } {
+    if !s.observes_pending { return }
+    s.observes_pending = false
+    let code = install_deferred_observes(p)
+    if code < 0 {
+        let text = mpv.error_text(code)
+        s.last_error = "mpv property failed: ${text}"
+        s.state.error = "Command failed: ${text}"
+    }
+    s.apply_window_title(p)
+}
+
 priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) -> Flow needs { mpv.Lib, std.Unsafe, std.sys.Fs, std.sys.Clock } {
     match ev {
         .None => Flow.Continue,
@@ -3456,7 +3467,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
                 s.ensure_media_cues()
             }
             s.handle_text(token, value, now_ns)
-            if token == TOK_MEDIA_TITLE {
+            if token == TOK_MEDIA_TITLE && !s.observes_pending {
                 s.apply_window_title(p)
             }
             if token == TOK_PATH && s.media_pending {
@@ -3479,7 +3490,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         }
         .Unset(token) => {
             s.handle_unset(token)
-            if token == TOK_MEDIA_TITLE {
+            if token == TOK_MEDIA_TITLE && !s.observes_pending {
                 s.apply_window_title(p)
             }
             if token == TOK_TRACK_LIST {
@@ -3491,6 +3502,8 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         .Loaded => {
             s.loaded_any = true
             s.state.idle = false
+            // Install the deferred state observations once the file is loaded.
+            ensure_deferred_observes(mut s, p)
             let keep_hidden = s.startup_hidden
             s.startup_hidden = false
             match mpv.Player.get_property(p, "path") {
@@ -3534,7 +3547,10 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             s.mark_dirty()
             Flow.Continue
         }
-        .PlaybackRestart => Flow.Continue,
+        .PlaybackRestart => {
+            ensure_deferred_observes(mut s, p)
+            Flow.Continue
+        }
         .Ended(reason) => match reason {
             .Failed(msg) => {
                 s.save_resume(now_ns, true)

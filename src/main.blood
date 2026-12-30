@@ -292,6 +292,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         let theme = theme_from_config(cfg)
         let now = std.sys.Clock.now()
         let session = player.Session.new(theme, now)
+        if cli.inputs_raw.len() == 0 {
+            session.observes_pending = false
+        }
         if cli.inputs_raw.len() > 0 {
             player.Session.start_loading(mut session)
         }
