@@ -125,7 +125,7 @@ jobs:
 
   macos:
     name: macOS (arm64)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       BLOOD_NO_VERDICT_CACHE: "1"
@@ -293,3 +293,4 @@ jobs:
           Get-Content unknown.log, missing.log
           if ($unknown -ne 2) { throw "unknown option exit code $unknown, expected 2" }
           if ($missing -ne 1) { throw "missing file exit code $missing, expected 1" }
+          exit 0

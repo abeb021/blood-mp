@@ -1,9 +1,9 @@
 # blood-mp
 
-**Blood Media Player** — a fast, native media player for Linux/Wayland built on **mpv/libmpv**
-(with **FFmpeg** codecs and **libass** subtitle rendering) and written in **Blood**.
+**Blood Media Player** — a fast, native media player for Linux, macOS and Windows built on
+**mpv/libmpv** (with **FFmpeg** codecs and **libass** subtitle rendering) and written in **Blood**.
 
-> **v0.1.0** · Linux x86_64 release tarball and AppImage · Nix flake and modules · MIT
+> **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
 ## Screenshots
 
@@ -22,17 +22,19 @@ nested sway), and is also published on the landing page at
 
 ## Status
 
-**v0.1.0 is release-ready** with **285 automated Blood tests** (ASan/UBSan runs pass locally)
-and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), a headless Wayland GUI smoke test,
-tag-driven release builds and GitHub Pages deployment.
+**v0.2.0 is released** with **289 automated Blood tests** (ASan/UBSan runs pass locally on
+Linux) and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), macOS arm64 (Homebrew mpv),
+Windows x86_64 (libmpv-2.dll), a headless Wayland GUI smoke test, multi-platform release builds
+and GitHub Pages deployment.
 
 What works now:
 
 - **Playback engine:** local files, URLs and `-` (stdin); multiple inputs form a playlist;
   drag-and-drop replaces the playlist. Audio-only inputs (including album-art-only files) get a
   real window and a compact audio card.
-- **Interface:** mpv-owned video window (native Wayland on niri/Hyprland), Blood ASS controller
-  overlay, bottom-center title chip, clickable bar, seek/volume drag, wheel, auto-hide/fade.
+- **Interface:** mpv-owned video window (native Wayland on Linux/niri/Hyprland, native mpv windows
+  on macOS and Windows), Blood ASS controller overlay, bottom-center title chip, clickable bar,
+  seek/volume drag, wheel, auto-hide/fade.
 - **Settings & themes (`F2`):** 5 built-in themes (`blood`, `clean`, `minimal`, `contrast`,
   `crimson`), visibility modes, UI scale, hide delay, fade, button visibility and subtitle
   appearance/delay. Changes apply live, persist to `config.conf` without losing comments, and
@@ -49,19 +51,24 @@ What works now:
 - **Idle, resume and compact audio:** launching with no inputs shows an idle screen with an
   Open action; local files resume from a persistent store with a prompt; compact audio mode.
 - **Window title and paths:** the window title follows the current media
-  (`<media-title> — blood-mp`); non-UTF-8 Linux filenames are passed to libmpv as raw bytes.
-- **MPRIS 2.2:** exported on the session bus as `org.mpris.MediaPlayer2.blood_mp` for
+  (`<media-title> — blood-mp`); non-UTF-8 Linux filenames are passed to libmpv as raw bytes, and
+  Windows path helpers handle drive letters, backslash paths, relative M3U entries and
+  `file:///C:/` URLs.
+- **MPRIS 2.2 (Linux):** exported on the session bus as `org.mpris.MediaPlayer2.blood_mp` for
   `playerctl`, media keys, status bars/lock screens, with metadata, playback status, seek,
   volume, fullscreen, loop/shuffle, `OpenUri`, `Quit`, and ScreenSaver inhibition while
-  playing. See [`docs/MPRIS.md`](docs/MPRIS.md).
+  playing. See [`docs/MPRIS.md`](docs/MPRIS.md). macOS and Windows use mpv's native window.
 - **Error surface:** in-window error pill plus stderr messages for command/playback/config
   failures; failed playlist entries are skipped when a later entry can play.
 - **Configuration:** `config.conf` with the supported `ui-*` and `sub-*` keys plus `sub-*` /
   `osd-*` pass-through to mpv; validated `mpv.conf` applied between player defaults and CLI
-  options (CLI wins; profiles/sections ignored); `input.conf` is never loaded.
-- **Packaging and site:** Nix package, dev shell, NixOS/Home Manager modules, desktop
-  entry/icon, Linux x86_64 tarball, self-contained AppImage, `SHA256SUMS`, `install.sh`,
-  tag-driven release workflow, and a static GitHub Pages landing page.
+  options (CLI wins; profiles/sections ignored); `input.conf` is never loaded; paths follow XDG
+  on Linux, Application Support on macOS and AppData on Windows.
+- **Packaging and site:** Nix package, dev shell, NixOS/Home Manager modules (including
+  `devBinary` for running a checkout build without switching), desktop entry/icon, Linux x86_64
+  tarball and self-contained AppImage, macOS arm64 tarball, Windows x86_64 zip with bundled
+  `libmpv-2.dll`, `install.sh`, combined `SHA256SUMS`, tag-driven multi-platform release
+  workflow, and a static GitHub Pages landing page.
 
 Read first:
 
@@ -84,10 +91,10 @@ A front-end built on **mpv/libmpv** that keeps the proven playback engine — FF
 containers and filtering, libass for subtitle shaping/rendering, and mpv's `gpu-next` output
 for GPU video rendering — and replaces mpv's interface with a controller written in Blood:
 
-- **v1 architecture:** mpv owns the video window (native Wayland on niri/Hyprland); Blood draws
-  the controller, panels and overlays as ASS via `osd-overlay`, and handles mouse/keyboard input
-  through mpv input sections and client messages. Blood does not implement decoders or a video
-  renderer.
+- **v1 architecture:** mpv owns the video window (native Wayland on Linux/niri/Hyprland; native
+  mpv windows on macOS and Windows); Blood draws the controller, panels and overlays as ASS via
+  `osd-overlay`, and handles mouse/keyboard input through mpv input sections and client
+  messages. Blood does not implement decoders or a video renderer.
 - **Zero external Blood dependencies:** our own minimal direct libmpv FFI in `src/mpv.blood`
   (`extern` declarations + `Link { libs: ["mpv"] }`), no C bridge, no C headers copied, no
   external Blood packages.
@@ -97,6 +104,9 @@ for GPU video rendering — and replaces mpv's interface with a controller writt
 - **NixOS/Nix first-class:** flake package, dev shell, desktop entry/icon, and NixOS/Home
   Manager modules (`nixosModules.default`, `homeManagerModules.default`); the Nix build only
   needs the Blood toolchain/clang/lld and `libmpv` (linked from `mpv-unwrapped`) at link/runtime.
+- **Native macOS and Windows builds:** platform config/resume paths, default fonts and path
+  helpers; macOS links Homebrew libmpv and Windows uses an import library with a bundled
+  `libmpv-2.dll`. CI builds and tests both platforms.
 - **No custom codecs:** FFmpeg/libmpv handles decoding, demuxing, subtitles and output.
 
 ## Stack
@@ -104,26 +114,27 @@ for GPU video rendering — and replaces mpv's interface with a controller writt
 | Piece | Choice |
 | --- | --- |
 | Language | Blood 0.0.26 (pinned) |
-| Playback engine | **mpv/libmpv + FFmpeg + libass**: libmpv 2.x (local mpv 0.42.0 / client API 2.6; CI libmpv 0.37), **own direct FFI bindings** in `src/mpv.blood` |
+| Playback engine | **mpv/libmpv + FFmpeg + libass**: libmpv 2.x (local mpv 0.42.0 / client API 2.6; CI Linux libmpv 0.37, macOS Homebrew mpv, Windows bundled `libmpv-2.dll`), **own direct FFI bindings** in `src/mpv.blood` |
 | External Blood deps | **none** (only Blood std) |
-| C bridge | **none**; `package.blood` declares an exact `mpv_*` symbol allowlist, links `-lmpv` |
-| Video output (v1) | mpv's own window (`vo=gpu-next`, native Wayland, `hwdec=auto-safe`, `force-window=yes`) |
+| C bridge | **none**; `package.blood` declares an exact `mpv_*` symbol allowlist and platform link settings (`-lmpv` on Linux, Homebrew rpath on macOS, `vendor/mpv` import library on Windows) |
+| Video output (v1) | mpv's own window (`vo=gpu-next`, native Wayland on Linux, native window on macOS/Windows, `hwdec=auto-safe`, `force-window=yes`) |
 | UI (v1) | ASS overlay rendered by mpv/libass (`osd-overlay`), layout/draw/hit-test in pure Blood |
 | Input | mpv input sections (`define-section`, `script-binding <client>/...`) → client messages; a text section while typing in prompts/study |
-| MPRIS | Pure-Blood D-Bus wire protocol + session-bus client in `src/mpris.blood` over Blood std sockets/poll (no new FFI symbols) |
-| Packaging | Nix flake + dev shell, NixOS/Home Manager modules, desktop entry/icon; Linux x86_64 tarball, self-contained AppImage, `SHA256SUMS`, `install.sh`, tag-driven release workflow |
+| MPRIS | Pure-Blood D-Bus wire protocol + session-bus client in `src/mpris.blood` over Blood std sockets/poll (Linux only; no new FFI symbols) |
+| Packaging | Nix flake + dev shell, NixOS/Home Manager modules, desktop entry/icon; Linux x86_64 tarball and AppImage, macOS arm64 tarball, Windows x86_64 zip with `libmpv-2.dll`, combined `SHA256SUMS`, `install.sh`, tag-driven multi-platform release workflow |
 | Website | Static HTML/CSS site in `site/` deployed by GitHub Pages workflow (no external assets or build step) |
 | License | MIT (runtime libraries linked dynamically under their own licenses) |
 
 ## Build / Development
 
 Requires Blood 0.0.26, clang/lld and libmpv (no C headers, no C bridge, no external Blood deps).
-The easiest setup is the Nix flake; see [`docs/SETUP.md`](docs/SETUP.md) for distro packages and
-manual toolchain setup.
+On Linux the easiest setup is the Nix flake; on macOS install mpv with Homebrew
+(`brew install mpv`); on Windows place `libmpv-2.dll` and its import library in `vendor/mpv`.
+See [`docs/SETUP.md`](docs/SETUP.md) for platform packages and manual toolchain setup.
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test   # 285 tests
+blood check && blood lint && blood test   # 289 tests
 blood build -o build/blood-mp
 
 nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry/icon
@@ -131,8 +142,9 @@ nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop
 ```
 
 The Nix package links `mpv-unwrapped` so only libmpv (not mpv's script/yt-dlp wrapper) is in the
-runtime closure (~717 MiB on x86_64-linux). Package builds are native-only (`x86_64-linux` and
-`aarch64-linux` are declared; CI currently verifies x86_64-linux).
+runtime closure (~717 MiB on x86_64-linux). Nix package builds are native-only (`x86_64-linux`
+and `aarch64-linux` are declared; CI verifies x86_64-linux). macOS arm64 and Windows x86_64 are
+built from source with the pinned Blood toolchain; see [`docs/SETUP.md`](docs/SETUP.md).
 
 On NixOS or Home Manager, import `nixosModules.default` or `homeManagerModules.default` and set
 `programs.blood-mp.enable = true`; see [`docs/SETUP.md`](docs/SETUP.md) for snippets, MIME
@@ -144,22 +156,28 @@ enabled `xdg.mimeApps` and makes Home Manager own `mimeapps.list`). The NixOS mo
 Home Manager's file (Home Manager backs it up as `mimeapps.list.hm-bak`); declare your other
 associations under `xdg.mimeApps`.
 
+Both modules accept `programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";`.
+When set, the `blood-mp` command and `blood-mp.desktop` entry (launchers, file handlers and MIME
+associations) execute the checkout binary directly; `scripts/dev build` updates them without a
+Home Manager or NixOS switch. `blood-mp-dev` stays available as an alias.
+
 ### Fast development loop (no Nix rebuild per change)
 
 ```sh
 scripts/dev build            # blood check + blood build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests (285)
+scripts/dev test             # blood check + lint + tests (289)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
 ```
 
 `scripts/dev` enters the flake dev shell only for the toolchain when needed; it never runs
-`nix build` or `home-manager switch`. The dev desktop entry uses the `blood-mp-dev.desktop` ID
-(so it does not shadow the packaged `blood-mp.desktop`) and quotes checkout paths with spaces.
-For Home Manager, `programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";`
-installs a `blood-mp-dev` **command** (not a desktop entry); use `scripts/dev install-desktop`
-for a launcher.
+`nix build` or `home-manager switch`. On non-Nix systems, `scripts/dev install-desktop` writes a
+user-level `blood-mp-dev.desktop` launcher (so it does not shadow a packaged `blood-mp.desktop`)
+and quotes checkout paths with spaces. On NixOS or Home Manager, set
+`programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";` instead: the normal
+`blood-mp` command, launcher and file associations execute the checkout binary directly, and
+`blood-mp-dev` remains as an alias. `scripts/dev build` updates both without switching.
 
 ## Install
 
@@ -175,21 +193,28 @@ Or add the flake and enable the NixOS / Home Manager module (full snippets and M
 ```nix
 # NixOS
 programs.blood-mp.enable = true;          # defaultForVideo defaults to true
+# programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";
 # Home Manager
 programs.blood-mp.enable = true;          # defaultForVideo opt-in (default false)
+# programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";
 ```
 
-### Release tarball, AppImage and `install.sh`
+### Release artifacts for Linux, macOS and Windows
 
-Linux x86_64 release artifacts are attached to
+Release artifacts are attached to
 [GitHub Releases](https://github.com/abeb021/blood-mp/releases):
 
-- `blood-mp-<version>-x86_64-linux.tar.gz` — binary plus desktop entry, icon and docs. **Requires
-  a system `libmpv.so.2`** (0.37+) at runtime.
-- `blood-mp-<version>-x86_64.AppImage` — **self-contained**: bundles libmpv and its non-glibc
-  shared-library dependencies (still uses the system glibc). Run it directly or with
+- `blood-mp-<version>-x86_64-linux.tar.gz` — Linux binary plus desktop entry, icon and docs.
+  **Requires a system `libmpv.so.2`** (0.37+) at runtime.
+- `blood-mp-<version>-x86_64.AppImage` — Linux **self-contained**: bundles libmpv and its
+  non-glibc shared-library dependencies (still uses the system glibc). Run it directly or with
   `--appimage-extract-and-run` on systems without FUSE.
-- `SHA256SUMS` — checksums for both artifacts.
+- `blood-mp-<version>-macos-arm64.tar.gz` — Apple silicon, macOS 15 or newer. Links Homebrew
+  libmpv; install `mpv` first with `brew install mpv`, then run
+  `./blood-mp-<version>/bin/blood-mp`.
+- `blood-mp-<version>-windows-x86_64.zip` — Windows 10 or newer, x86_64. Includes
+  `libmpv-2.dll` beside `blood-mp.exe`; extract and run.
+- `SHA256SUMS` — checksums for all four artifacts.
 
 The installer downloads and verifies the tarball (SHA-256) and installs under `$HOME/.local` by
 default:
@@ -329,8 +354,9 @@ via stderr. Loading a new path closes an open study panel and resets its query/l
   idle card with a drop hint, shortcut hints and an **Open…** button; dropping files or opening
   media starts playback.
 - **Resume:** playback progress for local files is stored in
-  `${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv` (XDG_STATE_HOME must be absolute;
-  fallback `$HOME/.local/state/blood-mp/resume.tsv`). Entries are saved while playing every 5 s
+  ``${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv` on Linux (XDG_STATE_HOME must be
+  absolute; fallback `$HOME/.local/state/blood-mp/resume.tsv`), `~/Library/Application Support/blood-mp/resume.tsv`
+  on macOS, and `%LOCALAPPDATA%\blood-mp\resume.tsv` on Windows. Entries are saved while playing every 5 s
   once position ≥ 5 s, and on end/exit (cleared near the end, ≥ 3 s before duration); at most 200
   entries are kept. Loading a local file with a saved position > 5 s (and > 5 s remaining, at
   least 2 s before the end) pauses playback and offers **Resume** (`Enter`/click) or **Start
@@ -342,7 +368,7 @@ via stderr. Loading a new path closes an open study panel and resets its query/l
 
 ### MPRIS and media keys
 
-v0.1 exports **MPRIS 2.2** on the D-Bus session bus as
+On Linux, blood-mp exports **MPRIS 2.2** on the D-Bus session bus as
 `org.mpris.MediaPlayer2.blood_mp` (object `/org/mpris/MediaPlayer2`), so `playerctl`, desktop
 media keys, status bars and lock screens can drive and observe the player:
 
@@ -363,12 +389,21 @@ The mpv window title follows the current media title as `<media-title> — blood
 characters replaced with spaces, source capped at 200 bytes, fallback `blood-mp`). Positional
 arguments on Linux are preserved as raw bytes and passed to libmpv through
 `Player.command_bytes`, so filenames that are not valid UTF-8 still play (option tokens must be
-UTF-8).
+UTF-8). Windows paths are converted from UTF-16 by the runtime.
+
+Config and resume locations by platform:
+
+| Platform | Config | Resume positions |
+| --- | --- | --- |
+| Linux | `$XDG_CONFIG_HOME/blood-mp/config.conf` or `~/.config/blood-mp/config.conf` | `$XDG_STATE_HOME/blood-mp/resume.tsv` or `~/.local/state/blood-mp/resume.tsv` |
+| macOS | `~/Library/Application Support/blood-mp/config.conf` | `~/Library/Application Support/blood-mp/resume.tsv` |
+| Windows | `%APPDATA%\blood-mp\config.conf` | `%LOCALAPPDATA%\blood-mp\resume.tsv` |
 
 ## Configuration
 
-Config directory: `$XDG_CONFIG_HOME/blood-mp` (default `~/.config/blood-mp`); override with
-`--config-dir <DIR>` or disable config files with `--no-config`.
+Config directory: `$XDG_CONFIG_HOME/blood-mp` (default `~/.config/blood-mp`) on Linux,
+`~/Library/Application Support/blood-mp` on macOS, and `%APPDATA%\blood-mp` on Windows; override
+with `--config-dir <DIR>` or disable config files with `--no-config`.
 
 `config.conf` is a `key=value` file. Supported keys:
 
@@ -400,24 +435,30 @@ reference.
 
 ## Verification and release tooling
 
-- **Tests:** `blood test` runs 285 colocated tests in `src/*_tests.blood` covering CLI, config,
+- **Tests:** `blood test` runs 289 colocated tests in `src/*_tests.blood` covering CLI, config,
   controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
   integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
-  private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally.
+  private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally on
+  Linux; macOS and Windows build and run the suite in CI.
 - **CI (`.github/workflows/`):**
   - `ci.yml` — Linux (Ubuntu 24.04, libmpv 0.37): check, lint, tests, build, headless smoke, CLI
     exit codes, desktop entry/shellcheck/dev-script checks; Nix job: flake check, formatter check,
-    package build (mpv 0.42) and smoke test.
+    package build (mpv 0.42) and smoke test; macOS job (macos-15 arm64, Homebrew mpv): check,
+    lint, tests, build, `otool` libmpv check and smoke; Windows job (windows-2025 x86_64,
+    `libmpv-2.dll`): check, lint, tests, build and smoke.
   - `gui-smoke.yml` — headless Xvfb + nested sway (libmpv 0.37, `vo=wlshm`): runs
     `scripts/gui-smoke.sh` (pixel-diff play/pause/resume, playlist toggle, audio-only window,
     clean quit, CLI exit codes) and `scripts/compat.sh`.
-  - `release.yml` — tag `v*` (or manual dry run): builds, tests, produces tarball + AppImage +
-    `SHA256SUMS`, verifies `install.sh` and the AppImage, and creates the GitHub release.
+  - `release.yml` — tag `v*` (or manual dry run): prepares version metadata, builds, tests and
+    packages Linux (tarball + AppImage), macOS arm64 and Windows x86_64 artifacts in parallel;
+    verifies `install.sh`, the AppImage, the macOS tarball and the Windows zip; on a tag the
+    publish job combines them with one `SHA256SUMS` and creates the GitHub release.
   - `pages.yml` — publishes `site/` to GitHub Pages (repository Settings → Pages → Source:
     **GitHub Actions**); live at <https://abeb021.github.io/blood-mp/>.
 - **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh` (see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)),
   `scripts/compat.sh` (see [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)),
-  `scripts/screenshots.sh` (headless screenshots/GIF), `scripts/release`, `install.sh`.
+  `scripts/screenshots.sh` (headless screenshots/GIF), `scripts/release` (Linux),
+  `scripts/release-macos.sh`, `scripts/release-windows.ps1`, `install.sh`.
 - **Landing page:** static HTML/CSS in `site/` with local screenshots in `site/assets`; no
   external assets/fonts/analytics and no build step. A small local progressive-enhancement script
   adds theme toggle, install tabs, copy buttons and the screenshot lightbox; content remains

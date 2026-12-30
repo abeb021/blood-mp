@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
+## [0.2.0] - 2026-12-30
+
+Adds native macOS arm64 and Windows x86_64 support, local development-binary
+wrappers, and a cross-platform download-first landing page.
+
+### Added
+
+- **macOS arm64 and Windows x86_64 builds:**
+  - Platform-aware config and resume paths: `~/Library/Application Support/blood-mp` on
+    macOS, `%APPDATA%\blood-mp` and `%LOCALAPPDATA%\blood-mp` on Windows (with
+    `USERPROFILE` fallbacks), while Linux keeps XDG behavior.
+  - Platform default controller fonts (`Helvetica Neue`/`Menlo` on macOS, `Segoe UI`/`Consolas`
+    on Windows, `Noto Sans`/`Noto Sans Mono` on Linux) when `ui-font` is unset, and Windows path
+    handling for `path_join`, `dirname`, `basename`, `stem`, `extension_lower`, `~` expansion,
+    relative M3U entries and `file:///C:/` URLs.
+  - `package.blood` links Homebrew libmpv with an `/opt/homebrew/lib` rpath on macOS and an
+    import library from `vendor/mpv` on Windows. Linux-only runtime integrations (MPRIS/D-Bus,
+    Wayland/X11 app options) are gated to Linux; macOS and Windows use mpv's native window.
+  - CI jobs build, lint, test and smoke-run on macOS 15 arm64 with Homebrew mpv and on Windows
+    Server 2025 x86_64 with the bundled `libmpv-2.dll`.
+  - Release workflow now builds `blood-mp-<version>-macos-arm64.tar.gz` (requires
+    `brew install mpv`) and `blood-mp-<version>-windows-x86_64.zip` (includes `libmpv-2.dll`)
+    alongside the Linux tarball and AppImage, with one combined `SHA256SUMS` from a publish job.
+- **Development binaries without switching:** the Home Manager and NixOS modules now offer
+  `programs.blood-mp.devBinary`. When set, a wrapper package keeps the normal `blood-mp`
+  command and `blood-mp.desktop` ID (including launchers, file associations and MIME handlers)
+  but executes the checkout binary directly; `scripts/dev build` updates it in place and the
+  `blood-mp-dev` command remains as an alias. Non-Nix users keep `scripts/dev install-desktop`.
+- **Website:** the static landing page now puts the Download action in the hero with
+  OS-detected direct downloads, lists Linux, macOS and Windows downloads and install steps
+  side by side, documents `devBinary`, and updates the FAQ for platform paths and tests. Still
+  no external scripts, fonts, styles or analytics.
+- **Tests:** 289 automated tests (up from 285), including macOS/Windows path and config
+  resolution, platform default fonts, and a Windows guard for the MPRIS socketpair test.
+
 ## [0.1.0] - 2026-12-30
 
 Initial release: a native Linux/Wayland media player written in Blood 0.0.26 on top of

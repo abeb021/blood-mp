@@ -368,11 +368,13 @@ Errors go through `Session.last_error` / `State.error` (error pill) and stderr o
 
 ### Resume store
 
-Path resolution (`main.resume_path_from`): `${XDG_STATE_HOME}/blood-mp/resume.tsv` when
-`XDG_STATE_HOME` is non-empty and absolute, else `$HOME/.local/state/blood-mp/resume.tsv` when
-`HOME` is non-empty, else none. `library` serializes/parses a bounded TSV (escaped keys, max 200
-entries, key max 4096 bytes, file read cap 2 MiB); `upsert_resume` updates by trimmed key and
-keeps most-recent order.
+Path resolution (`main.resume_path_from_os`, with `main.resume_path_from` keeping Linux/XDG
+behavior): on Linux, `${XDG_STATE_HOME}/blood-mp/resume.tsv` when `XDG_STATE_HOME` is non-empty
+and absolute, else `$HOME/.local/state/blood-mp/resume.tsv` when `HOME` is non-empty; on macOS,
+`~/Library/Application Support/blood-mp/resume.tsv`; on Windows, `%LOCALAPPDATA%\blood-mp\resume.tsv`
+(falling back to `%USERPROFILE%\AppData\Local\blood-mp\resume.tsv`). Otherwise none. `library`
+serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 bytes, file read cap
+2 MiB); `upsert_resume` updates by trimmed key and keeps most-recent order.
 
 - Only local resumable paths are stored: `is_resumable_path` excludes empty paths, `-`, known
   URLs (`library.is_url`) and anything containing `://` (covers `av://`/pseudo paths).
@@ -507,7 +509,9 @@ Order of operations:
 2. `--help` / `--version` print `Cli.help_text()` / `Cli.version_text()` and exit **0** before
    opening libmpv or reading config.
 3. Unless `cli.no_config`, resolve the config directory with
-   `Config.dir_from(cli.config_dir, $XDG_CONFIG_HOME, $HOME)`:
+   `Config.dir_from_os(cli.config_dir, $XDG_CONFIG_HOME, $HOME/$USERPROFILE, $APPDATA, std.os.target())`
+   (Linux XDG or `~/.config/blood-mp`, macOS `~/Library/Application Support/blood-mp`, Windows
+   `%APPDATA%\blood-mp`):
    - `config.conf` (if present): read and `Config.parse`; read/parse errors are printed to stderr
      with the path and exit **2**. Config reads are bounded (oversized files rejected).
    - `mpv.conf` (if present): read, parsed and validated by blood-mp itself. Unsafe options
@@ -515,9 +519,11 @@ Order of operations:
      be ignored with a stderr warning; profiles/sections ignored. Valid options are applied
      between player defaults and CLI pass-through options (CLI wins).
    - an existing `input.conf` is reported as ignored on stderr.
-4. Compute the resume path from `XDG_STATE_HOME`/`HOME` (independent of `--no-config`), build the
-   theme with `theme_from_config(cfg)`, and build options with
-   `player.build_options(mpv_conf_opts, cli.option_pairs())`.
+4. Compute the resume path from `XDG_STATE_HOME`/`HOME`/`LOCALAPPDATA` (independent of
+   `--no-config`), build the theme with `theme_from_config(cfg)` (non-Linux targets default to
+   platform fonts unless `ui-font` is set), and build options with
+   `player.build_options(mpv_conf_opts, cli.option_pairs())` (Wayland/X11 app options are
+   emitted on Linux only).
 5. Inside `provide { mpv.Lib, std.Unsafe }`: open the player via `player.open_raw(options,
    cli.inputs_raw)` (failure prints the libmpv error and exits **1**), create
    `Session.new(theme, now)`, call `Session.configure(cfg, config_text, config_path,
@@ -531,7 +537,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**285 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally. Key
+**289 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding
@@ -584,8 +590,10 @@ suites:
   are change-gated, time updates throttled to ~8 Hz); there is no cached/incremental ASS
   single-buffer optimization. Fades tick at 33 ms; `ui-fade=0` snaps. Text widths are estimated
   rather than measured via `compute_bounds`.
-- **Platforms:** aarch64-linux is declared by the flake/package but not built in CI; x86_64
-  release artifacts only; no custom window/renderer, TUI, macOS or Windows target.
-- `blood test` native pure/FFI tests need `libmpv.so.2` discoverable by the native test loader;
-  on NixOS without a system loader path run inside `nix develop` (the `BLOOD_CC` wrapper adds an
-  RPATH) — see `SETUP.md`.
+- **Platforms:** Linux x86_64 (Nix also declares aarch64), macOS 15+ arm64 with Homebrew mpv,
+  and Windows 10+ x86_64 with bundled `libmpv-2.dll`. MPRIS/D-Bus and ScreenSaver inhibit are
+  Linux-only; macOS/Windows use mpv's native window. No custom window/renderer or TUI.
+- `blood test` native pure/FFI tests need libmpv discoverable by the native test loader: Linux
+  `libmpv.so.2` (enter `nix develop` so `BLOOD_CC` adds an RPATH on NixOS), macOS Homebrew
+  `/opt/homebrew/lib` (rpath), Windows `libmpv-2.dll` (cacheable test children use a scrubbed
+  system `PATH`, so CI copies it to `%SystemRoot%\System32`) — see `SETUP.md`.

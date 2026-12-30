@@ -45,7 +45,7 @@ test "cli: help and version text" {
     assert help.ends_with("\n")
 
     let version = cli_version_text()
-    assert version == "blood-mp 0.1.0\n"
+    assert version == "blood-mp 0.2.0\n"
 }
 
 test "cli: empty arguments mean play with no inputs" {

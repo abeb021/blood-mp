@@ -1,6 +1,6 @@
 # MPRIS 2.2 and media-key integration
 
-blood-mp v0.1 exports an **MPRIS 2.2** player on the D-Bus session bus so `playerctl`, desktop
+On Linux, blood-mp exports an **MPRIS 2.2** player on the D-Bus session bus so `playerctl`, desktop
 media keys, status bars, lock screens and other MPRIS clients can control and observe playback
 without focusing the window. The implementation is pure Blood in `src/mpris.blood` (D-Bus wire
 encoding, SASL `EXTERNAL` handshake, `Hello`/`RequestName`, object dispatch and a ScreenSaver
@@ -102,7 +102,9 @@ process exits.
 parsing, `PlayerState` helpers, `PropertiesChanged` selection (Position excluded) and a private
 `dbus-daemon` integration test that starts a temporary session bus and exercises handshake,
 property replies, commands and signals (skipped when `dbus-daemon` is unavailable). MPRIS is
-part of the 285 test suite.
+part of the 289 test suite. MPRIS/D-Bus is Linux-only: macOS and Windows use mpv's native window
+and `attach_mpris`/`mpris_tick` return early on non-Linux targets. The socketpair test skips on
+Windows, where Blood's Unix-domain socket service fails `ENOSYS`.
 
 ## Known limits
 

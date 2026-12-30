@@ -1,8 +1,8 @@
 # Research: blood-mp — a libmpv-based player in Blood
 
 Date: 2026-12-29 (updated 2026-12-30)
-Status: **research complete; M0 spike run (see [`SPIKE.md`](SPIKE.md)); v0.1.0 implemented and
-release-ready** with hardening ongoing. The architecture decisions below are implemented in v0.1;
+Status: **research complete; M0 spike run (see [`SPIKE.md`](SPIKE.md)); v0.1.0 released;
+v0.2.0 adds macOS arm64 and Windows x86_64 support** with hardening ongoing. The architecture decisions below are implemented in v0.1;
 historical notes are marked. The playback engine is **mpv/libmpv + FFmpeg + libass**, credited
 openly. Name: `blood-mp` (Blood Media Player).
 
@@ -219,7 +219,7 @@ src/ass.blood           ASS event/string builders
 src/library.blood       URLs/paths, natural sort, folder scan, M3U, resume store, recent helpers
 src/subtitles.blood     SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
 src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit
-src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 285
+src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 289
 nix/                    package/devShell, cc-wrapper, NixOS + Home Manager modules, MIME list
 packaging/              desktop entry, icon, AppImage AppRun
 scripts/                dev, gui-smoke.sh + smoke/pixdiff.py, bench.sh, compat.sh,
@@ -274,7 +274,7 @@ in v0.1; `input.conf` support remains deliberately absent.
 - Custom renderer/embedded window using libmpv render API (`mpv_render_context_*`) if we want
   total UI control; much more work — **not done**.
 - Terminal/TUI-only mode (`--tui`) — **not done**.
-- macOS/Windows builds — **not done**.
+- macOS arm64/Windows x86_64 builds — added in v0.2.0 (Homebrew mpv / bundled `libmpv-2.dll`).
 - AppImage/tarball (done in v0.1) and updater (not done).
 - Extensions/thumbnails/casting — **not done**.
 - aarch64 CI build, crash/signal-path coverage, ASS single-buffer/cached rendering performance —
@@ -306,7 +306,7 @@ in v0.1; `input.conf` support remains deliberately absent.
    **never disturb the user's live niri session without asking**.
 4. **Differential vs mpv:** `scripts/bench.sh` (startup, memory, CPU, wall time on same host;
    single-host caveats documented) and `scripts/compat.sh` (fixture formats + input/exit checks).
-5. **Sanitizers/CI:** **285 Blood tests** in `src/*_tests.blood`; ASan/UBSan runs pass locally where supported; CI runs Linux tests (libmpv 0.37), Nix
+5. **Sanitizers/CI:** **289 Blood tests** in `src/*_tests.blood`; ASan/UBSan runs pass locally where supported; CI runs Linux tests (libmpv 0.37), Nix, macOS arm64 and Windows x86_64,
    package build/tests (mpv 0.42), GUI smoke + compat, tag-driven release checks and Pages
    deployment. aarch64 is not CI-built.
 
@@ -315,7 +315,7 @@ in v0.1; `input.conf` support remains deliberately absent.
 1. **Name/binary:** `blood-mp` (Blood Media Player) — decided.
 2. **License:** MIT — decided.
 3. **Platforms:** Linux/Wayland (niri + Hyprland) + NixOS first; x86_64 release artifacts;
-   aarch64 flake outputs declared but not CI-built; macOS/Windows later.
+   aarch64 flake outputs declared but not CI-built; macOS/Windows added in v0.2.0.
 4. **Bindings:** own minimal direct libmpv FFI — decided.
 5. **UI tech:** ASS overlay for v1; custom renderer later — decided.
 6. **MPRIS/study/playlist editing scope after v0.1:** wired for v0.1 without new deps; editing

@@ -1,8 +1,9 @@
 # Plan: blood-mp
 
-`blood-mp` (Blood Media Player). Status: **v0.1.0 implemented and release-ready; hardening
-ongoing.** M0, M1, M2 (v0.1 scope) and M3 release engineering are complete for the v0.1 feature
-set; remaining items are listed honestly below. Read [`RESEARCH.md`](RESEARCH.md) and
+`blood-mp` (Blood Media Player). Status: **v0.2.0 released; Linux x86_64/aarch64, macOS arm64
+and Windows x86_64 supported; hardening ongoing.** M0, M1, M2 (v0.1 scope), M3 release
+engineering and the v0.2 cross-platform/dev-binary items are complete; remaining items are listed
+honestly below. Read [`RESEARCH.md`](RESEARCH.md) and
 [`SPIKE.md`](SPIKE.md) first. The engine is **mpv/libmpv + FFmpeg + libass**, used openly; the
 controller, config, study tools, MPRIS and packaging are Blood/Nix code.
 
@@ -109,7 +110,7 @@ Target: a daily-usable player for local files on niri/Hyprland.
 - [x] Error/diagnostics: in-window error pill and stderr messages; `--version`/`--help` clean.
 - [x] Unit tests: controller/layout/hit-test/ASS snapshots, config parse/comments, CLI parse,
       clock format, key mapping, themes, library, subtitles, MPRIS — colocated
-      `src/*_tests.blood`, **285 tests** total.
+      `src/*_tests.blood`, **289 tests** total.
 - [x] Integration tests: `vo=null`/`ao=null` CLI/libmpv runs; generated media; exit codes;
       overlay command accepted; track switch; subtitle add; missing file; playlist failure
       continuation; settings/reload; study; resume; prompt/M3U; raw inputs.
@@ -175,8 +176,9 @@ Documented as "v0.1.0 — usable". **Met.**
       `SHA256SUMS`; `install.sh` (checksum verification, `--prefix`, `--uninstall`, local
       tarball, `BLOOD_MP_BASE_URL`); release notes extracted from `CHANGELOG.md`.
 - [x] CI: Linux unit/integration tests (libmpv 0.37), Nix build (mpv 0.42), GUI smoke workflow,
-      release workflow, Pages workflow; Blood toolchain pinned; macOS out of scope. Dependency
-      bump checklist still pending.
+      release workflow, Pages workflow; Blood toolchain pinned. v0.2.0 added macOS arm64 and
+      Windows x86_64 CI/release jobs, platform paths/fonts, and `devBinary` wrappers (Home
+      Manager + NixOS). Dependency bump checklist still pending.
 - [ ] Security notes: dedicated threat-model document and URL credential-redaction audit
       pending (partial: denylist and `mpv.conf` validation documented in CLI/RUNTIME; no
       scripts/ytdl/input.conf by default; bounded parsing; MPRIS argument validation).
@@ -193,7 +195,7 @@ Documented as "v0.1.0 — usable". **Met.**
 - [ ] Embedded/custom renderer mode (Blood window + libmpv render API; revisit Blood Linux
       external-texture support).
 - [ ] Terminal-only mode (`--tui`) on same core.
-- [ ] macOS arm64 + Windows x64 builds.
+- [x] macOS arm64 + Windows x64 builds (v0.2.0: CI, release packaging, platform paths/fonts).
 - [ ] Self-update, plugins/extensions, thumbnails, casting/DLNA.
 - [ ] Report Blood issues found (e.g. extern/FFI edges, Nix toolchain) upstream.
 - [ ] Performance/architecture follow-ups: cached/incremental ASS single-buffer rendering for
@@ -204,6 +206,18 @@ Documented as "v0.1.0 — usable". **Met.**
       editing/recent-files UI.
 
 ---
+
+## Release checklist (v0.2.0, 2026-12-30)
+
+- [x] macOS arm64 + Windows x86_64 support in code, `package.blood` link settings, CI jobs and
+      release workflow (macOS tarball requires Homebrew mpv; Windows zip bundles libmpv-2.dll).
+- [x] `programs.blood-mp.devBinary` in Home Manager and NixOS modules replaces the `blood-mp`
+      command, desktop entry and MIME handlers with the checkout binary; `blood-mp-dev` alias.
+- [x] Landing page updated for Download-first hero, OS detection/direct downloads, platform
+      install tabs, devBinary docs and platform FAQ.
+- [x] CHANGELOG 0.2.0 finalized; 289 tests pass on Linux, macOS and Windows; releases published
+      for Linux x86_64 (`tar.gz` + AppImage), macOS arm64 and Windows x86_64 with combined
+      `SHA256SUMS`.
 
 ## Release checklist (v0.1.0, 2026-12-30)
 
@@ -225,7 +239,7 @@ Documented as "v0.1.0 — usable". **Met.**
       (`docs/MPRIS.md`, RUNTIME/README/CHANGELOG).
 - [x] Screenshots, benchmarks and compatibility docs committed; landing page/site assets ready.
 
-## Next steps (after v0.1.0)
+## Next steps (after v0.2.0)
 
 1. Collect user feedback/bug reports; add regression tests for any runtime issues found in real
    Wayland sessions (niri/Hyprland).

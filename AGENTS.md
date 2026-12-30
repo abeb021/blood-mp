@@ -1,7 +1,8 @@
 # Working on blood-mp
 
-Blood Media Player: a fast native media player for Linux/Wayland built on **mpv/libmpv** (with
-**FFmpeg** codecs and **libass** subtitles) with its controller written in Blood. Read
+Blood Media Player: a fast native media player for Linux, macOS and Windows built on
+**mpv/libmpv** (with **FFmpeg** codecs and **libass** subtitles) with its controller written in
+Blood. Read
 [`docs/RESEARCH.md`](docs/RESEARCH.md), [`docs/PLAN.md`](docs/PLAN.md) and
 [`docs/SPIKE.md`](docs/SPIKE.md) before changing anything. Module details live in
 [`docs/CLI.md`](docs/CLI.md), [`docs/RUNTIME.md`](docs/RUNTIME.md),
@@ -10,15 +11,17 @@ Blood Media Player: a fast native media player for Linux/Wayland built on **mpv/
 
 ## Current stage
 
-**v0.1.0 release-ready / hardening.** The full v0.1 feature set is implemented: CLI/config with
-live reload and comment-preserving settings persistence, direct libmpv FFI, mpv-owned window,
-ASS controller overlay with settings/themes/tracks/study/open/playlist/idle/resume/compact-audio
-panels, subtitle study (sidecar search + live capture + dual subtitles), playlist/path/resume
-library, pure-Blood MPRIS 2.2 + ScreenSaver inhibit (wired into the runtime), Nix
+**v0.2.0 released.** The v0.1 feature set (CLI/config with live reload and comment-preserving
+settings persistence, direct libmpv FFI, mpv-owned window, ASS controller overlay with
+settings/themes/tracks/study/open/playlist/idle/resume/compact-audio panels, subtitle study,
+playlist/path/resume library, pure-Blood MPRIS 2.2 + ScreenSaver inhibit on Linux, Nix
 package/modules, desktop entry/icon, release tarball/AppImage/`install.sh`/release workflow,
-bench/compat/GUI-smoke/screenshot tooling, and the static `site/` landing page. Tests: **285**
-colocated Blood tests; ASan/UBSan runs pass locally.
-Do not regress the working player; update docs when behavior or contracts change.
+bench/compat/GUI-smoke/screenshot tooling and static `site/`) now also runs natively on macOS
+arm64 (Homebrew mpv) and Windows x86_64 (bundled `libmpv-2.dll`). The Home Manager and NixOS
+modules provide `devBinary` to run a checkout build through the normal `blood-mp` command and
+desktop entry without switching. Tests: **289** colocated Blood tests; ASan/UBSan runs pass
+locally on Linux; CI builds and tests Linux, Nix, macOS and Windows. Do not regress the working
+player; update docs when behavior or contracts change.
 
 ## Hard constraints
 
@@ -73,7 +76,7 @@ src/ass.blood           pure ASS builders
 src/library.blood       paths/URLs, natural sort, folder scan, M3U, resume store, recent helpers
 src/subtitles.blood     SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
 src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit module
-src/*_tests.blood       colocated Blood tests (no separate tests/ directory); 285
+src/*_tests.blood       colocated Blood tests (no separate tests/ directory); 289
 nix/                    package.nix, devshell.nix, blood.nix, cc-wrapper.nix, modules, mime list
 packaging/              desktop entry, icon, AppImage AppRun
 scripts/dev             fast dev loop (build/test/run/install-desktop/uninstall-desktop)
@@ -81,7 +84,9 @@ scripts/gui-smoke.sh    headless Xvfb+nested sway pixel-diff GUI smoke (+ script
 scripts/bench.sh        single-host startup/headless playback benchmark
 scripts/compat.sh       format/input compatibility matrix
 scripts/screenshots.sh  headless screenshot + demo GIF generator (docs/screenshots)
-scripts/release         tarball + AppImage + SHA256SUMS builder
+scripts/release         Linux tarball + AppImage + SHA256SUMS builder
+scripts/release-macos.sh macOS arm64 tarball builder
+scripts/release-windows.ps1 Windows x86_64 zip builder (bundles libmpv-2.dll)
 install.sh              release installer (checksum, --prefix, --uninstall, local tarball)
 site/                   static landing page for GitHub Pages (no external assets/build step)
 .github/workflows/      ci.yml, gui-smoke.yml, release.yml, pages.yml
@@ -105,11 +110,15 @@ docs/                   research, plan, spike, setup, CLI/runtime/controller/API
 - Blood builds need Clang/LLD ≥ 16 (`BLOOD_CC`); the Nix flake wraps the compiler and sets the
   environment. Follow the flake/dev shell for local builds.
 - `blood test` includes FFI/libmpv headless tests; tests are colocated in `src/*_tests.blood`
-  and currently total **285**.
-  Pure helper suites cover library/subtitles/themes/mpris without a display or bus; the MPRIS
-  suite includes a private `dbus-daemon` integration test that skips when no daemon is
-  available. `tests` exist for every module; keep docs' "285" wording when adding only a few
-  wiring tests.
+  and currently total **289** (the count is the same on Linux, macOS and Windows; Linux runs the
+  MPRIS D-Bus socket tests, Windows skips the socketpair test, and macOS skips the daemon test
+  when `dbus-daemon` is absent). Update this count when adding tests.
+- Platform notes: Linux links `-lmpv` (`libmpv.so.2`), macOS links Homebrew mpv with an
+  `/opt/homebrew/lib` rpath, Windows links an import library in `vendor/mpv` (CI copies
+  `libmpv.dll.a` to `vendor/mpv/mpv.lib`) and needs `libmpv-2.dll` beside the exe and on the
+  test DLL search path (CI copies it to `%SystemRoot%\System32` because cacheable test children
+  scrub `PATH`). MPRIS and Wayland/X11 app options are Linux-only; config/resume paths follow
+  platform defaults (Linux XDG, macOS Application Support, Windows AppData).
 
 ## Commands
 
@@ -117,7 +126,7 @@ docs/                   research, plan, spike, setup, CLI/runtime/controller/API
 nix develop            # Blood 0.0.26, clang/lld, libmpv, ffmpeg, ...
 blood check
 blood lint
-blood test             # 285 tests; needs libmpv.so.2 discoverable
+blood test             # 289 tests; needs libmpv discoverable (Linux libmpv.so.2, macOS Homebrew mpv, Windows libmpv-2.dll)
 blood build -o build/blood-mp
 
 scripts/dev build      # blood check + blood build
@@ -132,7 +141,7 @@ scripts/gui-smoke.sh   # headless Xvfb + nested sway GUI smoke (never touches li
 scripts/bench.sh       # single-host benchmark vs system mpv (vo=null/ao=null)
 scripts/compat.sh      # fixture format/input matrix (lavfi/ffmpeg, temp dir)
 scripts/screenshots.sh # headless screenshots + demo.gif into docs/screenshots
-scripts/release --binary build/blood-mp --version 0.1.0 --out dist --require-appimage
+scripts/release --binary build/blood-mp --version 0.2.0 --out dist --require-appimage
 SHASUMS: dist/SHA256SUMS; install.sh [--version V] [--prefix DIR] [--uninstall]
 ```
 

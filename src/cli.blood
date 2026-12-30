@@ -3,7 +3,7 @@ namespace blood_mp
 /// Program name used in help and error text.
 pub const CLI_PROGRAM: str = "blood-mp"
 /// Version reported by `--version`; keep in sync with package.blood.
-pub const CLI_VERSION: str = "0.1.0"
+pub const CLI_VERSION: str = "0.2.0"
 
 /// What `main` should do after parsing the command line.
 @derive(Copy, Eq, Show)

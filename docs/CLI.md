@@ -152,12 +152,19 @@ is shown in the error pill, and the error clears once the file is valid again.
 
 ### Directory resolution
 
-Default location: `$XDG_CONFIG_HOME/blood-mp` (typically `~/.config/blood-mp`). Resolution order:
+Default location by platform:
+
+- Linux/Unix: `$XDG_CONFIG_HOME/blood-mp` (typically `~/.config/blood-mp`).
+- macOS: `$HOME/Library/Application Support/blood-mp`.
+- Windows: `%APPDATA%\blood-mp` (falling back to `%USERPROFILE%\AppData\Roaming\blood-mp`).
+
+Resolution order (`Config.dir_from_os`):
 
 1. Explicit `--config-dir` (if non-empty).
-2. `$XDG_CONFIG_HOME/blood-mp` if `XDG_CONFIG_HOME` is non-empty and absolute (relative values are
-   ignored per XDG Base Directory spec).
-3. `$HOME/.config/blood-mp` if `HOME` is non-empty.
+2. `$XDG_CONFIG_HOME/blood-mp` if `XDG_CONFIG_HOME` is non-empty and absolute (POSIX path on
+   Linux/macOS; fully qualified Windows path on Windows; relative values are ignored).
+3. Platform default: macOS/Linux `$HOME` path; Windows `APPDATA` (fully qualified), then
+   `HOME`/`USERPROFILE` `AppData/Roaming`.
 4. Otherwise `None` (no config directory; defaults only).
 
 `--no-config` disables loading `config.conf` and `mpv.conf` regardless of directory resolution,
@@ -303,9 +310,12 @@ records errors in the error pill. The settings panel and live reload both use th
 ### Resume store
 
 Independent of `config.conf`, playback progress is stored in
-`${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv` (an absolute `XDG_STATE_HOME` is
-required; otherwise `$HOME/.local/state` is used). See [`RUNTIME.md`](RUNTIME.md#resume-store) for
-the save/prompt policy. `--no-config` does not disable it.
+`${XDG_STATE_HOME:-$HOME/.local/state}/blood-mp/resume.tsv` on Linux (an absolute
+`XDG_STATE_HOME` is required; otherwise `$HOME/.local/state` is used),
+`~/Library/Application Support/blood-mp/resume.tsv` on macOS, and
+`%LOCALAPPDATA%\blood-mp\resume.tsv` on Windows (fallback `%USERPROFILE%\AppData\Local\blood-mp\resume.tsv`).
+See [`RUNTIME.md`](RUNTIME.md#resume-store) for the save/prompt policy. `--no-config` does not
+disable it.
 
 ## Examples
 

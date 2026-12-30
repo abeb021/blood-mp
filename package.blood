@@ -1,7 +1,7 @@
 /// `blood-mp`: Blood Media Player.
 Package {
     name: "blood-mp"
-    version: "0.1.0"
+    version: "0.2.0"
     src: "src"
     entry: "blood_mp.main"
     ffi: Ffi {

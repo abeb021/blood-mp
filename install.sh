@@ -2,7 +2,7 @@
 # Install or uninstall a prebuilt blood-mp release on Linux x86_64.
 set -euo pipefail
 
-DEFAULT_VERSION="0.1.0"
+DEFAULT_VERSION="0.2.0"
 REPO_URL="https://github.com/abeb021/blood-mp"
 
 usage() {
@@ -12,7 +12,7 @@ Usage: install.sh [options]
 Install a prebuilt blood-mp release (Linux x86_64).
 
 Options:
-  --version VER            Release version (default: 0.1.0; a leading "v" is accepted)
+  --version VER            Release version (default: 0.2.0; a leading "v" is accepted)
   --prefix DIR             Install prefix (default: $HOME/.local)
   --local-tarball PATH     Install from a local release tarball instead of downloading
   --local-sha256sums PATH  SHA256SUMS file for --local-tarball (also spelled --file PATH)
@@ -21,7 +21,7 @@ Options:
 
 Environment:
   BLOOD_MP_BASE_URL        Override the release download base URL, for example
-                           file:///path/to/dist or https://example.com/v0.1.0
+                           file:///path/to/dist or https://example.com/v0.2.0
                            (BLOOD_MP_RELEASE_URL is accepted as an alias)
   XDG_DATA_HOME            Data dir for desktop entry and icon (default: ~/.local/share)
 

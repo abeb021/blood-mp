@@ -5,13 +5,15 @@
 
 - **Blood 0.0.26** (pinned in `workspace.blood`; do not float `main`)
 - **Clang + LLD ≥ 16** (Blood's C compiler toolchain; `BLOOD_CC` points at clang)
-- **libmpv** at link time (`-lmpv`) and `libmpv.so.2` at runtime (0.37+ / client API 2.x)
+- **libmpv** at link time and runtime: `libmpv.so.2` on Linux (0.37+ / client API 2.x),
+  Homebrew `mpv`/`libmpv` on macOS (`/opt/homebrew/lib`), and `libmpv-2.dll` with an import
+  library (`vendor/mpv/mpv.lib`) on Windows
 - **No C bridge, no C headers, no external Blood dependencies.** `src/mpv.blood` declares the
   libmpv C ABI directly and `package.blood` lists the exact symbols; only the shared library is
   needed to link/run.
 
-There are two supported setups: the Nix flake (recommended; exact pinned toolchain and libmpv)
-and a local distro toolchain.
+Setup paths: the Nix flake on Linux (recommended; exact pinned toolchain and libmpv), a local
+Linux toolchain, or native macOS arm64 / Windows x86_64 builds with the official Blood release.
 
 ## Nix (flake)
 
@@ -25,7 +27,7 @@ nix develop
 # Inside the shell
 blood check
 blood lint
-blood test             # 285 tests
+blood test             # 289 tests
 blood build -o build/blood-mp
 ./build/blood-mp
 
@@ -62,7 +64,7 @@ How the flake works:
 - `nix/package.nix` builds from a `lib.fileset` source containing `src/`, `packaging/`,
   `package.blood`, `workspace.blood`, `blood-lint.json`, `LICENSE`, `README.md` and `docs/`.
   `buildPhase` runs `blood check` and `blood build -o build/blood-mp`; `checkPhase` runs
-  `blood lint` and `blood test` (285 tests) headlessly through the same RPATH-injecting clang
+  `blood lint` and `blood test` (289 tests) headlessly through the same RPATH-injecting clang
   wrapper (`nix/cc-wrapper.nix`), so a broken test/lint fails `nix build`. It installs
   `$out/bin/blood-mp`, the desktop entry (`$out/share/applications/blood-mp.desktop`) and
   scalable icon (`$out/share/icons/hicolor/scalable/apps/blood-mp.svg`), validates the desktop
@@ -95,6 +97,7 @@ Exported as `nixosModules.default` (and `nixosModules.blood-mp`):
           programs.blood-mp.enable = true;
           # programs.blood-mp.package = blood-mp.packages.x86_64-linux.default;
           # programs.blood-mp.defaultForVideo = false; # NixOS default: true
+          # programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";
         }
       ];
     };
@@ -102,8 +105,9 @@ Exported as `nixosModules.default` (and `nixosModules.blood-mp`):
 }
 ```
 
-The module adds the package to `environment.systemPackages`. Its `defaultForVideo` option
-defaults to `true` for the NixOS module (unlike Home Manager): set
+The module adds the package (or the `devBinary` wrapper when configured) to
+`environment.systemPackages`. Its `defaultForVideo` option defaults to `true` for the NixOS
+module (unlike Home Manager): set
 `programs.blood-mp.defaultForVideo = false` to install only the package. When enabled it
 registers blood-mp as a default handler for the common video MIME types (`video/mp4`,
 `video/x-matroska`, `video/webm`, `video/ogg`, `video/quicktime`, and others) through
@@ -125,6 +129,7 @@ input on this flake:
   programs.blood-mp.enable = true;
   # programs.blood-mp.package = ...;
   # programs.blood-mp.defaultForVideo = true; # opt-in; default false
+  # programs.blood-mp.devBinary = "/home/you/src/blood-mp/build/blood-mp";
 }
 ```
 
@@ -142,7 +147,8 @@ as `~/.config/mimeapps.list.hm-bak` on activation. To keep other associations, d
 under `xdg.mimeApps` as well, or leave `defaultForVideo = false` and manage associations
 yourself.
 
-For local development, point the module at a built checkout once:
+For local development, point the module at a built checkout once (both Home Manager and NixOS
+modules support this option):
 
 ```nix
 programs.blood-mp = {
@@ -151,10 +157,13 @@ programs.blood-mp = {
 };
 ```
 
-That installs a `blood-mp-dev` **command** that execs the checkout binary directly (it does not
-install a desktop entry). After the next `home-manager switch`, rebuild code with
-`scripts/dev build` and run `blood-mp-dev` (or `scripts/dev run`) without switching Home Manager
-again.
+When `devBinary` is set, `nix/dev-package.nix` builds a drop-in wrapper package instead of
+installing `cfg.package`. It keeps the normal `blood-mp` command and `blood-mp.desktop` ID
+(launchers, file associations and MIME handlers), but the wrapper execs the checkout binary
+directly; `blood-mp-dev` remains available as an alias. After the next Home Manager/NixOS switch,
+rebuild code with `scripts/dev build`; the next launch of `blood-mp`, the desktop launcher or a
+media file uses the new binary without another switch. The wrapper does not copy the binary, so
+the configured path must exist when the player is launched.
 
 ### Fast development loop (NixOS without reinstalling)
 
@@ -163,7 +172,7 @@ package or touches the system profile:
 
 ```sh
 scripts/dev build            # blood check + blood build -o build/blood-mp
-scripts/dev test             # blood check + blood lint + blood test (285 tests)
+scripts/dev test             # blood check + blood lint + blood test (289 tests)
 scripts/dev run film.mkv     # build and run build/blood-mp with arguments
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -175,8 +184,9 @@ desktop entry named **`blood-mp-dev.desktop`** (so it does not shadow the packag
 icon theme. `Exec` and `TryExec` point at the checkout's `build/blood-mp`, are quoted so checkout
 paths containing spaces work, and stay valid across `scripts/dev build` runs. Re-run it only if
 the checkout path moves or the desktop file template changes. `uninstall-desktop` removes the
-dev desktop entry and icon. Note that MIME defaults still refer to the packaged `blood-mp.desktop`
-ID; the dev entry is for launching by name, not for replacing packaged MIME associations.
+dev desktop entry and icon. This standalone helper is for non-Nix systems; its separate ID keeps
+MIME defaults on the packaged `blood-mp.desktop`. On NixOS/Home Manager use `devBinary` instead,
+which replaces the normal `blood-mp.desktop` entry as well.
 
 Alternatively stay in `nix develop` once and run `blood check`, `blood build -o build/blood-mp`
 and `./build/blood-mp` directly. Nix rebuilds are only needed when `flake.nix`/`nix/*` change, not
@@ -258,7 +268,7 @@ export BLOOD_CC=$(command -v clang)
 
 blood check
 blood lint
-blood test             # 285 tests
+blood test             # 289 tests
 mkdir -p build
 blood build -o build/blood-mp
 ./build/blood-mp
@@ -283,20 +293,77 @@ timeout 20 ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=dur
 Running with no arguments opens an idle window (`force-window=yes`); use a nested/headless
 compositor or `vo=null`/`ao=null` for automated checks.
 
+## macOS and Windows native builds
+
+The pinned Blood 0.0.26 toolchain has official macOS arm64 and Windows x86_64 release builds.
+`package.blood` selects the platform link settings automatically:
+
+- **macOS arm64 (macOS 15 or newer):** `macos: Link` links `-lmpv` with `-L/opt/homebrew/lib`
+  and an `/opt/homebrew/lib` rpath. Install Xcode Command Line Tools, Homebrew `mpv` and the
+  Blood 0.0.26 `macos-arm64` archive, then:
+
+  ```sh
+  brew install mpv
+  blood check
+  blood lint
+  blood test
+  blood build -o build/blood-mp
+  ./build/blood-mp --version
+  ./build/blood-mp --no-config --vo=null --ao=null 'av://lavfi:sine=duration:0.2'
+  scripts/release-macos.sh --binary build/blood-mp --version 0.2.0 --out dist
+  ```
+
+  The resulting `blood-mp-<version>-macos-arm64.tar.gz` contains `bin/blood-mp` and docs; users
+  still need `brew install mpv`. Config and resume positions live in
+  `~/Library/Application Support/blood-mp`. The release workflow (`macos-release`) runs the
+  same checks on `macos-15`.
+
+- **Windows x86_64 (Windows 10 or newer):** install LLVM (Clang + `lld-link.exe`), Visual Studio
+  Build Tools with the C++ desktop workload and a Windows 10/11 SDK, and extract the Blood 0.0.26
+  `windows-x86_64` archive (`bin/blood.exe` and `share/blood/std-store`). Get a libmpv dev
+  package (for example the pinned shinchiro `mpv-dev-x86_64` archive used in CI or MSYS2
+  `mingw-w64-x86_64-mpv`), then:
+
+  ```powershell
+  New-Item -ItemType Directory -Force -Path vendor\mpv, build | Out-Null
+  Copy-Item libmpv-2.dll vendor\mpv\libmpv-2.dll
+  # No .lib is shipped in mpv-dev; lld-link accepts the MinGW import library as mpv.lib.
+  Copy-Item libmpv.dll.a vendor\mpv\mpv.lib
+  Copy-Item libmpv-2.dll build\libmpv-2.dll
+  $env:PATH = "$PWD\vendor\mpv;$env:PATH"
+  blood check
+  blood lint
+  blood test
+  blood build -o build/blood-mp.exe
+  .\build\blood-mp.exe --version
+  .\build\blood-mp.exe --no-config --vo=null --ao=null 'av://lavfi:sine=duration:0.2'
+  pwsh -File scripts\release-windows.ps1 -Binary build\blood-mp.exe -Version 0.2.0 `
+    -LibMpv vendor\mpv\libmpv-2.dll -OutDir dist
+  ```
+
+  Cacheable native tests run with a scrubbed `PATH` (Windows system directories only), so the
+  ephemeral CI job also copies `libmpv-2.dll` to `%SystemRoot%\System32\libmpv-2.dll` before
+  `blood test`; for local test runs put the DLL in a system search directory or copy it beside
+  the test binary. The release zip contains `blood-mp.exe`, `libmpv-2.dll` beside it,
+  `README-windows.txt`, `README.md`, `CHANGELOG.md` and `LICENSE`. Config lives in
+  `%APPDATA%\blood-mp` and resume positions in `%LOCALAPPDATA%\blood-mp`; MPRIS is Linux-only.
+  The release workflow (`windows-release`) runs the same checks on `windows-2025`.
+
 ## Verification and release tooling
 
 ### Tests and sanitizers
 
-- `blood test` runs **285** colocated tests in `src/*_tests.blood`. Suites cover CLI, config, main helpers,
+- `blood test` runs **289** colocated tests in `src/*_tests.blood`. Suites cover CLI, config, main helpers,
   controller/layout/hit-testing, ASS, themes, overlay, input decoding, player integration,
   library (paths/URLs/natural sort/folders/M3U/resume), subtitles (parsing/sidecar/search/study),
   MPRIS wire protocol/dispatch (plus a private `dbus-daemon` integration test that skips when no
   daemon is available) and direct libmpv FFI.
-- ASan/UBSan sanitizer test runs pass locally where supported by the Blood toolchain; CI runs
-  the normal test suite (with test discovery and pass-count checks) in Linux, Nix and release
-  jobs.
-- Nix `checkPhase` runs `blood lint` + `blood test`; CI Linux runs `blood check`, `blood lint`
-  and `blood test`.
+- ASan/UBSan sanitizer test runs pass locally on Linux where supported by the Blood toolchain;
+  CI runs the normal test suite (with test discovery and pass-count checks) on Linux, Nix,
+  macOS arm64 and Windows x86_64, plus release jobs. macOS/Windows path and config tests are
+  platform-conditional; the MPRIS socketpair test skips on Windows.
+- Nix `checkPhase` runs `blood lint` + `blood test`; CI Linux/macOS/Windows run `blood check`,
+  `blood lint` and `blood test`, then build and smoke-run.
 
 ### Headless GUI smoke (`scripts/gui-smoke.sh`)
 
@@ -355,8 +422,11 @@ never committed. Environment: `BIN` (or first arg), `FFMPEG_BIN`, `COMPAT_TIMEOU
 
 ```sh
 blood build -o build/blood-mp
-scripts/release --binary build/blood-mp --version 0.1.0 --out dist --require-appimage
-(cd dist && sha256sum -c SHA256SUMS)
+scripts/release --binary build/blood-mp --version 0.2.0 --out dist --require-appimage   # Linux
+scripts/release-macos.sh --binary build/blood-mp --version 0.2.0 --out dist            # macOS arm64
+# Windows (PowerShell):
+pwsh -File scripts/release-windows.ps1 -Binary build/blood-mp.exe -Version 0.2.0 `
+  -LibMpv libmpv-2.dll -OutDir dist
 ```
 
 `scripts/release` builds (Linux x86_64 only):
@@ -373,13 +443,21 @@ scripts/release --binary build/blood-mp --version 0.1.0 --out dist --require-app
   override with `--appimagetool`/`APPIMAGETOOL`/`BLOOD_MP_APPIMAGETOOL`. Use `--no-appimage` to
   build only the tarball, `--require-appimage` to fail instead of skipping when AppImage tooling
   is unavailable.
-- `SHA256SUMS` — checksums for the produced artifacts.
+- `SHA256SUMS` — checksums for the produced Linux artifacts (the release publish job builds
+  one combined `SHA256SUMS` covering all platforms).
 
-`install.sh` installs the tarball release (not the AppImage): downloads
+`scripts/release-macos.sh` builds `blood-mp-<version>-macos-arm64.tar.gz` with
+`blood-mp-<version>/bin/blood-mp`, `README-macos.txt` and `share/doc/blood-mp/{LICENSE,README.md,CHANGELOG.md}`.
+`scripts/release-windows.ps1` builds `blood-mp-<version>-windows-x86_64.zip` with
+`blood-mp-<version>/blood-mp.exe`, `libmpv-2.dll`, `README-windows.txt`, `LICENSE`,
+`README.md` and `CHANGELOG.md`.
+
+`install.sh` installs the Linux tarball release (not the AppImage or macOS/Windows archives):
+downloads
 `blood-mp-<version>-x86_64-linux.tar.gz` and `SHA256SUMS` from GitHub Releases (or
 `BLOOD_MP_BASE_URL`/`BLOOD_MP_RELEASE_URL`), verifies SHA-256, extracts, and installs
 `$prefix/bin/blood-mp`, desktop entry (with `Exec`/`TryExec` rewritten to the installed path),
-icon and docs under `$prefix/share/doc/blood-mp`. Defaults: `--version 0.1.0`, `--prefix
+icon and docs under `$prefix/share/doc/blood-mp`. Defaults: `--version 0.2.0`, `--prefix
 $HOME/.local`; `XDG_DATA_HOME` (default `$HOME/.local/share`) for desktop/icon. Options:
 `--version`, `--prefix`, `--local-tarball`/`--file` with `--local-sha256sums`, `--uninstall`,
 `-h`/`--help`. It warns if neither `sha256sum` nor `shasum` is available (checksum verification
@@ -387,14 +465,15 @@ skipped) and reminds users that the tarball needs system `libmpv.so.2` and that 
 self-contained.
 
 The `release.yml` workflow is triggered by pushing a `v*` tag (or manual `workflow_dispatch`,
-which is a dry run and does not create a GitHub release). It resolves the version from
-`package.blood` and the tag/input, requires a matching `CHANGELOG.md` `## [<version>]` section,
-runs check/lint/test/build, validates scripts/desktop entry/AppRun, smoke-runs the binary,
-builds artifacts with `--require-appimage`, verifies `SHA256SUMS`, installs/uninstalls via
-`install.sh` in a temp prefix, tests the AppImage (`APPIMAGE_EXTRACT_AND_RUN=1` and
-`--appimage-extract-and-run`), extracts release notes from `CHANGELOG.md`, uploads workflow
-artifacts, and on a tag push creates the GitHub release with the tarball, AppImage and
-`SHA256SUMS`.
+which is a dry run and does not create a GitHub release). A `prepare` job resolves the version
+from `package.blood` and the tag/input and requires a matching `CHANGELOG.md` `## [<version>]`
+section. Three parallel jobs build and test the Linux x86_64 (tarball + AppImage, validates
+scripts/desktop entry/AppRun, install/uninstall via `install.sh`, AppImage tests), macOS arm64
+(tarball; `otool` libmpv check, extraction smoke) and Windows x86_64 (zip with bundled
+`libmpv-2.dll`; extraction smoke) artifacts. On a tag push, the `publish` job downloads all
+three artifact sets, verifies and combines them into one `SHA256SUMS`, extracts release notes
+from `CHANGELOG.md` and creates the GitHub release. Manual runs upload workflow artifacts from
+each platform without publishing.
 
 ### CI and workflows (`.github/workflows/`)
 
@@ -431,7 +510,10 @@ write` (already set).
 | `blood test` fails with `libmpv.so.2: cannot open shared object file` | The native test runner sanitizes `LD_LIBRARY_PATH`. Re-enter `nix develop` so `BLOOD_CC` points at the RPATH-injecting clang wrapper (`echo $BLOOD_CC` should end in `blood-mp-clang`), or ensure `libmpv.so.2` is in the default loader path. |
 | `blood: 0.0.25` or another version | `workspace.blood` pins `0.0.26`; make sure the 0.0.26 `blood` is first on `PATH` and matches `blood --version`. |
 | Blood compiler fails to start on NixOS | The prebuilt compiler needs the glibc loader it was built with; use the flake devShell / `nix/blood.nix` proot wrapper rather than running the tarball binary directly. |
-| Launcher still shows the packaged entry / dev entry missing | `scripts/dev install-desktop` installs `blood-mp-dev.desktop` (not `blood-mp.desktop`); check `$XDG_DATA_HOME/applications` (default `~/.local/share/applications`) and re-run after moving the checkout. |
+| Launcher still shows the packaged entry / dev entry missing | On NixOS/Home Manager set `programs.blood-mp.devBinary` (replaces `blood-mp`, `blood-mp.desktop` and MIME handlers) and switch once. Without Nix, `scripts/dev install-desktop` installs the separate `blood-mp-dev.desktop` ID; check `$XDG_DATA_HOME/applications` and re-run after moving the checkout. |
+| macOS tarball exits with a libmpv error | Install Homebrew mpv (`brew install mpv`); the binary links `libmpv` from `/opt/homebrew/lib`. |
+| Windows build cannot find `mpv` or `libmpv-2.dll` | Put `libmpv-2.dll` and the import library copied as `mpv.lib` in `vendor/mpv/` (see above), and keep `libmpv-2.dll` beside `blood-mp.exe` at runtime. |
+| Windows `blood test` fails with exit 53 / DLL not found | Cacheable native tests use a scrubbed `PATH`; copy `libmpv-2.dll` into a system search directory (CI copies it to `%SystemRoot%\System32`) or beside the test binary. |
 | Existing file associations disappeared after enabling Home Manager module | `defaultForVideo = true` makes Home Manager own `mimeapps.list`; an unmanaged previous file is at `~/.config/mimeapps.list.hm-bak`. Restore it or declare the associations under `xdg.mimeApps`. |
 | `mpv.conf` warning / CLI option ignored | blood-mp validates `mpv.conf` and ignores unsafe files; profiles/sections are ignored. Known CLI options override `mpv.conf`. Editing `mpv.conf` requires a restart. |
 | `input.conf` has no effect | `input.conf` is intentionally not loaded; blood-mp uses its own input sections (an ignore warning is printed at startup). |

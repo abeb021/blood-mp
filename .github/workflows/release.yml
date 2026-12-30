@@ -176,7 +176,7 @@ jobs:
   macos-release:
     name: macOS release (arm64)
     needs: prepare
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       BLOOD_NO_VERDICT_CACHE: "1"
