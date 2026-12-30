@@ -301,9 +301,12 @@ Typical pointer flow (implemented by the runtime):
 
 Auto-hide/visibility policy (`ui-visibility`): `auto` hides after `theme.hide_delay` unless a
 panel/prompt/resume/idle/error/paused/buffering/hover/drag is active; `always` stays visible
-until explicitly hidden; `never` only shows modal UI (panels/prompts/idle/error pill). Fresh
-activity clears an explicit hide. When `ui-fade=0`, `advance` snaps instead of animating.
-`State.draw` returns `""` whenever `!visible` or `fade <= 0`.
+until explicitly hidden; `never` only shows modal UI (panels/prompts/idle/error pill). File
+launches start with the controls hidden (`Session.start_loading`) until activity or a modal
+state wakes them, so the first frame does not send an unused overlay; the idle screen still
+shows when no media is loaded. Fresh activity clears an explicit hide. When `ui-fade=0`,
+`advance` snaps instead of animating. `State.draw` returns `""` whenever `!visible` or
+`fade <= 0`.
 
 ## Drawing
 

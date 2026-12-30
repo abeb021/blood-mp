@@ -1448,6 +1448,12 @@ pub struct Session {
     pub sub_visible: bool = true
     /// True once at least one file finished loading.
     pub loaded_any: bool = false
+    /// True for a session launched with media inputs: controls start hidden
+    /// until user activity or modal state wakes them, so the first file load
+    /// does not flash the idle card or draw an unused overlay.
+    pub startup_hidden: bool = false
+    /// True once a `mouse-pos` property event has been observed.
+    pub mouse_seen: bool = false
     /// Last non-fatal error (e.g. failed command), if any.
     pub last_error: str = ""
     /// Touch points for two-finger pinch zoom (touchscreen).
@@ -1533,6 +1539,16 @@ pub fn Session.new(theme: look.Theme, now_ns: u64) -> Session {
     s.state.idle = true
     s.last_activity_ns = now_ns
     s
+}
+
+/// Prepare a session launched with media inputs: skip the idle screen and
+/// start with the controls hidden until the first activity (or a modal state
+/// such as pause, buffering, resume prompt or error) wakes them.
+pub fn Session.start_loading(mut s: Session) {
+    s.startup_hidden = true
+    s.state.idle = false
+    s.state.hide()
+    s.last_activity_ns = 0
 }
 
 /// Configure runtime features from the parsed startup config. Safe to call on
@@ -1679,6 +1695,7 @@ pub fn mpris_should_inhibit(s: Session) -> bool {
 pub fn Session.touch(mut s: Session, now_ns: u64) {
     s.last_activity_ns = now_ns
     s.hidden_by_user = false
+    s.startup_hidden = false
 }
 
 /// Mark rendered state as changed and require an immediate draw.
@@ -1842,6 +1859,9 @@ pub fn Session.want_visible(s: Session, now_ns: u64) -> bool {
     }
     if controls_active(s) {
         return true
+    }
+    if s.startup_hidden {
+        return false
     }
     let delay_ns = hide_delay_ns(s)
     let since = if now_ns >= s.last_activity_ns { now_ns - s.last_activity_ns } else { 0 }
@@ -2242,7 +2262,7 @@ pub fn Session.process_media_path(mut s: Session, path: str, now_ns: u64) needs 
     s.state.study_loop_line = false
     s.state.resume_prompt = false
     s.load_media_cues(path)
-    s.touch(now_ns)
+    if !s.startup_hidden { s.touch(now_ns) }
     s.mark_dirty()
 }
 
@@ -2430,11 +2450,27 @@ pub fn Session.handle_text(mut s: Session, token: u64, value: str, now_ns: u64) 
         return
     }
     if token == TOK_MOUSE_POS {
+        let first_mouse_sample = !s.mouse_seen
+        s.mouse_seen = true
+        let was_x = s.state.x
+        let was_y = s.state.y
+        let was_hovered = s.state.hovered
         match input.parse_mouse_pos(value) {
             .Some(m) => {
                 // Moving/entering the pointer over the window is activity and
                 // wakes hidden controls (including after an explicit hide).
-                if m.hovered && m.x >= 0.0 && m.y >= 0.0 {
+                // A freshly started file ignores the initial property snapshot
+                // and window-map enter until the pointer moves while already
+                // over the window, so launching under a stationary pointer
+                // does not draw an idle overlay.
+                let valid = m.hovered && m.x >= 0.0 && m.y >= 0.0
+                let moved = m.x != was_x || m.y != was_y
+                let wake = valid && if s.startup_hidden {
+                    !first_mouse_sample && was_hovered && moved
+                } else {
+                    true
+                }
+                if wake {
                     s.touch(now_ns)
                 }
             }
@@ -3384,6 +3420,8 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
         .Loaded => {
             s.loaded_any = true
             s.state.idle = false
+            let keep_hidden = s.startup_hidden
+            s.startup_hidden = false
             match mpv.Player.get_property(p, "path") {
                 .Some(raw) => {
                     if s.note_media_path(raw) {
@@ -3410,7 +3448,13 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             }
             sync_secondary_after_tracks(mut s, p)
             s.maybe_prompt_resume(p, now_ns)
-            s.touch(now_ns)
+            if keep_hidden {
+                s.startup_hidden = true
+                s.state.hide()
+                s.last_activity_ns = 0
+            } else {
+                s.touch(now_ns)
+            }
             s.mark_dirty()
             Flow.Continue
         }
@@ -3480,7 +3524,9 @@ priv fn sync_overlay(mut s: Session, p: mpv.Player, now_ns: u64) needs { mpv.Lib
 /// wait at `MPRIS_WAIT_SECONDS` so media keys respond promptly.
 pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     let start = std.sys.Clock.now()
-    s.last_activity_ns = start
+    if !s.startup_hidden {
+        s.last_activity_ns = start
+    }
     if s.config_path is .Some(_) && s.last_config_check_ns == 0 {
         s.last_config_check_ns = start
     }

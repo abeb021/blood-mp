@@ -291,6 +291,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         defer mpv.Player.close(move p)
         let now = std.sys.Clock.now()
         let session = player.Session.new(theme, now)
+        if cli.inputs_raw.len() > 0 {
+            player.Session.start_loading(mut session)
+        }
         player.Session.configure(mut session, cfg, config_text, config_path, resume_path, home)
         // Best-effort MPRIS: no session bus leaves the player fully functional.
         let _ = player.Session.attach_mpris(mut session)

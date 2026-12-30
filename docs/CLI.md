@@ -228,7 +228,7 @@ These `config.conf` keys are interpreted/applied by the player:
 | `ui-hide-delay` | Seconds without activity before controls hide; finite values `>= 0` are clamped to `0..3600`. |
 | `ui-fade` | Fade duration in seconds; finite values `>= 0` are clamped to `0..10`; `0` disables fade animation (the controller snaps). |
 | `ui-font` | Body font family; trimmed non-empty strings only (mono font stays `Noto Sans Mono`). |
-| `ui-visibility` | `auto` (default), `always` (visible until explicitly hidden), `never` (only modal UI: panels/prompts/idle/error pill show). Unknown values -> `auto`. |
+| `ui-visibility` | `auto` (default; starts hidden when opening media, then wakes on activity and hides after the delay), `always` (visible until explicitly hidden), `never` (only modal UI: panels/prompts/idle/error pill show). Unknown values -> `auto`. |
 | `ui-hide-previous`, `ui-hide-next`, `ui-hide-volume` | Boolean (`yes/no`, `true/false`, `on/off`, `1/0`, case-insensitive); default `no`; hide those bar controls. |
 | `sub-font-size` | Subtitle font size, finite values clamped `0..200`; `0` resets to mpv's default (38). |
 | `sub-background` | Boolean; `yes` sets mpv `sub-back-color=#000000B8` + `sub-border-style=background-box`; `no` sets transparent background + `outline-and-shadow`. |

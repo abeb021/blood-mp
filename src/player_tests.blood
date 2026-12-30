@@ -827,6 +827,22 @@ test "player: session dirty tracking and time-only throttle" {
     sess.mark_synced(base + 4)
     sess.handle_unset(TOK_TIME_POS)
     assert sess.render_dirty && sess.render_urgent
+
+    // File-launched sessions start hidden without the idle screen; the first
+    // pointer snapshot/window-map enter does not wake them, real motion does.
+    let loading = Session.new(look.Theme {}, base)
+    loading.start_loading()
+    assert loading.startup_hidden && !loading.state.idle && !loading.state.shown()
+    assert !loading.want_visible(base)
+    loading.handle_text(TOK_MOUSE_POS, "{\"x\":10,\"y\":10,\"hover\":true}", base + 1)
+    assert loading.startup_hidden && !loading.want_visible(base + 1)
+    loading.handle_text(TOK_MOUSE_POS, "{\"x\":20,\"y\":10,\"hover\":true}", base + 2)
+    assert !loading.startup_hidden && loading.want_visible(base + 2)
+    // Explicit visibility=always still shows immediately.
+    let always = Session.new(look.Theme {}, base)
+    always.state.visibility = "always"
+    always.start_loading()
+    assert always.want_visible(base)
 }
 
 test "player: pointer moves dirty only when hovered output can change" {

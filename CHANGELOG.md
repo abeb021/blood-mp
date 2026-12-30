@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Lower memory for file playback:** launching media now starts with the controller overlay
+  hidden (`Session.start_loading`), skipping the idle-card flash and unused initial
+  `osd-overlay` send until real pointer/key activity or a modal state (pause, buffering, resume
+  prompt, panels, error pill) wakes the UI; `ui-visibility=always` still shows it immediately
+  and the idle screen is unchanged when no media is loaded. mpv's full-frame OSD draw cache
+  is no longer allocated just from a passive launch, removing the ~11 MB playing PSS gap.
 - **Title merged into the bottom bar:** the media title is now plain centered text in the row
   directly under the seek row inside the bottom controller bar instead of a floating chip above
   the video (so it never covers video credits, subtitles or overlays). `bar_height` defaults to

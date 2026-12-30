@@ -450,7 +450,7 @@ with `--config-dir <DIR>` or disable config files with `--no-config`.
 | `ui-hide-delay` | Seconds without activity before controls hide (0–3600) |
 | `ui-fade` | Fade seconds (0–10; `0` disables fade animation) |
 | `ui-font` | Body font family (non-empty; mono font stays `Noto Sans Mono`) |
-| `ui-visibility` | `auto` (default), `always` (stay visible until explicitly hidden), `never` (only panels, prompts, idle screen and error pill show) |
+| `ui-visibility` | `auto` (default; starts hidden when opening media, wakes on activity and hides after the delay), `always` (stay visible until explicitly hidden), `never` (only panels, prompts, idle screen and error pill show) |
 | `ui-hide-previous` / `ui-hide-next` / `ui-hide-volume` | `yes`/`no` (default `no`) to hide those bar controls |
 | `sub-font-size` | Subtitle font size 0–200 (`0` = Default) |
 | `sub-background` | `yes`/`no`: background box vs outline-and-shadow |

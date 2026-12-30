@@ -151,8 +151,8 @@ playlist rows at 2000 entries with labels capped at 1024 bytes, track labels cap
 Media path handling: `TOK_PATH` sets `media_pending` when the path changes; `Loaded` reads mpv's
 `path` property directly and compares against `Session.media_path`; `process_media_path` resets
 study state/loop, clears the resume prompt, loads sidecar cues for the new path, touches activity
-and marks the UI dirty. `Loaded` also clears idle, syncs secondary subtitles, checks the resume
-prompt, and marks urgent redraw.
+(unless the session is still startup-hidden) and marks the UI dirty. `Loaded` also clears idle,
+syncs secondary subtitles, checks the resume prompt, and marks urgent redraw.
 
 ### Touch and zoom
 
@@ -352,7 +352,10 @@ Errors go through `Session.last_error` / `State.error` (error pill) and stderr o
   exists it sets `no` and returns `No second subtitle track`, which becomes `last_error`/error
   pill until cleared. Sync runs after track-list changes, subtitle picks, settings changes,
   config reload and `Loaded`.
-- **Idle:** `Session.new` starts with `state.idle = true` (no inputs). `Loaded` clears idle;
+- **Idle:** `Session.new` starts with `state.idle = true` (no inputs). When CLI media inputs are
+  supplied, `main` calls `Session.start_loading`: it clears idle, hides the controls, and marks
+  `startup_hidden` so the first file load does not flash the idle card or send an overlay before
+  any input; `Loaded` keeps that state until real activity or a modal state wakes it, and
   `Ended(Finished)` sets idle again only when there is no next playlist entry. In the idle state
   the controller shows a centered card (no bar), empty-video clicks do not toggle pause, and the
   `Open…` button/`o` opens the prompt. Idle is always modal (kept visible independent of
@@ -437,8 +440,8 @@ In short: `Space`/`k` pause, arrows seek/volume or panel navigation depending on
 ### Event loop, visibility and rendering
 
 `run(p, mut session)` uses `std.sys.Clock.now()` for monotonic time. Setup: seed
-`last_activity_ns`, set `last_config_check_ns` when a config path exists, load the resume store
-if available, prime the overlay, then loop:
+`last_activity_ns` (unless startup-hidden), set `last_config_check_ns` when a config path exists,
+load the resume store if available, prime the overlay, then loop:
 
 1. Compute `now`/`dt`; call `maybe_reload_config`, `save_resume(now, false)`, `enforce_loop`.
 2. Compute `want_visible = Session.want_visible(now)`:
@@ -448,7 +451,9 @@ if available, prime the overlay, then loop:
    - `ui-visibility=always` -> visible unless explicitly hidden;
    - `auto` (default): visible while a panel/prompt/resume/idle is open, a drag is held, pointer
      hovers a control, paused, buffering, or an error pill is shown; otherwise visible for
-     `theme.hide_delay` seconds after the last activity.
+     `theme.hide_delay` seconds after the last activity. A file-launched session starts hidden
+     (`startup_hidden`) until activity or one of those modal/active states wakes it; `touch`
+     clears the flag.
 3. `Session.advance(dt, want_visible)` animates `state.fade` (`ui-fade=0` snaps), marking dirty
    only when visibility/fade changes.
 4. `sync_overlay`: skip when not dirty; skip drawing when hidden and already cleared; draw/send
@@ -466,7 +471,10 @@ if available, prime the overlay, then loop:
    - `.Unset`: state/intercept mapping (media-title -> window title; track-list -> sync
      secondary; touch/path/sub fields reset appropriately); flush pinch.
    - `.Loaded`: mark `loaded_any`, clear idle, read `path` and process new path (or close study on
-     same-path reload), sync secondary, maybe prompt resume, touch and mark dirty.
+     same-path reload), sync secondary, maybe prompt resume; touch and mark dirty unless the first
+     load must stay startup-hidden. A `mouse-pos` update wakes hidden controls on movement; the
+     initial property snapshot and window-map enter do not wake a startup-hidden session until
+     the pointer moves while already over the window or hovers a control.
    - `.Seeked`: touch activity, mark dirty. `.PlaybackRestart`: no-op.
    - `.Ended(Failed(msg))`: save resume forced, set `last_error`/pill `Playback error: <msg>`;
      continue with the next playlist entry if one exists (`has_playlist_entry`), else end with
