@@ -28,7 +28,7 @@ nix develop
 blood check
 blood lint
 blood test             # 289 tests
-blood build -o build/blood-mp
+scripts/dev build     # optimized release build -> build/blood-mp
 ./build/blood-mp
 
 # Or from any shell: enter the dev shell for the toolchain only, then build/run
@@ -427,7 +427,7 @@ plus optional guardrails `BENCH_MAX_STARTUP_MS`, `BENCH_MAX_IDLE_PSS_MB` and
 
 ### Binary size guardrail (`scripts/check-size.sh`)
 
-`scripts/check-size.sh [BINARY]` prints the built binary size against the default 1.5 MiB
+`scripts/check-size.sh [BINARY]` prints the built binary size against the default 800 KiB
 budget (`BLOOD_MP_MAX_BYTES` or `--max-bytes` overrides it), plus a largest-first ELF section
 breakdown when binutils `size -A` is available. It exits 1 when over budget and is run in Linux
 CI and the Linux release job on `build/blood-mp`. Baseline and current section shares are

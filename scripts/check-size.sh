@@ -7,7 +7,7 @@
 # Options:
 #   --binary PATH        Binary to check (default: <repo>/build/blood-mp)
 #   --max-bytes N        Maximum allowed file size in bytes (default: BLOOD_MP_MAX_BYTES
-#                        or 1572864, i.e. 1.5 MiB)
+#                        or 819200, i.e. 800 KiB)
 #   -h, --help           Show this help
 #
 # Exits 0 when the binary is within budget, 1 when it exceeds the budget, and 2 for
@@ -18,7 +18,7 @@ set -euo pipefail
 CDPATH=''
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 
-DEFAULT_MAX_BYTES=1572864
+DEFAULT_MAX_BYTES=819200
 
 usage() {
   cat <<'EOF'
@@ -30,7 +30,7 @@ the binary exceeds the size budget.
 Options:
   --binary PATH        Binary to check (default: build/blood-mp)
   --max-bytes N        Maximum allowed file size in bytes
-                       (default: BLOOD_MP_MAX_BYTES or 1572864 bytes = 1.5 MiB)
+                       (default: BLOOD_MP_MAX_BYTES or 819200 bytes = 800 KiB)
   -h, --help           Show this help
 
 Exit codes: 0 within budget, 1 over budget, 2 invalid arguments or unreadable binary.

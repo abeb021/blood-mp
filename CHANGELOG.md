@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optimization pass (startup, memory, binary size, allocations):**
+  - **Binary size:** release/Nix/CI builds now use
+    `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
+    `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
+    The stripped Linux x86_64 ELF shrinks from **1,309,064 to 676,448 bytes (−48.4%)**
+    (Nix generic CPU LTO build 704,608 bytes, non-LTO fallback 743,664 bytes); the release
+    tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
+  - **Startup:** media `loadfile` is issued before deferred observations and input-section setup;
+    the text input section is defined on demand; sidecar subtitle scanning and resume-store
+    loading are deferred until needed; file-launched sessions start with the overlay hidden
+    until interaction, pause or a modal state. Blood-side startup work is only ~4–5 ms of the
+    ~100 ms first-frame path (most is dynamic loading of libmpv/FFmpeg/libass and the mpv/X11
+    pipeline).
+  - **Memory:** passive playback no longer allocates mpv's full-frame OSD draw cache
+    (~8.3 MB) or libass frame bitmaps at launch; the overlay is created on first pointer/key
+    interaction, pause, buffering, resume prompt, panel or error. Measured playing PSS dropped
+    ~18 MB in the paired 3-run capture, with playing RSS ~17 MB lower while watching; idle
+    memory is unchanged or slightly lower.
+  - **Allocations/refactoring:** controller/ASS draw builds into pre-sized byte buffers
+    directly (2 allocations per main controls frame instead of 354; ~8.6× fewer bytes; mouse-pos
+    handling 200→1 allocations per 100 events), zero-copy overlay sync, allocation-free
+    color/flag/hex parsing, borrowed-byte JSON property parsing, single-pass layout/theme work,
+    deduplicated MPRIS/player/controller/library helpers and removed dead code. ASS payload
+    output is byte-for-byte unchanged and all 289 tests pass.
+  - **Guardrails:** `scripts/check-size.sh` enforces an **800 KiB** binary budget and prints an
+    ELF section breakdown; `scripts/cli-checks.sh` covers CLI/config path edge cases;
+    `scripts/bench-video.sh` accepts optional startup/idle-PSS/playing-PSS thresholds; CI and
+    release workflows run the size budget and headless checks.
+
 - `scripts/bench-video.sh`, a Performance table in `README.md` (real 1080p60 playback versus
   default `mpv` with its OSC/scripts frontend) and the full real-video section in
   `docs/BENCHMARKS.md`:
@@ -16,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and playing PSS/RSS, CPU on one core, dropped frames, FPS, threads and process count, with
   methodology and caveats. The launch film's performance act uses these numbers.
 - **Optimization guardrails:** `scripts/check-size.sh` reports binary size, budget usage and
-  ELF section sizes (largest first) and enforces a default 1.5 MiB budget in Linux CI and the
+  ELF section sizes (largest first) and enforces a default 800 KiB budget in Linux CI and the
   Linux release job; `scripts/bench-video.sh` accepts optional `BENCH_MAX_STARTUP_MS`,
   `BENCH_MAX_IDLE_PSS_MB` and `BENCH_MAX_PLAY_PSS_MB` thresholds without changing measurement
   semantics. Usage, baseline size and section shares are documented in `docs/BENCHMARKS.md` and

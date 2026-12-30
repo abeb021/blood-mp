@@ -1,8 +1,8 @@
 # blood-mp
 
-**Blood Media Player** — a fast, native media player for Linux, macOS and Windows written in
-**Blood**, with playback powered by **mpv/libmpv** (with **FFmpeg** codecs and **libass** subtitle
-rendering).
+**Blood Media Player** — a fast, tiny native media player for Linux, macOS and Windows written
+in **Blood**, with playback powered by **mpv/libmpv** (with **FFmpeg** codecs and **libass**
+subtitle rendering). One ~0.7 MB binary, one process.
 
 > **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
@@ -14,28 +14,33 @@ players: `mpv` 0.42.0 runs with its default OSC/scripts frontend, and blood-mp r
 ASS controller overlay and event loop on the same libmpv/FFmpeg/libass engine. Methodology
 and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
-| Metric | blood-mp 0.2.0 | mpv 0.42.0 default | Change vs mpv |
+| Metric | blood-mp 0.2.0+ | mpv 0.42.0 default | Change vs mpv |
 |---|---:|---:|---:|
-| Startup to first frame | 107.3 ms | 98.2 ms | +9.1 ms |
-| Idle PSS (10 s window) | 48.6 MB | 48.5 MB | +0.1 MB (same) |
-| Idle RSS (10 s window) | 76.0 MB | 76.7 MB | −0.7 MB |
+| Startup to first frame | 99.9 ms | 113.5 ms | −13.6 ms (faster) |
+| Idle PSS (10 s window) | 44.7 MB | 51.0 MB | −6.3 MB |
+| Idle RSS (10 s window) | 75.8 MB | 76.6 MB | −0.8 MB |
 | Idle CPU, one core, 10 s window | 0.00% (<0.1%) | 0.00% (<0.1%) | same (<0.1%) |
-| Playing PSS, 1080p60 (median) | 130.3 MB | 119.1 MB | +11.2 MB (ASS overlay) |
-| Playing PSS, 1080p60 (peak) | 138.9 MB | 125.0 MB | +13.9 MB |
-| Playing CPU, one core | 152.9% | 154.8% | −1.9 pp (same) |
+| Playing PSS, 1080p60 (median) | 120.4 MB | 117.7 MB | +2.7 MB (within variance) |
+| Playing PSS, 1080p60 (peak) | 128.6 MB | 131.5 MB | −2.9 MB |
+| Playing RSS (median) | 149.0 MB | 153.1 MB | −4.1 MB |
+| Playing CPU, one core | 108.7% | 106.7% | +2.0 pp (same) |
 | Video frames dropped (10 s) | 0 | 0 | same |
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
+| Frontend binary | 0.68 MB (676 KB) | — | −48% vs previous 1.31 MB build |
 
-> **107 ms to first frame · 49 MB idle · <0.1% idle CPU · 130 MB playing 1080p60 · 0 dropped frames · 1 process.**
+> **100 ms to first frame · 45 MB idle · <0.1% idle CPU · 120 MB playing 1080p60 · 0 dropped frames · 1 process · 0.68 MB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
-Against default `mpv`, blood-mp starts within 9 ms, matches idle memory and idle CPU, keeps the
-same playing CPU within noise, and still uses one process. While playing 1080p60 the live
-full-screen ASS controller adds about **11 MB PSS** (14 MB peak) over mpv's OSC — that is the
-real cost of the Blood overlay, not a throughput penalty: both hold 60 fps with zero dropped
-frames. Single-host numbers on a shared Intel i5-12450H host; X11 software video output is
+Blood-mp starts faster than default `mpv`, uses less idle memory and less playing RSS, keeps
+playing CPU and frame timing at parity, and stays in one process. Passive playback does not
+allocate the full-frame ASS overlay cache until the pointer, keyboard, pause or a panel asks
+for the controller (saving ~15 MB RSS while watching); the controller redraw is also leaner
+(2 heap allocations per main controls frame, down from 354). The release build uses `-Oz`
+full LTO with blame stripping, cutting the ELF in half without hurting startup — the executable
+is only ~0.7 MB, and dynamic startup is dominated by loading the shared libmpv/FFmpeg/libass
+libraries. Single-host numbers on a shared Intel i5-12450H host; X11 software video output is
 used for headless reproducibility (no GPU/Wayland `gpu-next` claim). See
 [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) to reproduce with `scripts/bench-video.sh`.
 
@@ -169,7 +174,8 @@ See [`docs/SETUP.md`](docs/SETUP.md) for platform packages and manual toolchain 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
 blood check && blood lint && blood test   # 289 tests
-blood build -o build/blood-mp
+scripts/dev build     # optimized release build -> build/blood-mp (~0.68 MB)
+# or: blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
 
 nix build              # -> result/bin/blood-mp (RPATH to libmpv.so.2) + desktop entry/icon
 ./result/bin/blood-mp
@@ -198,7 +204,7 @@ Home Manager or NixOS switch. `blood-mp-dev` stays available as an alias.
 ### Fast development loop (no Nix rebuild per change)
 
 ```sh
-scripts/dev build            # blood check + blood build -> build/blood-mp
+scripts/dev build            # blood check + optimized release build -> build/blood-mp
 scripts/dev test             # blood check + lint + tests (289)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
