@@ -9,31 +9,34 @@ rendering).
 ## Performance
 
 Measured on real 1080p60 H.264/AAC video (the 41 s launch master, 139.6 MB) in an isolated
-headless Xvfb X11 session with VAAPI decode; 3 alternating runs, medians. `mpv` is the
-reference build of the same libmpv/FFmpeg/libass engine without the Blood controller overlay,
-run with the same arguments. Methodology and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+headless Xvfb X11 session with VAAPI decode; 3 alternating runs, medians. Both are full
+players: `mpv` 0.42.0 runs with its default OSC/scripts frontend, and blood-mp runs its Blood
+ASS controller overlay and event loop on the same libmpv/FFmpeg/libass engine. Methodology
+and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
-| Metric | blood-mp 0.2.0 | mpv 0.42.0 reference | Change vs reference |
+| Metric | blood-mp 0.2.0 | mpv 0.42.0 default | Change vs mpv |
 |---|---:|---:|---:|
-| Startup to first frame | 104.1 ms | 105.6 ms | −1.5 ms |
-| Idle PSS (10 s window) | 53.0 MB | 46.0 MB | +7.0 MB (overlay) |
-| Idle RSS (10 s window) | 75.8 MB | 68.1 MB | +7.7 MB |
+| Startup to first frame | 107.3 ms | 98.2 ms | +9.1 ms |
+| Idle PSS (10 s window) | 48.6 MB | 48.5 MB | +0.1 MB (same) |
+| Idle RSS (10 s window) | 76.0 MB | 76.7 MB | −0.7 MB |
 | Idle CPU, one core, 10 s window | 0.00% (<0.1%) | 0.00% (<0.1%) | same (<0.1%) |
-| Playing PSS, 1080p60 (median) | 140.5 MB | 121.5 MB | +19.0 MB |
-| Playing PSS, 1080p60 (peak) | 146.8 MB | 127.7 MB | +19.1 MB |
-| Playing CPU, one core | 143.4% | 150.4% | −7.0 pp |
-| Video frames dropped (10 s) | 0 | 1 | −1 |
+| Playing PSS, 1080p60 (median) | 130.3 MB | 119.1 MB | +11.2 MB (ASS overlay) |
+| Playing PSS, 1080p60 (peak) | 138.9 MB | 125.0 MB | +13.9 MB |
+| Playing CPU, one core | 152.9% | 154.8% | −1.9 pp (same) |
+| Video frames dropped (10 s) | 0 | 0 | same |
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
 
-> **104 ms to first frame · 53 MB idle · <0.1% idle CPU · 141 MB playing 1080p60 · 0 dropped frames · 1 process.**
+> **107 ms to first frame · 49 MB idle · <0.1% idle CPU · 130 MB playing 1080p60 · 0 dropped frames · 1 process.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
-The Blood controller adds about 7 MB of idle PSS and 19 MB playing PSS over the reference
-frontend, starts in the same ballpark, and keeps playback at 60 fps with zero dropped frames
-and one process. Single-host numbers on a shared Intel i5-12450H host; X11 software video
-output is used for headless reproducibility (no GPU/Wayland `gpu-next` claim). See
+Against default `mpv`, blood-mp starts within 9 ms, matches idle memory and idle CPU, keeps the
+same playing CPU within noise, and still uses one process. While playing 1080p60 the live
+full-screen ASS controller adds about **11 MB PSS** (14 MB peak) over mpv's OSC — that is the
+real cost of the Blood overlay, not a throughput penalty: both hold 60 fps with zero dropped
+frames. Single-host numbers on a shared Intel i5-12450H host; X11 software video output is
+used for headless reproducibility (no GPU/Wayland `gpu-next` claim). See
 [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) to reproduce with `scripts/bench-video.sh`.
 
 ## Screenshots

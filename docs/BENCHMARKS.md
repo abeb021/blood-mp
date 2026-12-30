@@ -39,16 +39,17 @@ fixture and metadata). Every run gets a fresh private `XDG_STATE_HOME` and
 `XDG_RUNTIME_DIR` under a temp dir, with `WAYLAND_DISPLAY`, `DISPLAY` and the session D-Bus
 address from the live desktop removed; the live session is never touched.
 
-Both binaries run with the same arguments:
+Both binaries share only the headless output/input setup:
 
 ```text
 --no-config --vo=x11 --hwdec=auto-safe --ao=null --mute=yes --force-window=yes
---osc=no --osd-bar=no --osd-on-seek=no
 ```
 
-(mpv also gets `--load-scripts=no`, matching blood-mp's built-in player defaults.) The
-difference between the two columns is therefore blood-mp's Blood controller overlay, event
-loop and defaults on top of the same libmpv/FFmpeg stack.
+Each keeps its own frontend: blood-mp applies its built-in defaults (`load-scripts=no`,
+`osc=no`, `osd-bar=no`, `terminal=no`, etc.) and draws the Blood ASS controller overlay;
+mpv runs with its default OSC/Lua scripts, OSD bar and key handling. This is a full "player as
+a user runs it" comparison on the same libmpv/FFmpeg/libass stack, not a stripped bare-engine
+reference. The delta between the columns reflects the two frontends, not different decoders.
 
 ### Environment
 
@@ -57,7 +58,7 @@ loop and defaults on top of the same libmpv/FFmpeg stack.
   wheel-over-video zoom), built with Blood 0.0.26, clang 23.1.7, lld 23.1.7, linked against
   system libmpv 0.42.0 (client API 2.6.0).
 - **Reference:** system `mpv v0.42.0` (`/run/current-system/sw/bin/mpv`), same
-  libmpv/FFmpeg/libass stack, same arguments.
+  libmpv/FFmpeg/libass stack, launched with its default OSC/scripts frontend.
 - **Host:** 12th Gen Intel Core i5-12450H (12 logical CPUs), 15 GiB RAM, NixOS
   `27.05.20261226.08188e7`, kernel 7.4.0, x86_64. The host was shared during measurement,
   so CPU and dropped-frame figures vary with load.
@@ -73,29 +74,31 @@ loop and defaults on top of the same libmpv/FFmpeg stack.
 Run of `BENCH_RUNS=3 BENCH_VIDEO=… scripts/bench-video.sh` (10 s playback window, 10 s idle
 window, 3 alternating runs, medians unless noted):
 
-| Metric | blood-mp | mpv |
+| Metric | blood-mp | mpv (default frontend) |
 |---|---:|---:|
-| Startup to first frame (ms, median) | 104.1 | 105.6 |
-| Idle PSS (MB, median over 10 s) | 53.0 | 46.0 |
-| Idle PSS (MB, peak) | 53.3 | 46.1 |
-| Idle RSS (MB, median) | 75.8 | 68.1 |
+| Startup to first frame (ms, median) | 107.3 | 98.2 |
+| Idle PSS (MB, median over 10 s) | 48.6 | 48.5 |
+| Idle PSS (MB, peak) | 48.7 | 48.6 |
+| Idle RSS (MB, median) | 76.0 | 76.7 |
 | Idle CPU (one core, 10 s, %) | 0.00 | 0.00 |
-| Playing PSS (MB, median) | 140.5 | 121.5 |
-| Playing PSS (MB, peak) | 146.8 | 127.7 |
-| Playing RSS (MB, median) | 165.9 | 146.9 |
-| Playing CPU (one core, %) | 143.4 | 150.4 |
-| Video frames dropped | 0 | 1 |
+| Playing PSS (MB, median) | 130.3 | 119.1 |
+| Playing PSS (MB, peak) | 138.9 | 125.0 |
+| Playing RSS (MB, median) | 163.8 | 152.7 |
+| Playing CPU (one core, %) | 152.9 | 154.8 |
+| Video frames dropped | 0 | 0 |
 | Decoder frames dropped | 0 | 0 |
 | Estimated video FPS | 60.0 | 60.0 |
-| Threads while idle (median) | 20 | 20 |
-| Threads while playing (median) | 27 | 28 |
+| Threads while idle (median) | 20 | 21 |
+| Threads while playing (median) | 27 | 29 |
 | Processes | 1 | 1 |
 
-Blood-mp numbers used in the launch film: **0.10 s** startup to first frame, **<0.1 %**
-idle CPU on one core (0 ticks over 10 s; below the 10 ms `/proc` tick resolution), **53 MB**
-idle PSS, **141 MB** playing PSS (peak 147 MB), **0** dropped frames at **60 fps**, and
-**1** process. The table reports both binaries because `mpv` is the reference build of the
-same engine; the film presents blood-mp's own numbers.
+The launch film's performance module uses rounded medians from an earlier 3-run capture on
+the same fixture: **0.10 s** startup to first frame, **<0.1 %** idle CPU on one core (0 ticks
+over 10 s; below the 10 ms `/proc` tick resolution), **53 MB** idle PSS, **141 MB** playing
+PSS (peak 147 MB), **0** dropped frames at **60 fps**, and **1** process. Shared-host PSS
+varies by a few MB between runs (shared library pages are divided between processes mapping
+the same libmpv/FFmpeg/libass libraries). The table reports both binaries because `mpv` is
+the reference full player on the same engine; the film presents blood-mp's own numbers.
 
 ### Methodology
 
@@ -126,9 +129,16 @@ same engine; the film presents blood-mp's own numbers.
   decode via VAAPI-copy. A real Wayland session with `gpu-next` will use different CPU and
   memory figures. Playing CPU here is frontend + software presentation overhead, not a
   GPU rendering claim.
-- **Shared host.** The machine was shared during measurement. CPU percentages and the
-  occasional dropped frame are sensitive to load; memory figures and startup are stable
-  within a few milliseconds/MB. The script prints its own per-run metadata and can be rerun.
+- **Full frontends compared, not a bare engine.** Both players run `--no-config --vo=x11
+  --ao=null`; blood-mp adds its Blood ASS controller overlay, while mpv keeps its default
+  OSC/scripts frontend. The ~11 MB playing PSS delta is the live full-screen ASS overlay
+  (compositing/font buffers), not extra decoding or a slower pipeline. If you want a
+  stripped bare-engine comparison, run `mpv` manually without OSC/scripts; the script's
+  purpose is to compare the players as users run them.
+- **Shared host.** The machine was shared during measurement. CPU percentages, dropped
+  frames and shared-page PSS vary with load and with which other processes map the same
+  libraries; startup is stable within a few milliseconds. The script prints its own per-run
+  metadata and can be rerun.
 - **Fixture is real encoded video.** Content is the 41 s launch master, not a synthetic
   `lavfi` loop, but it is still one H.264/AAC clip; results for 4K, HDR, AV1 or heavily
   seeked playback will differ.

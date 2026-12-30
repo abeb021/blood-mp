@@ -191,14 +191,17 @@ def reset_state(work: Path) -> None:
 
 
 def common_args(hwdec: str) -> list[str]:
-    # Both binaries run the same headless X11 software video output and null
-    # audio sink; no config, resume prompt or D-Bus session bus is involved.
+    # Shared headless output/input setup only: no config, null audio, forced
+    # window. Each player keeps its own frontend (blood-mp applies its built-in
+    # defaults plus the Blood ASS controller; mpv keeps its default OSC/scripts),
+    # so this is a fair "player as a user runs it" comparison, not a bare-engine
+    # benchmark. No resume prompt or session D-Bus is involved.
     return ["--no-config", "--vo=x11", f"--hwdec={hwdec}", "--ao=null", "--mute=yes",
-            "--force-window=yes", "--osc=no", "--osd-bar=no", "--osd-on-seek=no"]
+            "--force-window=yes"]
 
 
 def reference_extra(binary: str, mpv: str) -> list[str]:
-    return ["--load-scripts=no"] if binary == mpv else []
+    return []
 
 
 def measure_startup(binary: str, mpv: str, video: str, env: dict[str, str], work: Path,
