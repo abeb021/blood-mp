@@ -81,30 +81,47 @@ pub const OBSERVED: [(u64, str, i32); 29] = [
 /// `mpv.conf` is parsed in Blood and `input.conf` is never loaded.
 /// `force-window=yes` is always included so audio-only playback still shows a
 /// window (explicit `--force-window=no` can override it).
+priv fn option_overridden(name: str, mpv_conf: [(str, str)], passthrough: [(str, str)]) -> bool {
+    let key = std.text.lower(std.text.trim(name))
+    for opt in mpv_conf {
+        if std.text.lower(std.text.trim(opt.0)) == key { return true }
+    }
+    for opt in passthrough {
+        if std.text.lower(std.text.trim(opt.0)) == key { return true }
+    }
+    false
+}
+
+priv fn push_default(mut out: Vec<(str, str)>, mpv_conf: [(str, str)], passthrough: [(str, str)], name: str, value: str) {
+    if !option_overridden(name, mpv_conf, passthrough) {
+        out.push((name.clone(), value.clone()))
+    }
+}
+
 pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
-    out.push(("vo", "gpu-next"))
-    out.push(("hwdec", "auto-safe"))
-    out.push(("osc", "no"))
-    out.push(("osd-bar", "no"))
-    out.push(("osd-on-seek", "no"))
-    out.push(("idle", "once"))
-    out.push(("force-window", "yes"))
+    push_default(mut out, mpv_conf, passthrough, "vo", "gpu-next")
+    push_default(mut out, mpv_conf, passthrough, "hwdec", "auto-safe")
+    push_default(mut out, mpv_conf, passthrough, "osc", "no")
+    push_default(mut out, mpv_conf, passthrough, "osd-bar", "no")
+    push_default(mut out, mpv_conf, passthrough, "osd-on-seek", "no")
+    push_default(mut out, mpv_conf, passthrough, "idle", "once")
+    push_default(mut out, mpv_conf, passthrough, "force-window", "yes")
     if std.os.target() is .Linux {
-        out.push(("wayland-app-id", "blood-mp"))
-        out.push(("x11-name", "blood-mp"))
+        push_default(mut out, mpv_conf, passthrough, "wayland-app-id", "blood-mp")
+        push_default(mut out, mpv_conf, passthrough, "x11-name", "blood-mp")
     }
-    out.push(("terminal", "no"))
-    out.push(("input-terminal", "no"))
-    out.push(("input-default-bindings", "yes"))
-    out.push(("input-vo-keyboard", "yes"))
+    push_default(mut out, mpv_conf, passthrough, "terminal", "no")
+    push_default(mut out, mpv_conf, passthrough, "input-terminal", "no")
+    push_default(mut out, mpv_conf, passthrough, "input-default-bindings", "yes")
+    push_default(mut out, mpv_conf, passthrough, "input-vo-keyboard", "yes")
     // Dropping files on the video window replaces the playlist (mpv 0.37+).
     // The built-in handler is always on before 0.42 and defaults to yes in 0.42,
     // so the 0.42-only `input-builtin-drag-and-drop` option is not passed.
-    out.push(("drag-and-drop", "auto"))
-    out.push(("auto-window-resize", "no"))
-    out.push(("keepaspect-window", "no"))
-    out.push(("title", TITLE))
+    push_default(mut out, mpv_conf, passthrough, "drag-and-drop", "auto")
+    push_default(mut out, mpv_conf, passthrough, "auto-window-resize", "no")
+    push_default(mut out, mpv_conf, passthrough, "keepaspect-window", "no")
+    push_default(mut out, mpv_conf, passthrough, "title", TITLE)
     for opt in mpv_conf {
         out.push((opt.0.clone(), opt.1.clone()))
     }
@@ -147,21 +164,20 @@ priv fn install_sections(p: mpv.Player) -> i32 needs { mpv.Lib, std.Unsafe } {
     let keys = input.define_section_command(input.KEYS_SECTION, input.keys_body(client))
     let code_keys = mpv.Player.command(p, keys)
     if code_keys < 0 { return code_keys }
-    let text_section = input.text_section_command(client)
-    let code_text = mpv.Player.command(p, text_section)
-    if code_text < 0 { return code_text }
     let enable_mouse = input.enable_section_command(input.MOUSE_SECTION)
     let code_enable = mpv.Player.command(p, enable_mouse)
     if code_enable < 0 { return code_enable }
     let enable_keys = input.enable_section_command(input.KEYS_SECTION)
-    let code_enable_keys = mpv.Player.command(p, enable_keys)
-    if code_enable_keys < 0 { return code_enable_keys }
-    let disable_text = input.disable_section_command(input.TEXT_SECTION)
-    mpv.Player.command(p, disable_text)
+    mpv.Player.command(p, enable_keys)
 }
 
-priv fn install_observes(p: mpv.Player) -> i32 needs { mpv.Lib } {
+priv fn preload_observe(token: u64) -> bool {
+    token == TOK_TRACK_LIST || token == TOK_PATH || token == TOK_METADATA || token == TOK_MEDIA_TITLE
+}
+
+priv fn install_observes(p: mpv.Player, preload: bool) -> i32 needs { mpv.Lib } {
     for spec in OBSERVED {
+        if preload_observe(spec.0) != preload { continue }
         let code = mpv.Player.observe(p, spec.0, spec.1, spec.2)
         // Core observations are mandatory; later observational extras tolerate
         // older libmpv builds or unavailable properties.
@@ -229,18 +245,18 @@ pub fn open_raw(options: [(str, str)], inputs: [std.bytes.Bytes]) -> Result<mpv.
             return .Err(mpv.PlayerError { code: list_code, text })
         }
     }
-    let code = install_sections(p)
-    if code < 0 {
-        let text = mpv.error_text(code)
+    // Keep load-identity observations (track-list, path, metadata, title)
+    // registered before loadfile so their events stay ordered with FILE_LOADED.
+    let pre_obs = install_observes(p, true)
+    if pre_obs < 0 {
+        let text = mpv.error_text(pre_obs)
         mpv.Player.close(move p)
-        return .Err(mpv.PlayerError { code, text })
+        return .Err(mpv.PlayerError { code: pre_obs, text })
     }
-    let obs_code = install_observes(p)
-    if obs_code < 0 {
-        let text = mpv.error_text(obs_code)
-        mpv.Player.close(move p)
-        return .Err(mpv.PlayerError { code: obs_code, text })
-    }
+    // Issue loadfile before installing input sections and the remaining
+    // observations so mpv can start opening/decoding the media while that setup
+    // runs. Deferred observations report their initial values on registration;
+    // input bindings are active before the window shows.
     for i in 0..inputs.len() {
         let flag = if i == 0 { "replace" } else { "append" }
         let load_code = load_input_raw(p, inputs[i], flag)
@@ -249,6 +265,18 @@ pub fn open_raw(options: [(str, str)], inputs: [std.bytes.Bytes]) -> Result<mpv.
             mpv.Player.close(move p)
             return .Err(mpv.PlayerError { code: load_code, text })
         }
+    }
+    let code = install_sections(p)
+    if code < 0 {
+        let text = mpv.error_text(code)
+        mpv.Player.close(move p)
+        return .Err(mpv.PlayerError { code, text })
+    }
+    let obs_code = install_observes(p, false)
+    if obs_code < 0 {
+        let text = mpv.error_text(obs_code)
+        mpv.Player.close(move p)
+        return .Err(mpv.PlayerError { code: obs_code, text })
     }
     .Ok(p)
 }
@@ -1501,6 +1529,8 @@ pub struct Session {
     pub config_path: Option<str> = .None
     /// True while the mpv text input section is enabled.
     pub text_section_on: bool = false
+    /// True once the text input section has been defined (created on demand).
+    pub text_section_defined: bool = false
     /// Home directory for `~` expansion in the open prompt.
     pub home: str = ""
     /// Monotonic time of the next config reload poll.
@@ -1508,6 +1538,8 @@ pub struct Session {
     // ---- Media, subtitle study and live capture ----
     pub media_path: str = ""
     pub media_pending: bool = false
+    /// True while sidecar subtitle discovery for `media_path` is deferred.
+    pub cues_deferred: bool = false
     pub cues: Vec<subtitles.Cue> = []
     pub cues_from_sidecar: bool = false
     pub sidecar_name: str = ""
@@ -1900,6 +1932,11 @@ priv fn sync_text_section(mut s: Session, p: mpv.Player) needs { mpv.Lib, std.Un
     let active = s.state.text_active()
     if active == s.text_section_on { return }
     if active {
+        if !s.text_section_defined {
+            let client = mpv.Player.client_name(p)
+            let _ = mpv.Player.command(p, input.text_section_command(client))
+            s.text_section_defined = true
+        }
         let _ = mpv.Player.command(p, input.disable_section_command(input.KEYS_SECTION))
         let _ = mpv.Player.command(p, input.enable_section_command(input.TEXT_SECTION))
     } else {
@@ -2210,9 +2247,7 @@ priv fn handle_sub_text(mut s: Session, value: str) {
     }
 }
 
-/// Load a sidecar subtitle file for `media_path` (local files only) into the
-/// cue store, resetting live capture and study panel state.
-pub fn Session.load_media_cues(mut s: Session, path: str) needs { std.sys.Fs } {
+priv fn reset_cue_state(mut s: Session) {
     s.cues.clear()
     s.cues_from_sidecar = false
     s.sidecar_name = ""
@@ -2227,6 +2262,33 @@ pub fn Session.load_media_cues(mut s: Session, path: str) needs { std.sys.Fs } {
     s.sub_end = 0.0
     s.has_sub_start = false
     s.has_sub_end = false
+}
+
+/// Reset cue state for a new media path but defer the sidecar directory scan
+/// until cues are actually needed (subtitle display or the study panel).
+pub fn Session.defer_media_cues(mut s: Session, path: str) {
+    reset_cue_state(mut s)
+    s.cues_deferred = path != "" && is_resumable_path(path)
+    if path == "" {
+        s.state.study_status = "No subtitle lines available"
+    } else {
+        s.state.study_status = "No sidecar subtitles (.srt/.ass) — playing lines are captured live"
+    }
+}
+
+/// Complete a deferred sidecar scan for the current media path.
+pub fn Session.ensure_media_cues(mut s: Session) needs { std.sys.Fs } {
+    if !s.cues_deferred { return }
+    s.cues_deferred = false
+    let path = s.media_path.clone()
+    s.load_media_cues(path)
+}
+
+/// Load a sidecar subtitle file for `media_path` (local files only) into the
+/// cue store, resetting live capture and study panel state.
+pub fn Session.load_media_cues(mut s: Session, path: str) needs { std.sys.Fs } {
+    reset_cue_state(mut s)
+    s.cues_deferred = false
     if path == "" {
         s.state.study_status = "No subtitle lines available"
         return
@@ -2277,6 +2339,24 @@ pub fn Session.process_media_path(mut s: Session, path: str, now_ns: u64) needs 
     s.state.resume_prompt = false
     s.load_media_cues(path)
     if !s.startup_hidden { s.touch(now_ns) }
+    s.mark_dirty()
+}
+
+/// Like `process_media_path`, but sidecar discovery is deferred until subtitle
+/// capture or the study panel needs the cue store.
+pub fn Session.defer_media_path(mut s: Session, path: str, now_ns: u64) {
+    let _ = s.note_media_path(path)
+    s.media_pending = false
+    if s.state.study_open {
+        s.state.study_open = false
+    }
+    s.state.study_query = ""
+    s.state.study_results.clear()
+    s.state.study_index = 0
+    s.state.study_loop_line = false
+    s.state.resume_prompt = false
+    s.defer_media_cues(path)
+    s.touch(now_ns)
     s.mark_dirty()
 }
 
@@ -3087,6 +3167,7 @@ pub fn Session.execute(mut s: Session, p: mpv.Player, action: controller.Action)
             if target is .Menu {
                 s.state.playlist_selected = s.state.playlist_index
             } else if target is .Study {
+                s.ensure_media_cues()
                 s.refresh_study()
             }
         }
@@ -3371,6 +3452,9 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             }
         }
         .Text(token, value) => {
+            if token == TOK_SUB_TEXT && s.cues_deferred {
+                s.ensure_media_cues()
+            }
             s.handle_text(token, value, now_ns)
             if token == TOK_MEDIA_TITLE {
                 s.apply_window_title(p)
@@ -3378,7 +3462,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             if token == TOK_PATH && s.media_pending {
                 let path = s.media_path.clone()
                 let was_study = s.state.study_open
-                s.process_media_path(path, now_ns)
+                s.defer_media_path(path, now_ns)
                 if was_study { sync_text_section(mut s, p) }
             }
             if token == TOK_TRACK_LIST {
@@ -3420,7 +3504,7 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
             if s.media_pending {
                 let path = s.media_path.clone()
                 let was_study = s.state.study_open
-                s.process_media_path(path, now_ns)
+                s.defer_media_path(path, now_ns)
                 if was_study { sync_text_section(mut s, p) }
             } else if s.state.study_open {
                 // Reloading the same path still closes the study panel.
@@ -3516,9 +3600,6 @@ pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe
     }
     if s.config_path is .Some(_) && s.last_config_check_ns == 0 {
         s.last_config_check_ns = start
-    }
-    if s.resume_path is .Some(_) {
-        s.ensure_resume_loaded()
     }
     let last_tick = start
     sync_overlay(mut s, p, start)

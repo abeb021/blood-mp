@@ -224,14 +224,6 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
     let config_text = ""
     let config_path: Option<str> = .None
     let mpv_conf_opts: Vec<(str, str)> = []
-    let home = main_home_env() ?? ""
-    let local_appdata = std.sys.Env.var_non_empty("LOCALAPPDATA")
-    let resume_path = resume_path_from_os(
-        std.sys.Env.var_non_empty("XDG_STATE_HOME"),
-        main_home_env(),
-        local_appdata,
-        std.os.target(),
-    )
     if !cli.no_config {
         let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME")
         let home_env = main_home_env()
@@ -277,7 +269,6 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
         }
     }
 
-    let theme = theme_from_config(cfg)
     let passthrough = cli.option_pairs()
     let options = player.build_options(mpv_conf_opts, passthrough)
     provide { mpv.Lib, std.Unsafe } {
@@ -289,6 +280,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Cloc
             }
         }
         defer mpv.Player.close(move p)
+        // mpv starts opening the media inside `open_raw`; compute the remaining
+        // theme/session environment while that load runs.
+        let home = main_home_env() ?? ""
+        let resume_path = resume_path_from_os(
+            std.sys.Env.var_non_empty("XDG_STATE_HOME"),
+            if home != "" { .Some(home.clone()) } else { .None },
+            std.sys.Env.var_non_empty("LOCALAPPDATA"),
+            std.os.target(),
+        )
+        let theme = theme_from_config(cfg)
         let now = std.sys.Clock.now()
         let session = player.Session.new(theme, now)
         if cli.inputs_raw.len() > 0 {

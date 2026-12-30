@@ -100,14 +100,18 @@ Option application order:
    `change-list <base> append` so repeated entries accumulate.
 
 Later scalar options win, so CLI options override `mpv.conf` and built-in defaults (for example
-`--vo=null --ao=null` stays effective in headless runs). `open` wraps `open_raw` (which takes raw
-`std.bytes.Bytes` inputs): after opening and applying list options it installs the mouse and
-keys sections (and defines but **disables** the text section), installs observations, then loads
-the first input with `loadfile <input> replace` and later ones with `loadfile <input> append`.
-Inputs that are valid UTF-8 use `Player.command`; non-UTF-8 Linux paths are passed verbatim with
-`Player.command_bytes`. No inputs leaves mpv idle with `force-window=yes`; `idle=once` exits
-after the playlist finishes. Setup/command failures close the handle and return
-`PlayerError { code, text }`.
+`--vo=null --ao=null` stays effective in headless runs). A built-in default whose option key is
+also supplied later in `mpv.conf` or the CLI is omitted, avoiding redundant pre-init option sets
+while keeping the last value. `open` wraps `open_raw` (which takes raw `std.bytes.Bytes` inputs):
+after opening and applying list options it registers the load-identity observations (`track-list`,
+`path`, `metadata`, `media-title`) first so their events stay ordered with `FILE_LOADED`, then
+loads the first input with `loadfile <input> replace` and later ones with `loadfile <input>
+append`, then installs the mouse and keys sections and the remaining observations while mpv opens
+the media. The text input section is defined on demand the first time a prompt or study search
+needs it (and enabled/disabled on changes). Inputs that are valid UTF-8 use `Player.command`;
+non-UTF-8 Linux paths are passed verbatim with `Player.command_bytes`. No inputs leaves mpv idle
+with `force-window=yes`; `idle=once` exits after the playlist finishes. Setup/command failures
+close the handle and return `PlayerError { code, text }`.
 
 ### Observed properties
 
@@ -151,8 +155,11 @@ playlist rows at 2000 entries with labels capped at 1024 bytes, track labels cap
 Media path handling: `TOK_PATH` sets `media_pending` when the path changes; `Loaded` reads mpv's
 `path` property directly and compares against `Session.media_path`; `process_media_path` resets
 study state/loop, clears the resume prompt, loads sidecar cues for the new path, touches activity
-(unless the session is still startup-hidden) and marks the UI dirty. `Loaded` also clears idle,
-syncs secondary subtitles, checks the resume prompt, and marks urgent redraw.
+(unless the session is still startup-hidden) and marks the UI dirty. The runtime uses
+`defer_media_path` instead, which defers the sidecar directory scan (`cues_deferred`) until the
+first non-empty `sub-text` event or the study panel is opened (`ensure_media_cues`);
+`process_media_path` remains the eager API. `Loaded` also clears idle, syncs secondary
+subtitles, checks the resume prompt, and marks urgent redraw.
 
 ### Touch and zoom
 
@@ -289,7 +296,9 @@ Study state lives in `Session` (`cues`, `cues_from_sidecar`, `sidecar_name`, liv
   (`is_resumable_path`) it lists the media directory and uses `subtitles.load_sidecar` (first
   candidate with cues); on success it sets `cues_from_sidecar`, records the chosen sidecar name
   and status. Otherwise status is `No sidecar subtitles (.srt/.ass) — playing lines are captured
-  live` (also used for non-local/empty paths).
+  live` (also used for non-local/empty paths). `defer_media_cues(path)` resets the same fields
+  and marks the scan pending; `ensure_media_cues` runs the scan on demand without changing the
+  final cue state.
 - Live capture: `handle_sub_text` cleans/caps `sub-text` (512 bytes), ignores duplicate active
   text, creates a cue from `sub-start`/`sub-end` (or `time-pos` fallback), and appends via
   `append_live_cue` when there is no sidecar (dedup: same text within 50 ms; cap
@@ -441,7 +450,8 @@ In short: `Space`/`k` pause, arrows seek/volume or panel navigation depending on
 
 `run(p, mut session)` uses `std.sys.Clock.now()` for monotonic time. Setup: seed
 `last_activity_ns` (unless startup-hidden), set `last_config_check_ns` when a config path exists,
-load the resume store if available, prime the overlay, then loop:
+prime the overlay (kept hidden for file-launched startup), then loop (the resume store loads
+lazily when a prompt check or save needs it):
 
 1. Compute `now`/`dt`; call `maybe_reload_config`, `save_resume(now, false)`, `enforce_loop`.
 2. Compute `want_visible = Session.want_visible(now)`:
@@ -528,14 +538,14 @@ Order of operations:
      be ignored with a stderr warning; profiles/sections ignored. Valid options are applied
      between player defaults and CLI pass-through options (CLI wins).
    - an existing `input.conf` is reported as ignored on stderr.
-4. Compute the resume path from `XDG_STATE_HOME`/`HOME`/`LOCALAPPDATA` (independent of
-   `--no-config`), build the theme with `theme_from_config(cfg)` (non-Linux targets default to
-   platform fonts unless `ui-font` is set), and build options with
-   `player.build_options(mpv_conf_opts, cli.option_pairs())` (Wayland/X11 app options are
-   emitted on Linux only).
+4. Build options with `player.build_options(mpv_conf_opts, cli.option_pairs())` (Wayland/X11 app
+   options are emitted on Linux only).
 5. Inside `provide { mpv.Lib, std.Unsafe }`: open the player via `player.open_raw(options,
-   cli.inputs_raw)` (failure prints the libmpv error and exits **1**), create
-   `Session.new(theme, now)`, call `Session.configure(cfg, config_text, config_path,
+   cli.inputs_raw)` (failure prints the libmpv error and exits **1**); mpv starts loading media
+   inside `open_raw`. While that runs, compute the resume path from
+   `XDG_STATE_HOME`/`HOME`/`LOCALAPPDATA` (independent of `--no-config`), build the theme with
+   `theme_from_config(cfg)` (non-Linux targets default to platform fonts unless `ui-font` is
+   set), create `Session.new(theme, now)`, call `Session.configure(cfg, config_text, config_path,
    resume_path, home)`, apply `sub-*`/`osd-*` config properties with `apply_config_props`,
    seed `last_config_check_ns`, run `player.run(p, mut session)`, print
    `Outcome.message()` (or `last_error` on success) to stderr, and return
