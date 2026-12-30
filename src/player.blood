@@ -2356,7 +2356,7 @@ pub fn Session.defer_media_path(mut s: Session, path: str, now_ns: u64) {
     s.state.study_loop_line = false
     s.state.resume_prompt = false
     s.defer_media_cues(path)
-    s.touch(now_ns)
+    if !s.startup_hidden { s.touch(now_ns) }
     s.mark_dirty()
 }
 
