@@ -55,9 +55,13 @@ cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo
 
 ## Behaviour
 
+- The hero Download button and header link go to the platform release asset detected from the
+  browser (Linux AppImage, macOS arm64 tarball, Windows x86_64 zip); without JavaScript they open
+  the release page. Direct platform links are always visible in the hero and Install section.
 - Gallery screenshots open in a native `<dialog>` lightbox with previous/next controls; without
   JavaScript the links open the image directly.
-- Install tabs and copy buttons work without a framework; without JavaScript all install panels
-  are shown in sequence.
+- Install tabs (NixOS, Home Manager, Linux script, macOS, Windows, From source) sync the
+  `?install=` query parameter, support arrow/Home/End keys, and copy buttons copy each code block.
+  Without JavaScript all install panels are shown in sequence.
 - The dark hero and night bands use plain solid colours and red accents; the page has no
   tracking scripts, remote fonts, remote images or third-party JavaScript.

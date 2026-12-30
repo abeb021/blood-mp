@@ -443,7 +443,7 @@ reference.
 - **CI (`.github/workflows/`):**
   - `ci.yml` — Linux (Ubuntu 24.04, libmpv 0.37): check, lint, tests, build, headless smoke, CLI
     exit codes, desktop entry/shellcheck/dev-script checks; Nix job: flake check, formatter check,
-    package build (mpv 0.42) and smoke test; macOS job (macos-15 arm64, Homebrew mpv): check,
+    package build (mpv 0.42) and smoke test; macOS job (macos-26 arm64, Homebrew mpv): check,
     lint, tests, build, `otool` libmpv check and smoke; Windows job (windows-2025 x86_64,
     `libmpv-2.dll`): check, lint, tests, build and smoke.
   - `gui-smoke.yml` — headless Xvfb + nested sway (libmpv 0.37, `vo=wlshm`): runs

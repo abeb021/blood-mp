@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>blood-mp: A media player built on libmpv</title>
-<meta name="description" content="blood-mp plays video and audio with mpv and libmpv, with a controller written in Blood. Native Wayland, NixOS and Home Manager modules, subtitle search, MPRIS and a Linux release.">
+<meta name="description" content="blood-mp plays video and audio with mpv and libmpv, with a controller written in Blood. Native builds for Linux, macOS and Windows, plus NixOS and Home Manager modules.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="canonical" href="https://abeb021.github.io/blood-mp/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
 <script>document.documentElement.classList.remove('no-js');document.documentElement.classList.add('js');</script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="blood-mp: A media player built on libmpv">
-<meta property="og:description" content="Plays video and audio with mpv and libmpv. Controller, settings, subtitle search and MPRIS written in Blood. Native Wayland and NixOS.">
+<meta property="og:description" content="Plays video and audio with mpv and libmpv. Controller, settings, subtitle search and MPRIS written in Blood. Linux, macOS and Windows builds.">
 <meta property="og:url" content="https://abeb021.github.io/blood-mp/">
 <meta property="og:image" content="https://abeb021.github.io/blood-mp/assets/main.webp">
 <meta name="twitter:card" content="summary_large_image">
@@ -32,9 +32,10 @@
       <a href="#controls">Controls</a>
       <a href="#engine">Engine</a>
       <a href="#install">Install</a>
+      <a href="#questions">Questions</a>
       <a href="https://github.com/abeb021/blood-mp">GitHub</a>
     </nav>
-    <a class="btn btn-primary btn-small" href="https://github.com/abeb021/blood-mp/releases/latest">Download</a>
+    <a class="header-download" href="https://github.com/abeb021/blood-mp/releases/tag/v0.2.0" data-download>Download</a>
     <details class="nav-mobile">
       <summary>Menu</summary>
       <nav aria-label="Mobile">
@@ -54,15 +55,16 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-inner">
       <h1 id="hero-title">A media player built on <span class="stamp">libmpv</span><span class="dot">.</span></h1>
-      <p class="hero-lead">blood-mp plays video and audio with mpv's engine. The controller, settings, subtitle search and MPRIS support are written in Blood. It runs natively on Wayland and NixOS.</p>
+      <p class="hero-lead">blood-mp plays video and audio with mpv's engine. The controller, settings, subtitle search and MPRIS are written in Blood. Native builds for Linux, macOS and Windows; NixOS and Home Manager modules for Linux.</p>
       <div class="actions">
-        <a class="btn btn-light" href="https://github.com/abeb021/blood-mp/releases/latest">Download 0.1.0</a>
+        <a class="btn btn-primary btn-hero" href="https://github.com/abeb021/blood-mp/releases/tag/v0.2.0" data-download><span data-download-label>Download 0.2.0</span></a>
         <a class="btn btn-outline-light" href="#install">Install</a>
       </div>
-      <div class="quick-command">
-        <code id="cmd-nix-run">nix run github:abeb021/blood-mp -- film.mkv</code>
-        <button type="button" class="copy-btn copy-btn-dark" data-copy="#cmd-nix-run" data-copy-label>Copy</button>
-      </div>
+      <nav class="platform-downloads" aria-label="Direct downloads">
+        <a href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-x86_64.AppImage">Linux AppImage</a>
+        <a href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-macos-arm64.tar.gz">macOS arm64</a>
+        <a href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-windows-x86_64.zip">Windows x86_64</a>
+      </nav>
       <figure class="showcase">
         <a class="shot-link window" href="assets/main.webp" data-lightbox data-title="Main window" data-desc="Playing a film with dual subtitles, the controller, title chip and subtitle badges.">
           <img src="assets/main.webp" width="1600" height="1000" alt="blood-mp playing a film with dual subtitles, controller controls, title chip and CC badges" fetchpriority="high" decoding="async">
@@ -104,7 +106,7 @@
       <div class="split">
         <div class="split-text">
           <h2>Choose audio and subtitle tracks.</h2>
-          <p>F3 lists audio and subtitle tracks, including Off. <code>v</code> toggles subtitles, <code>j</code> cycles subtitle tracks and <code>a</code> cycles audio. MPRIS exposes the playing file and controls to <code>playerctl</code>, media keys and desktop widgets, and keeps the screen awake while playback runs.</p>
+          <p>F3 lists audio and subtitle tracks, including Off. <code>v</code> toggles subtitles, <code>j</code> cycles subtitle tracks and <code>a</code> cycles audio. On Linux, MPRIS exposes the playing file and controls to <code>playerctl</code>, media keys and desktop widgets, and keeps the screen awake while playback runs.</p>
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/MPRIS.md">MPRIS reference</a></p>
         </div>
         <figure class="split-media">
@@ -217,18 +219,18 @@
       <div class="engine-grid">
         <div>
           <h3>Playback</h3>
-          <p>mpv and libmpv own the video window and playback: containers and codecs through FFmpeg, subtitle and controller overlay rendering through libass, and GPU output through <code>gpu-next</code>. libmpv 0.37 through 0.42 is supported.</p>
+          <p>mpv and libmpv own the video window and playback: containers and codecs through FFmpeg, subtitle and controller overlay rendering through libass, and GPU output through <code>gpu-next</code>. Linux uses system libmpv 0.37 through 0.42, macOS arm64 links Homebrew mpv, and the Windows x86_64 zip includes libmpv-2.dll.</p>
         </div>
         <div>
           <h3>Controller</h3>
-          <p>Layout, hit testing, ASS event generation, themes, settings, playlist and subtitle search are pure Blood modules with no external Blood packages. One file, <code>src/mpv.blood</code>, declares the libmpv functions used; there is no C bridge.</p>
+          <p>Layout, hit testing, ASS event generation, themes, settings, playlist and subtitle search are pure Blood modules with no external Blood packages. One file, <code>src/mpv.blood</code>, declares the libmpv functions used; there is no C bridge. Config and resume paths follow Linux XDG, macOS Application Support and Windows AppData conventions.</p>
         </div>
         <div>
           <h3>Configuration</h3>
-          <p><code>mpv.conf</code> is parsed and checked in Blood, then applied between player defaults and command-line options. <code>input.conf</code> is never loaded, and options that load scripts, commands, IPC, log files or disable TLS are rejected.</p>
+          <p><code>mpv.conf</code> is parsed and checked in Blood, then applied between player defaults and command-line options. <code>input.conf</code> is never loaded, and options that load scripts, commands, IPC, log files or disable TLS are rejected. MPRIS 2.2 and screen-saver inhibition are Linux integrations.</p>
         </div>
       </div>
-      <p class="night-note">285 automated tests run with ASan and UBSan. CI builds and tests on Linux with libmpv 0.37, on Nix with mpv 0.42, and runs a headless Wayland GUI smoke test.</p>
+      <p class="night-note">289 automated tests pass on Linux; Linux CI also runs ASan and UBSan builds and a headless Wayland GUI smoke test. CI builds and tests on Linux with libmpv 0.37, on Nix with mpv 0.42, on macOS arm64 with Homebrew mpv, and on Windows x86_64 with libmpv-2.dll.</p>
       <nav class="night-links" aria-label="Project links">
         <a href="https://github.com/abeb021/blood-mp">Source on GitHub</a>
         <a href="https://github.com/abeb021/blood-mp/tree/main/docs">Documentation</a>
@@ -243,36 +245,42 @@
       <div class="install-grid">
         <div class="install-intro">
           <h2 id="install-title">Install</h2>
-          <p>Linux x86_64. The AppImage bundles libmpv and its shared libraries. The tarball needs <code>libmpv.so.2</code> 0.37 or newer installed. Nix installs the package, desktop entry and icon.</p>
+          <p>Linux x86_64, macOS arm64 and Windows x86_64. The Linux AppImage and the Windows zip include libmpv. The Linux and macOS tarballs use libmpv installed on the system; NixOS and Home Manager modules are available on Linux.</p>
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/CHANGELOG.md">Release notes</a> <a href="https://github.com/abeb021/blood-mp/blob/main/docs/SETUP.md">Setup guide</a></p>
         </div>
         <div class="downloads" aria-label="Downloads">
-          <a class="download-row" href="https://github.com/abeb021/blood-mp/releases/latest">
-            <span><strong>AppImage</strong><small>Linux x86_64, bundles libmpv</small></span>
-            <span class="download-action">Download</span>
+          <a class="download-row" href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-x86_64.AppImage">
+            <span><strong>Linux x86_64 app image</strong><small>Bundles libmpv and its non-glibc libraries</small></span>
+            <span class="download-action">Download AppImage</span>
           </a>
-          <a class="download-row" href="https://github.com/abeb021/blood-mp/releases/latest">
-            <span><strong>Tarball and install script</strong><small>Needs system libmpv.so.2</small></span>
-            <span class="download-action">Download</span>
+          <a class="download-row" href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-x86_64-linux.tar.gz">
+            <span><strong>Linux x86_64 tarball</strong><small>Needs system libmpv.so.2 0.37 or newer</small></span>
+            <span class="download-action">Download tarball</span>
           </a>
-          <a class="download-row" href="https://github.com/abeb021/blood-mp/blob/main/docs/SETUP.md">
-            <span><strong>NixOS and Home Manager</strong><small>Flake package and modules</small></span>
-            <span class="download-action">Read guide</span>
+          <a class="download-row" href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-macos-arm64.tar.gz">
+            <span><strong>macOS arm64</strong><small>Apple silicon, macOS 15 or newer; needs Homebrew mpv</small></span>
+            <span class="download-action">Download tarball</span>
+          </a>
+          <a class="download-row" href="https://github.com/abeb021/blood-mp/releases/download/v0.2.0/blood-mp-0.2.0-windows-x86_64.zip">
+            <span><strong>Windows x86_64</strong><small>Windows 10 or newer; libmpv-2.dll included</small></span>
+            <span class="download-action">Download zip</span>
           </a>
         </div>
       </div>
 
-      <div class="install-methods" data-tabs>
+      <div class="install-methods" id="install-methods" data-tabs>
         <div class="tab-list" role="tablist" aria-label="Install methods">
           <button type="button" role="tab" id="tab-nixos" aria-controls="panel-nixos" aria-selected="true" tabindex="0">NixOS</button>
           <button type="button" role="tab" id="tab-hm" aria-controls="panel-hm" aria-selected="false" tabindex="-1">Home Manager</button>
-          <button type="button" role="tab" id="tab-tarball" aria-controls="panel-tarball" aria-selected="false" tabindex="-1">Tarball and script</button>
+          <button type="button" role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="false" tabindex="-1">Linux script</button>
+          <button type="button" role="tab" id="tab-macos" aria-controls="panel-macos" aria-selected="false" tabindex="-1">macOS</button>
+          <button type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" tabindex="-1">Windows</button>
           <button type="button" role="tab" id="tab-source" aria-controls="panel-source" aria-selected="false" tabindex="-1">From source</button>
         </div>
 
         <div class="tab-panel is-active" role="tabpanel" id="panel-nixos" aria-labelledby="tab-nixos">
           <div class="code-block">
-            <button type="button" class="copy-btn copy-btn-dark" data-copy="#code-nixos" data-copy-label>Copy</button>
+            <button type="button" class="copy-btn" data-copy="#code-nixos">Copy</button>
             <pre><code id="code-nixos"># flake.nix
 inputs.blood-mp.url = "github:abeb021/blood-mp";
 
@@ -282,39 +290,61 @@ inputs.blood-mp.url = "github:abeb021/blood-mp";
   programs.blood-mp.enable = true;
 }</code></pre>
           </div>
+          <p class="method-note">The module installs the package, desktop entry, icon and video MIME handlers. Nix also builds on aarch64 Linux.</p>
         </div>
 
         <div class="tab-panel" role="tabpanel" id="panel-hm" aria-labelledby="tab-hm">
           <div class="code-block">
-            <button type="button" class="copy-btn copy-btn-dark" data-copy="#code-hm" data-copy-label>Copy</button>
+            <button type="button" class="copy-btn" data-copy="#code-hm">Copy</button>
             <pre><code id="code-hm">{ inputs, ... }: {
   imports = [ inputs.blood-mp.homeManagerModules.default ];
   programs.blood-mp = {
     enable = true;
+    # optional: use a local checkout build without switching
     # devBinary = "/home/you/src/blood-mp/build/blood-mp";
   };
 }</code></pre>
           </div>
+          <p class="method-note"><code>devBinary</code> makes the <code>blood-mp</code> command, launcher and file associations run the checkout binary directly. Build with <code>scripts/dev build</code> and launch again; no Home Manager or NixOS switch is needed. The NixOS module accepts the same option.</p>
         </div>
 
-        <div class="tab-panel" role="tabpanel" id="panel-tarball" aria-labelledby="tab-tarball">
+        <div class="tab-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux">
           <div class="code-block">
-            <button type="button" class="copy-btn copy-btn-dark" data-copy="#code-install" data-copy-label>Copy</button>
-            <pre><code id="code-install">curl -fsSL https://raw.githubusercontent.com/abeb021/blood-mp/main/install.sh | sh</code></pre>
+            <button type="button" class="copy-btn" data-copy="#code-linux">Copy</button>
+            <pre><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/abeb021/blood-mp/main/install.sh | sh</code></pre>
           </div>
-          <p class="method-note">Installs to <code>~/.local</code> by default and verifies the SHA-256 checksum from the release. Pass <code>--uninstall</code> with the same <code>--prefix</code> to remove it.</p>
+          <p class="method-note">Installs the tarball to <code>~/.local</code> by default and verifies the SHA-256 checksum from the release. Pass <code>--uninstall</code> with the same <code>--prefix</code> to remove it. The AppImage above is self-contained.</p>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="panel-macos" aria-labelledby="tab-macos">
+          <div class="code-block">
+            <button type="button" class="copy-btn" data-copy="#code-macos">Copy</button>
+            <pre><code id="code-macos">brew install mpv
+tar -xzf blood-mp-0.2.0-macos-arm64.tar.gz
+./blood-mp-0.2.0/bin/blood-mp film.mkv</code></pre>
+          </div>
+          <p class="method-note">Apple silicon, macOS 15 or newer. The binary links libmpv from Homebrew (<code>/opt/homebrew/lib</code>). Settings and resume positions are stored in <code>~/Library/Application Support/blood-mp</code>.</p>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows">
+          <div class="code-block">
+            <button type="button" class="copy-btn" data-copy="#code-windows">Copy</button>
+            <pre><code id="code-windows">Expand-Archive blood-mp-0.2.0-windows-x86_64.zip
+.\blood-mp-0.2.0\blood-mp.exe film.mkv</code></pre>
+          </div>
+          <p class="method-note">Windows 10 or newer, x86_64. <code>libmpv-2.dll</code> is included beside <code>blood-mp.exe</code>. Settings are stored in <code>%APPDATA%\blood-mp</code> and resume positions in <code>%LOCALAPPDATA%\blood-mp</code>.</p>
         </div>
 
         <div class="tab-panel" role="tabpanel" id="panel-source" aria-labelledby="tab-source">
           <div class="code-block">
-            <button type="button" class="copy-btn copy-btn-dark" data-copy="#code-source" data-copy-label>Copy</button>
+            <button type="button" class="copy-btn" data-copy="#code-source">Copy</button>
             <pre><code id="code-source">git clone https://github.com/abeb021/blood-mp
 cd blood-mp
 nix develop
 blood check &amp;&amp; blood lint &amp;&amp; blood test
 blood build -o build/blood-mp</code></pre>
           </div>
-          <p class="method-note">Source builds need Blood 0.0.26, clang/lld and libmpv 0.37 or newer. <code>scripts/dev build</code> builds without entering a development shell.</p>
+          <p class="method-note">Needs Blood 0.0.26, clang/lld and libmpv 0.37 or newer. <code>scripts/dev build</code> builds without entering a development shell. On macOS install mpv with Homebrew; Windows source builds use libmpv-2.dll and its import library in <code>vendor/mpv</code> as described in the setup guide. On Linux, <code>scripts/dev install-desktop</code> adds a user launcher for the checkout build.</p>
         </div>
       </div>
     </div>
@@ -327,20 +357,24 @@ blood build -o build/blood-mp</code></pre>
       </div>
       <div class="faq">
         <details>
-          <summary>Which libmpv versions are supported?</summary>
-          <p>libmpv 0.37 through 0.42 (client API 2.x). CI runs Linux with libmpv 0.37 and Nix with mpv 0.42; 0.41 is also tested locally.</p>
+          <summary>Which platforms and libmpv versions are supported?</summary>
+          <p>Linux x86_64 and aarch64 with <code>libmpv.so.2</code> 0.37 through 0.42 (client API 2.x), macOS 15 or newer on Apple silicon with Homebrew mpv, and Windows 10 or newer on x86_64 with the included <code>libmpv-2.dll</code>. CI builds and tests on Linux with libmpv 0.37, on Nix with mpv 0.42, on macOS arm64 with Homebrew mpv, and on Windows x86_64 with libmpv-2.dll.</p>
+        </details>
+        <details>
+          <summary>Can I run a local development build without switching Home Manager or NixOS?</summary>
+          <p>Yes. Set <code>programs.blood-mp.devBinary</code> to an absolute path such as <code>/home/you/src/blood-mp/build/blood-mp</code>. The <code>blood-mp</code> command and <code>blood-mp.desktop</code> entry then execute that binary directly, so rebuilding with <code>scripts/dev build</code> updates the player, launcher and file handlers on the next launch. The <code>blood-mp-dev</code> command stays available as an alias. Without Nix, <code>scripts/dev install-desktop</code> installs a <code>blood-mp-dev.desktop</code> launcher on Linux.</p>
         </details>
         <details>
           <summary>Does blood-mp read mpv.conf or input.conf?</summary>
           <p>It reads <code>mpv.conf</code> from its config directory, validates it in Blood and applies accepted options before command-line flags. Profiles and sections are skipped, and options that load scripts, commands, IPC, log files or disable TLS reject the file. <code>input.conf</code> is never loaded; key bindings are built in.</p>
         </details>
         <details>
-          <summary>Can I use playerctl and desktop media keys?</summary>
-          <p>Yes. MPRIS 2.2 is exported as <code>org.mpris.MediaPlayer2.blood_mp</code>, with metadata, playback status, seek, position, volume, fullscreen, loop, shuffle and <code>OpenUri</code>. The screen is kept awake while playback runs.</p>
+          <summary>Where are settings and resume positions stored?</summary>
+          <p>On Linux, settings live in <code>$XDG_CONFIG_HOME/blood-mp/config.conf</code> (default <code>~/.config/blood-mp/config.conf</code>) and resume positions in <code>$XDG_STATE_HOME/blood-mp/resume.tsv</code> (default <code>~/.local/state/blood-mp/resume.tsv</code>). On macOS both live in <code>~/Library/Application Support/blood-mp/</code>. On Windows settings live in <code>%APPDATA%\blood-mp\config.conf</code> and resume positions in <code>%LOCALAPPDATA%\blood-mp\resume.tsv</code>. Settings reload while the player runs.</p>
         </details>
         <details>
-          <summary>Where are settings and resume positions stored?</summary>
-          <p>Settings live in <code>$XDG_CONFIG_HOME/blood-mp/config.conf</code> (default <code>~/.config/blood-mp/config.conf</code>) and reload while the player runs. Resume positions live in <code>$XDG_STATE_HOME/blood-mp/resume.tsv</code> (default <code>~/.local/state/blood-mp/resume.tsv</code>).</p>
+          <summary>Can I use playerctl and desktop media keys?</summary>
+          <p>On Linux, yes. MPRIS 2.2 is exported as <code>org.mpris.MediaPlayer2.blood_mp</code>, with metadata, playback status, seek, position, volume, fullscreen, loop, shuffle and <code>OpenUri</code>. The screen is kept awake while playback runs. MPRIS is Linux-only; macOS and Windows use the native mpv window and its built-in controls.</p>
         </details>
         <details>
           <summary>Does it play audio-only files?</summary>
@@ -348,7 +382,7 @@ blood build -o build/blood-mp</code></pre>
         </details>
         <details>
           <summary>What about non-UTF-8 filenames?</summary>
-          <p>Command-line paths are read as raw bytes and passed to libmpv without a UTF-8 conversion, so Linux files with invalid UTF-8 names open normally.</p>
+          <p>On Linux, command-line paths are read as raw bytes and passed to libmpv without a UTF-8 conversion, so files with invalid UTF-8 names open normally. On Windows, paths are converted from UTF-16 by the runtime.</p>
         </details>
       </div>
     </div>
@@ -373,7 +407,7 @@ blood build -o build/blood-mp</code></pre>
         <a href="https://github.com/abeb021/blood-mp/blob/main/LICENSE">MIT license</a>
       </nav>
     </div>
-    <p class="footer-note">blood-mp is an independent project under the MIT license. Playback uses mpv/libmpv, FFmpeg and libass under their own licenses. Screenshots are captured from the running player.</p>
+    <p class="footer-note">blood-mp is an independent project under the MIT license. Playback uses mpv/libmpv, FFmpeg and libass under their own licenses. Screenshots are captured from the Linux build of the running player.</p>
   </div>
 </footer>
 
@@ -384,7 +418,7 @@ blood build -o build/blood-mp</code></pre>
       <button type="button" class="lightbox-btn" data-lightbox-close>Close</button>
     </div>
     <figure class="lightbox-figure">
-      <img id="lightbox-img" src="" alt="">
+      <img id="lightbox-img" alt="">
       <figcaption><span id="lightbox-desc"></span><span id="lightbox-count" class="lightbox-count"></span></figcaption>
     </figure>
     <div class="lightbox-nav">

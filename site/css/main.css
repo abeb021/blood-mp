@@ -215,11 +215,28 @@ pre {
 .nav-desktop {
   display: flex;
   align-items: center;
-  gap: clamp(18px, 2.4vw, 34px);
+  gap: clamp(16px, 2vw, 28px);
   margin-left: auto;
-  margin-right: 8px;
+  margin-right: 16px;
   font-size: 15px;
   font-weight: 500;
+}
+
+.header-download {
+  flex-shrink: 0;
+  padding: 9px 2px;
+  color: var(--red);
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.header-download:hover {
+  color: var(--red-deep);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .nav-desktop a,
@@ -299,12 +316,6 @@ pre {
   transform: scale(0.97);
 }
 
-.btn-small {
-  min-height: 42px;
-  padding: 0 18px;
-  font-size: 15px;
-}
-
 .btn-primary {
   background: var(--red);
   color: var(--white);
@@ -314,17 +325,6 @@ pre {
 .btn-primary:hover {
   background: var(--red-deep);
   color: var(--white);
-  transform: translateY(-1px);
-}
-
-.btn-light {
-  background: var(--white);
-  color: var(--ink);
-}
-
-.btn-light:hover {
-  background: var(--paper);
-  color: var(--ink);
   transform: translateY(-1px);
 }
 
@@ -339,14 +339,21 @@ pre {
   color: var(--white);
 }
 
+.btn-hero {
+  min-height: 58px;
+  padding: 0 32px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
 /* Hero */
 
 .hero {
   background: var(--ink-deep);
   color: var(--white);
   text-align: center;
-  padding-top: clamp(52px, 6vw, 96px);
-  padding-bottom: clamp(56px, 6.5vw, 104px);
+  padding-top: clamp(42px, 5vw, 76px);
+  padding-bottom: clamp(56px, 6vw, 96px);
   overflow: clip;
 }
 
@@ -357,10 +364,10 @@ pre {
 }
 
 .hero h1 {
-  max-width: 15ch;
+  max-width: 16ch;
   padding-inline: 8px;
   color: var(--white);
-  font-size: clamp(46px, 6vw, 94px);
+  font-size: clamp(44px, 5.8vw, 90px);
   font-weight: 575;
   letter-spacing: -0.05em;
   word-spacing: 0.04em;
@@ -379,10 +386,10 @@ pre {
 }
 
 .hero-lead {
-  max-width: 34em;
-  margin: 22px auto 0;
+  max-width: 44em;
+  margin: 20px auto 0;
   color: var(--grey);
-  font-size: clamp(18px, 1.35vw, 21px);
+  font-size: clamp(17px, 1.3vw, 20px);
   letter-spacing: -0.01em;
   line-height: 1.55;
   text-wrap: balance;
@@ -394,35 +401,28 @@ pre {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  margin-top: 28px;
+  margin-top: 26px;
 }
 
-.quick-command {
-  margin: 22px auto 0;
-  width: min(100%, 560px);
+.platform-downloads {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 7px 7px 16px;
-  background: #141416;
-  border: 1px solid #2c2b2e;
-  border-radius: 12px;
-  text-align: left;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 24px;
+  margin-top: 18px;
+  font-size: 14.5px;
 }
 
-.quick-command code {
-  min-width: 0;
-  overflow-x: auto;
-  color: #e6e3e6;
-  font-size: 13.5px;
-  line-height: 1.7;
-  white-space: nowrap;
-  scrollbar-width: none;
+.platform-downloads a {
+  color: #c8c4c6;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+  text-underline-offset: 4px;
 }
 
-.quick-command code::-webkit-scrollbar {
-  display: none;
+.platform-downloads a:hover {
+  color: var(--white);
+  text-decoration-color: var(--white);
 }
 
 .copy-btn {
@@ -448,13 +448,13 @@ pre {
 }
 
 .showcase {
-  margin: clamp(44px, 4.6vw, 72px) auto 0;
+  margin: clamp(36px, 4vw, 56px) auto 0;
   width: 100%;
 }
 
 .window {
   display: block;
-  width: min(100%, 1080px);
+  width: min(100%, 1120px);
   margin-inline: auto;
   padding: 8px;
   border-radius: 20px;
@@ -782,6 +782,7 @@ kbd {
 .download-row small {
   color: var(--muted);
   font-size: 13.5px;
+  line-height: 1.45;
 }
 
 .download-action {
@@ -863,8 +864,9 @@ kbd {
 
 .method-note {
   margin-top: 12px;
-  font-size: 14.5px;
   max-width: 68ch;
+  font-size: 14.5px;
+  line-height: 1.55;
 }
 
 /* FAQ */
@@ -1048,7 +1050,7 @@ kbd {
     order: 2;
   }
 
-  .bar .btn-primary {
+  .header-download {
     margin-left: auto;
     order: 1;
   }
@@ -1092,9 +1094,8 @@ kbd {
     height: 28px;
   }
 
-  .bar .btn-small {
-    min-height: 38px;
-    padding: 0 14px;
+  .header-download {
+    padding: 7px 2px;
     font-size: 14px;
   }
 
@@ -1119,12 +1120,10 @@ kbd {
     grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
   }
 
-  .quick-command {
-    flex-wrap: nowrap;
-  }
-
   .download-row {
+    flex-direction: column;
     align-items: flex-start;
+    gap: 8px;
   }
 
   .lightbox-figure figcaption {
@@ -1146,12 +1145,17 @@ kbd {
     width: 100%;
   }
 
-  .quick-command code {
-    font-size: 12px;
+  .platform-downloads {
+    gap: 8px 18px;
+    font-size: 14px;
   }
 
-  .bar .btn-small {
-    width: auto;
+  .tab-list {
+    gap: 4px 16px;
+  }
+
+  .tab-list [role="tab"] {
+    font-size: 14px;
   }
 }
 
