@@ -43,7 +43,8 @@ Pure builders and decoders:
   `j`/`J`, `a`/`A`, `+`/`=`/`KP_ADD`, `-`/`_`/`KP_SUBTRACT`, `z`/`Z`, `F2`/`F3`/`F4`, `o`/`O`,
   `ENTER`, `PGUP`, `PGDWN`, `BS`, `Alt+LEFT`, `Alt+RIGHT`, `r`/`R`; plus `TAB` in `menu_body`.
   mpv key names are canonical (`PGDWN`/`BS`, not `PGDN`/`BACKSPACE`).
-- Text bindings (`TEXT_SECTION`, `text_body`): lowercase/uppercase letters, digits, space,
+- Text bindings (`TEXT_SECTION`, `text_body`): `ANY_UNICODE` accepts printable characters from
+  mpv in the open prompt and study search. Explicit keys include ASCII letters, digits, space,
   punctuation needed for paths/URLs/search (`.,-_/:?=&%+@#~'\"()[]{};!*\\`), `ENTER`, `BS`, and
   navigation keys `UP`, `DOWN`, `PGUP`, `PGDWN`, `F2`, `F3`, `F4`. `ESC` is deliberately handled
   by the mouse/close binding so it cancels/closes instead of typing.

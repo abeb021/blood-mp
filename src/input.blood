@@ -90,7 +90,8 @@ pub fn menu_body(client: str) -> str {
     binding_line("TAB", client, MENU_BINDING)
 }
 
-/// Printable keys and editing keys forwarded to `controller.text_action`.
+/// Forward printable text to the open prompt or study search via mpv's
+/// ANY_UNICODE binding, including characters outside the ASCII key list.
 ///
 /// Binds letters (lower/upper), digits, punctuation needed for paths/URLs/
 /// searches, SPACE, ENTER and Backspace (`BS` in mpv's key name table). `#`
@@ -104,7 +105,7 @@ pub fn text_body(client: str) -> str {
         "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
         "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-        "SPACE",
+        "ANY_UNICODE", "SPACE",
         ".", ",", "-", "_", "/", ":", "?", "=", "&", "%", "+", "@",
         "SHARP", "~", "'", "\"", "(", ")", "[", "]", "{", "}", ";", "!",
         "*", "\\",
