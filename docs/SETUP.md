@@ -75,7 +75,9 @@ How the flake works:
   rejected); `meta.platforms` lists x86_64-linux and aarch64-linux. The Nix job in CI builds with
   the flake-pinned nixpkgs (mpv 0.42); x86_64-linux is the CI-verified platform.
 - `nix/nixos.nix` and `nix/home-manager.nix` implement the modules below.
-- `nix flake check` evaluates the flake outputs and defined checks. `homeManagerModules` is a
+- `nix flake check` evaluates the flake outputs and defined checks, including a lightweight
+  module evaluation check (`checks.<system>.module-eval`) for `defaultForVideo` installation,
+  `lib.mkDefault` overrides, `xdg.mimeApps` assertions and `devBinary`. `homeManagerModules` is a
   Home Manager convention rather than a standard Nix flake output, so Nix prints a warning for it
   (not a failure); the flake/CI may evaluate the Home Manager module separately. `nix flake check`
   does not replace a clean `nix build`.
@@ -138,10 +140,11 @@ The module adds the package to `home.packages`. Video MIME associations are **op
 or touch `~/.config/mimeapps.list`.
 
 When you opt in with `programs.blood-mp.defaultForVideo = true` (`xdg.mimeApps.enable = true`
-is required; evaluation fails otherwise), the module configures
-`xdg.mimeApps.defaultApplications` for the 13 common video MIME types (audio types are in the
-desktop entry but not in the module's default set) and Home Manager owns the generated
-`xdg.mimeApps` `mimeapps.list`. It does **not** merge an existing unmanaged
+is required; evaluation fails otherwise), the module registers the 13 common video MIME types
+(audio types are in the desktop entry but not in the module's default set) in both
+`xdg.mimeApps.defaultApplications` and `xdg.mimeApps.associations.added`. Both are set with
+`lib.mkDefault`, so an explicit `xdg.mimeApps` choice for a MIME type wins; Home Manager owns
+the generated `mimeapps.list`. It does **not** merge an existing unmanaged
 `~/.config/mimeapps.list`: Home Manager replaces the managed file and backs up an existing file
 as `~/.config/mimeapps.list.hm-bak` on activation. To keep other associations, declare them
 under `xdg.mimeApps` as well, or leave `defaultForVideo = false` and manage associations
@@ -201,8 +204,9 @@ after editing `src/*.blood`.
 icon under `share/icons/hicolor/scalable/apps/blood-mp.svg`. `packaging/AppRun` is the AppImage
 entrypoint (sets `LD_LIBRARY_PATH` to the bundled `usr/lib` and execs `usr/bin/blood-mp`). The
 packaged desktop ID is `blood-mp.desktop`, which is what the modules use for
-`xdg.mime.defaultApplications` / `xdg.mimeApps.defaultApplications` and what the MPRIS
-`DesktopEntry` property reports. A system or Home Manager profile with the package installed
+`xdg.mime.defaultApplications` / `xdg.mimeApps.defaultApplications` (and
+`xdg.mimeApps.associations.added` on Home Manager) and what the MPRIS `DesktopEntry` property
+reports. A system or Home Manager profile with the package installed
 can launch it from application launchers and "Open With" menus; the desktop entry's `TryExec`
 and `Exec` name is `blood-mp`. The modules' `defaultForVideo` option (opt-in on Home Manager,
 on by default for the NixOS module) covers the 13 common video types only; the desktop entry

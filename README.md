@@ -202,7 +202,8 @@ On NixOS or Home Manager, import `nixosModules.default` or `homeManagerModules.d
 `programs.blood-mp.enable = true`; see [`docs/SETUP.md`](docs/SETUP.md) for snippets, MIME
 defaults and desktop integration. Home Manager associations are opt-in
 (`programs.blood-mp.defaultForVideo` defaults to `false`; enabling it requires an already
-enabled `xdg.mimeApps` and makes Home Manager own `mimeapps.list`). The NixOS module's
+enabled `xdg.mimeApps`, registers the video types as defaults and added associations with
+`lib.mkDefault`, and makes Home Manager own `mimeapps.list`). The NixOS module's
 `defaultForVideo` defaults to `true` and only sets system-level defaults when
 `xdg.mime.enable` is on. An existing unmanaged `~/.config/mimeapps.list` is not merged with
 Home Manager's file (Home Manager backs it up as `mimeapps.list.hm-bak`); declare your other

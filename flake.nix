@@ -49,6 +49,10 @@
         blood-mp = homeManagerModule;
       };
 
+      checks = forAllSystems (pkgs: {
+        module-eval = import ./nix/module-tests.nix { inherit pkgs; };
+      });
+
       formatter = forAllSystems (
         pkgs:
         pkgs.writeShellScriptBin "nixfmt" ''

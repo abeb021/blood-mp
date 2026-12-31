@@ -27,14 +27,17 @@ in
       default = false;
       description = ''
         Whether to register blood-mp as the default handler for common video MIME types
-        through Home Manager's `xdg.mimeApps.defaultApplications`.
+        through Home Manager's `xdg.mimeApps.defaultApplications` and
+        `xdg.mimeApps.associations.added`.
 
         This option is opt-in and never enables `xdg.mimeApps` implicitly. It requires
-        `xdg.mimeApps.enable = true` (evaluation fails otherwise). When `xdg.mimeApps` is
-        enabled, Home Manager owns the entire `$XDG_CONFIG_HOME/mimeapps.list` and does not
-        merge an existing unmanaged file; Home Manager backs up the old file as
-        `mimeapps.list.hm-bak` on first activation. Declare any other required associations
-        under `xdg.mimeApps` or keep this option disabled.
+        `xdg.mimeApps.enable = true` (evaluation fails otherwise). Associations are added
+        with `lib.mkDefault`, so an explicit Home Manager choice for a MIME type wins. When
+        `xdg.mimeApps` is enabled, Home Manager owns the entire
+        `$XDG_CONFIG_HOME/mimeapps.list` and does not merge an existing unmanaged file; Home
+        Manager backs up the old file as `mimeapps.list.hm-bak` on first activation.
+        Declare any other required associations under `xdg.mimeApps` or keep this option
+        disabled.
       '';
     };
 
@@ -82,7 +85,10 @@ in
         ];
       })
       (lib.mkIf (cfg.defaultForVideo && config.xdg.mimeApps.enable) {
-        xdg.mimeApps.defaultApplications = lib.genAttrs videoMimeTypes (_: lib.mkDefault desktopFile);
+        xdg.mimeApps = {
+          defaultApplications = lib.genAttrs videoMimeTypes (_: lib.mkDefault desktopFile);
+          associations.added = lib.genAttrs videoMimeTypes (_: lib.mkDefault [ desktopFile ]);
+        };
       })
     ]
   );

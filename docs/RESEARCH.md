@@ -264,8 +264,10 @@ in v0.1; `input.conf` support remains deliberately absent.
 - Look/settings menu with live config reload; five built-in looks (implemented).
 - NixOS + Home Manager modules, desktop file (Comment mentions libmpv), MIME associations.
   (Implemented; Home Manager MIME defaults are opt-in via `defaultForVideo = true` (default
-  false), the NixOS module defaults `defaultForVideo = true` gated on `xdg.mime.enable`, and
-  Home Manager owns/backs up `mimeapps.list` when enabled.)
+  false), which registers the video types in `xdg.mimeApps.defaultApplications` and
+  `xdg.mimeApps.associations.added` with `lib.mkDefault`; the NixOS module defaults
+  `defaultForVideo = true` gated on `xdg.mime.enable`, and Home Manager owns/backs up
+  `mimeapps.list` when enabled.)
 - MPRIS/D-Bus controls in pure Blood (`src/mpris.blood`; runtime wiring implemented for v0.1).
 - Benchmarks vs mpv (`scripts/bench.sh`, `docs/BENCHMARKS.md`) and compatibility matrix
   (`scripts/compat.sh`, `docs/COMPATIBILITY.md`); headless GUI smoke (`scripts/gui-smoke.sh`).

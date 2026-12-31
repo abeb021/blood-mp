@@ -148,9 +148,10 @@ Documented as "v0.1.0 — usable". **Met.**
       drop overlay yet; Wayland modifier behavior for Shift+drop is not guaranteed).
 - [x] Idle screen, compact audio card for audio-only/album-art-only inputs, dynamic window title.
 - [x] NixOS + Home Manager modules, desktop file (Comment mentions libmpv), icons, MIME
-      associations, default flags (HM `defaultForVideo` opt-in default false; NixOS module default
-      true gated on `xdg.mime.enable`; HM owns/backs up `mimeapps.list`; native-only builds;
-      closure links `mpv-unwrapped`).
+      associations, default flags (HM `defaultForVideo` opt-in default false registers video
+      defaults and added associations via `lib.mkDefault`; NixOS module default true gated on
+      `xdg.mime.enable`; HM owns/backs up `mimeapps.list`; native-only builds; closure links
+      `mpv-unwrapped`).
 - [x] MPRIS/D-Bus media controls (`org.mpris.MediaPlayer2.blood_mp`, `playerctl`/media keys,
       metadata/status/seek/volume/fullscreen/loop/shuffle/OpenUri/Quit, ScreenSaver inhibit) in
       pure Blood (`src/mpris.blood`) with runtime wiring landing for v0.1.

@@ -64,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Home Manager module MIME associations:** `programs.blood-mp.defaultForVideo = true` now
+  registers the 13 common video MIME types in `xdg.mimeApps.associations.added` as well as
+  `xdg.mimeApps.defaultApplications` (both with `lib.mkDefault`, so explicit `xdg.mimeApps`
+  choices still win). Other `xdg.mimeApps` entries are no longer needed to keep blood-mp in
+  "Open With" lists.
 - **Linux Wayland/GPU default:** Linux builds now default to `gpu-api=opengl` (still
   `vo=gpu-next` with `hwdec=auto-safe`; `--gpu-api=vulkan` or `mpv.conf` overrides it). Headless
   Weston GL experiments with `weston --backend=headless --renderer=gl` on the Intel GPU showed
