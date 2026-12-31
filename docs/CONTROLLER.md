@@ -390,7 +390,7 @@ buffering/speed/zoom/CC/delay badges, playlist panel rows/scrolling/selection/pa
 panel (12 rows, values, adjust/clamp/cycle, layout/scroll/hit/click), tracks panel (tabs, rows,
 Off, picks), study panel (query editing/backspace, results/search status, layout/scroll/hit,
 loop state), prompt/idle/resume/compact-audio layout and actions, theme overrides, fade alphas
-and degenerate inputs. They are part of the **289** colocated tests in `src/*_tests.blood`; run
+and degenerate inputs. They are part of the **291** colocated tests in `src/*_tests.blood`; run
 with `blood test` inside `nix develop` (or otherwise make `libmpv.so.2` discoverable to native
 test binaries; see `SETUP.md`).
 

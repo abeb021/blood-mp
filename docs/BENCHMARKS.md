@@ -35,17 +35,17 @@ BLOOD_MP_MAX_BYTES=819200 scripts/check-size.sh
 ```
 
 The default budget is **819,200 bytes (800 KiB)** (`BLOOD_MP_MAX_BYTES` or `--max-bytes`
-overrides it). Baseline on 2026-12-30 after the size-optimized build
+overrides it). Baseline on 2027-01-01 after the size-optimized build
 (`blood build --release --opt=z --lto=full --strip-blame`):
-**676,000 bytes (660.2 KiB)**, 82.5% of budget with 139.8 KiB headroom. The non-LTO fallback
+**677,248 bytes (661.4 KiB)**, 82.7% of budget with 138.6 KiB headroom. The non-LTO fallback
 (`--release --opt=z --strip-blame`, used when `BLOOD_CC` is not Clang-named) is ~744 KB;
 the Nix `BLOOD_CPU=generic` LTO build is ~0.70 MB. Top sections of the Linux x86_64 LTO
 build (Blood 0.0.26, clang/lld 23.1.7):
 
 | Section | Bytes | Share |
 |---|---:|---:|
-| `.text` | 598,282 | 88.50% |
-| `.rodata` | 61,987 | 9.17% |
+| `.text` | 599,410 | 88.51% |
+| `.rodata` | 62,123 | 9.17% |
 | `.data.rel.ro` | 3,992 | 0.59% |
 | `.tbss` | 2,664 | 0.39% |
 | `.dynsym` | 2,472 | 0.37% |
@@ -307,19 +307,27 @@ for the default fixture and metadata. Xvfb is not required. The fixture is still
 master for the tables below; a generated fixture gives the same pipeline but different decoded
 content.
 
-### As-shipped defaults (after Linux now defaults `gpu-api=opengl`)
+### As-shipped defaults (after Linux `gpu-api=opengl`, `cscale=bilinear`, Wayland vsync off)
+
+Run with `scripts/bench-video-wayland.sh` (`BENCH_RUNS=3 BENCH_PLAY_SECONDS=10
+BENCH_IDLE_SECONDS=5`, 3 alternating runs, medians):
 
 | Metric | blood-mp (default OpenGL) | mpv default (Vulkan auto) |
 |---|---:|---:|
-| Startup to first frame (ms) | **312.9** | 588.0 |
-| Idle PSS (MB) | **55.0** | 102.9 |
-| Idle RSS (MB) | **110.3** | 148.6 |
-| Playing PSS, 1080p60 (median) | **90.0** | 143.7 |
-| Playing PSS, 1080p60 (peak) | **98.6** | 159.2 |
-| Playing RSS (median) | **149.3** | 193.2 |
-| Playing CPU (one core, %) | 18.1 | 12.0 |
+| Startup to first frame (ms) | **123.5** | 227.4 |
+| Idle PSS (MB) | **56.9** | 105.6 |
+| Idle RSS (MB) | **110.7** | 148.6 |
+| Playing PSS, 1080p60 (median) | **92.6** | 144.8 |
+| Playing PSS, 1080p60 (peak) | **98.9** | 152.0 |
+| Playing RSS (median) | **150.7** | 192.3 |
+| Playing CPU (one core, %) | **14.6** | 18.4 |
 | Dropped frames / FPS | 0 / 60.0 | 0 / 60.0 |
 | Processes | 1 | 1 |
+
+Absolute startup is sensitive to GPU shader/driver cache warmth on the shared host (earlier
+cold-cache captures were 313 vs 588 ms for the same binaries); the relative gap and memory/CPU
+figures hold. mpv's default Vulkan auto path is unchanged; explicit `--gpu-api=opengl` puts it
+at ~252 ms startup but still ~5–7 MB higher resting memory than blood-mp's defaults.
 
 ### API comparison (same flags for both binaries)
 
@@ -354,6 +362,27 @@ exposed a busy-loop bug: with `ui-visibility=always`, `wait_timeout` returned 0 
 auto-hide deadline, spinning the Blood main thread at ~93% CPU (visible CPU was ~110% before the
 fix, and ~27% after). `wait_timeout` now skips the auto-hide deadline for `always`, and a regression
 assertion covers it.
+
+### CPU follow-up: `cscale=bilinear` and Wayland internal vsync
+
+Per-thread instruction/CPU profiling on the hidden-overlay Wayland GL path showed the residual
+blood-mp CPU was **not** Blood's event loop: the `blood-mp` main thread was ~0.2M instructions/s
+(<0.5%) while mpv's OpenGL `vo` thread was ~24M/s. Removing/time-throttling `time-pos`
+observation changed total instructions by <1% (52.2M vs 52.6M), so that complexity was rejected.
+Instead two mpv option defaults cut the VO work directly:
+
+- **`cscale=bilinear`** (4:2:0 chroma upsample; luma scaling stays mpv's default lanczos) —
+  removes ~7M instructions/s of per-frame chroma upsampling.
+- **`wayland-internal-vsync=no`** on Linux + effective `gpu-api=opengl` (applied after libmpv
+  init, runtime-probed with a `wayland-disable-vsync=yes` fallback for older libmpv) — cuts VO
+  wakeups from ~220–240/s to ~60/s (~0.9M instructions/s). Both are overridable via
+  `mpv.conf`/CLI.
+
+Paired A/B (base vs optimized, same session, 3 alternating Wayland runs): startup 136.8→130.1 ms,
+playing PSS 93.0→92.3 MB, RSS 151.1→150.4 MB, playing CPU 15.57→14.60%; pinned instruction rate
+52.5–52.7M→44.7–44.8M/s (−15%), `vo` thread 24.1→16.3M/s (−32%); 0 dropped frames at 60 fps
+throughout. Full details and the reproducible script are in the section above and
+`scripts/bench-video-wayland.sh`.
 
 ## Headless startup and synthetic playback (`scripts/bench.sh`)
 

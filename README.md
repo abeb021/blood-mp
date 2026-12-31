@@ -2,7 +2,7 @@
 
 **Blood Media Player** — a fast, tiny native media player for Linux, macOS and Windows written
 in **Blood**, with playback powered by **mpv/libmpv** (with **FFmpeg** codecs and **libass**
-subtitle rendering). One ~0.68 MB binary, one process. Linux defaults to the faster, leaner Wayland/OpenGL GPU path.
+subtitle rendering). One ~0.68 MB binary, one process. Linux defaults to the faster, leaner Wayland/OpenGL GPU path with `cscale=bilinear` and Wayland internal vsync off.
 
 > **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
@@ -28,7 +28,7 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 676,000 bytes (660 KiB) | — | −48.4% vs previous 1,309,064 B build |
+| Frontend binary | 677,248 bytes (661 KiB) | — | −48.3% vs previous 1,309,064 B build |
 
 > **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 676 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
@@ -37,12 +37,13 @@ Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing 
 memory, keeps frame timing at parity (playing CPU varies by ±10 pp on the shared host across
 captures; earlier capture 108.7% vs 106.7%), and stays in one process. The same holds on the real
 Wayland/GPU path: in an isolated headless Weston GL session with the Intel GPU (`gpu-next`,
-`vaapi[nv12]` direct decode), Linux's new `gpu-api=opengl` default gives **313 ms startup vs
-588 ms** for default `mpv`, **55 MB idle PSS vs 103 MB**, **90 MB playing PSS vs 144 MB** and
-**149 MB RSS vs 193 MB**, at 60 fps / 0 dropped frames (playing CPU 18.1% vs 12.0% of one core;
-`--gpu-api=vulkan` or `mpv.conf` restores Vulkan if preferred). Keeping the overlay hidden until
-interaction saves another ~9 MB PSS / ~11 MB RSS and ~10 pp CPU; a `ui-visibility=always`
-busy-spin bug found by the experiments is fixed. Details:
+`vaapi[nv12]` direct decode), Linux's `gpu-api=opengl` + `cscale=bilinear` +
+`wayland-internal-vsync=no` defaults give **123.5 ms startup vs 227.4 ms** for default `mpv`,
+**56.9 MB idle PSS vs 105.6 MB**, **92.6 MB playing PSS vs 144.8 MB** and **150.7 MB RSS vs
+192.3 MB**, at 60 fps / 0 dropped frames (playing CPU 14.6% vs 18.4% of one core;
+`--gpu-api=vulkan`, `--cscale=...` or `mpv.conf` override the defaults). Keeping the overlay
+hidden until interaction saves another ~9 MB PSS / ~11 MB RSS and ~10 pp CPU; a
+`ui-visibility=always` busy-spin bug found by the experiments is fixed. Details:
 [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md). Passive playback does not
 allocate the full-frame ASS overlay cache until the pointer, keyboard, pause or a panel asks
 for the controller (saving ~15 MB RSS while watching); the controller redraw is also leaner
@@ -73,8 +74,8 @@ nested sway), and is also published on the landing page at
 
 ## Status
 
-**v0.2.0 is released** with **289 automated Blood tests** (ASan/UBSan runs pass locally on
-Linux) and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), macOS arm64 (Homebrew mpv),
+**v0.2.0 is released**; current main has **291 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
+on Linux) and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), macOS arm64 (Homebrew mpv),
 Windows x86_64 (libmpv-2.dll), a headless Wayland GUI smoke test, multi-platform release builds
 and GitHub Pages deployment.
 
@@ -185,7 +186,7 @@ See [`docs/SETUP.md`](docs/SETUP.md) for platform packages and manual toolchain 
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test   # 289 tests
+blood check && blood lint && blood test   # 291 tests
 scripts/dev build     # optimized release build -> build/blood-mp (~0.68 MB)
 # or: blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
 
@@ -218,7 +219,7 @@ Home Manager or NixOS switch. `blood-mp-dev` stays available as an alias.
 
 ```sh
 scripts/dev build            # blood check + optimized release build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests (289)
+scripts/dev test             # blood check + lint + tests (291)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -489,7 +490,7 @@ reference.
 
 ## Verification and release tooling
 
-- **Tests:** `blood test` runs 289 colocated tests in `src/*_tests.blood` covering CLI, config,
+- **Tests:** `blood test` runs 291 colocated tests in `src/*_tests.blood` covering CLI, config,
   controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
   integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
   private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally on

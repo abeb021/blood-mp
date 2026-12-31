@@ -84,7 +84,8 @@ Option application order:
 1. `mpv.Player.open` safe defaults: `config=no`, `load-scripts=no`, `ytdl=no`,
    `tls-verify=yes`.
 2. Built-in player defaults (`build_options`): `vo=gpu-next`, `hwdec=auto-safe`, `gpu-api=opengl`
-   (Linux; override with `mpv.conf` or CLI `--gpu-api=vulkan`), `osc=no`,
+   (Linux; override with `mpv.conf` or CLI `--gpu-api=vulkan`), `cscale=bilinear`,
+   `osc=no`,
    `osd-bar=no`, `osd-on-seek=no`, `idle=once`, `force-window=yes` (always, including audio-only
    and no-input idle), `wayland-app-id=blood-mp`, `x11-name=blood-mp`, `terminal=no`,
    `input-terminal=no`, `input-default-bindings=yes`, `input-vo-keyboard=yes`,
@@ -101,7 +102,10 @@ Option application order:
    `change-list <base> append` so repeated entries accumulate.
 
 Later scalar options win, so CLI options override `mpv.conf` and built-in defaults (for example
-`--vo=null --ao=null` stays effective in headless runs). `open` wraps `open_raw` (which takes raw
+`--vo=null --ao=null` stays effective in headless runs). On Linux with effective `gpu-api=opengl`
+the runtime also applies `wayland-internal-vsync=no` after init (runtime-probed via
+`option-info/.../type`, with a `wayland-disable-vsync=yes` fallback for libmpv 0.37) unless the
+user overrides it; on other GPU APIs or non-Linux it is not applied. `open` wraps `open_raw` (which takes raw
 `std.bytes.Bytes` inputs): after opening and applying list options it registers the pre-load
 observations (playback state and `track-list`, `path`, `metadata`, `media-title`, playlist), then
 installs the mouse and keys sections, then loads the first input with `loadfile <input> replace`
@@ -559,7 +563,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**289 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
+**291 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding

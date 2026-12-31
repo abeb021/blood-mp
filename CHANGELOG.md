@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Binary size:** release/Nix/CI builds now use
     `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
     `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
-    The stripped Linux x86_64 ELF shrinks from **1,309,064 to 675,856 bytes (−48.4%)**
+    The stripped Linux x86_64 ELF shrinks from **1,309,064 to 677,248 bytes (−48.3%)**
     (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
     tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
   - **Startup:** input sections are installed before `loadfile`, core playback/media
@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     handling 200→1 allocations per 100 events), zero-copy overlay sync, allocation-free
     color/flag/hex parsing, borrowed-byte JSON property parsing, single-pass layout/theme work,
     deduplicated MPRIS/player/controller/library helpers and removed dead code. ASS payload
-    output is byte-for-byte unchanged and all 289 tests pass.
+    output is byte-for-byte unchanged and all 291 tests pass.
   - **Guardrails:** `scripts/check-size.sh` enforces an **800 KiB** binary budget and prints an
     ELF section breakdown; `scripts/cli-checks.sh` covers CLI/config path edge cases;
     `scripts/bench-video.sh` accepts optional startup/idle-PSS/playing-PSS thresholds; CI and
@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headless Xvfb X11 playback of a 1080p60 H.264/AAC clip measuring startup to first frame, idle
   and playing PSS/RSS, CPU on one core, dropped frames, FPS, threads and process count, with
   methodology and caveats.
+- **Wayland GPU benchmark:** `scripts/bench-video-wayland.sh` — reproducible isolated headless
+  Weston GL benchmark on the real Wayland/GPU path (`gpu-next` + direct `vaapi[nv12]`), with
+  startup/idle/playing PSS/RSS/CPU/frames-dropped/FPS/thread/process metrics, optional lock/guard
+  thresholds including `BENCH_MAX_PLAY_CPU`, explicit-westone path lookup and cleanup; plus
+  `BENCH_MAX_PLAY_CPU` support in `scripts/bench-video.sh`. `docs/BENCHMARKS.md` documents the
+  Wayland API comparison and optimization results.
 - **Optimization guardrails:** `scripts/check-size.sh` reports binary size, budget usage and
   ELF section sizes (largest first) and enforces the 800 KiB budget in Linux CI and the Linux
   release job; `scripts/bench-video.sh` accepts optional `BENCH_MAX_STARTUP_MS`,
@@ -69,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `xdg.mimeApps.defaultApplications` (both with `lib.mkDefault`, so explicit `xdg.mimeApps`
   choices still win). Other `xdg.mimeApps` entries are no longer needed to keep blood-mp in
   "Open With" lists.
+- **Wayland/OpenGL CPU defaults:** Linux now also defaults to `cscale=bilinear` (chroma
+  upsampling; luma scale remains lanczos) and applies `wayland-internal-vsync=no` when the
+  effective GPU API is OpenGL (runtime-probed with a `wayland-disable-vsync=yes` fallback for
+  libmpv 0.37; explicit `mpv.conf`/CLI overrides win). Profiling showed the residual CPU was
+  mpv's OpenGL `vo` thread (~24M instructions/s), not Blood's event loop (~0.2M, <0.5%);
+  `time-pos` lazy observation was tested and rejected (<1% effect). Paired Wayland A/B:
+  instructions/s −15%, `vo` thread −32%, VO wakeups 220–240/s→~60/s, playing CPU
+  15.57%→14.60%, playing PSS 93.0→92.3 MB, startup 136.8→130.1 ms; 0 dropped frames at 60 fps.
 - **Linux Wayland/GPU default:** Linux builds now default to `gpu-api=opengl` (still
   `vo=gpu-next` with `hwdec=auto-safe`; `--gpu-api=vulkan` or `mpv.conf` overrides it). Headless
   Weston GL experiments with `weston --backend=headless --renderer=gl` on the Intel GPU showed

@@ -19,7 +19,7 @@ package/modules, desktop entry/icon, release tarball/AppImage/`install.sh`/relea
 bench/compat/GUI-smoke/screenshot tooling and static `site/`) now also runs natively on macOS
 arm64 (Homebrew mpv) and Windows x86_64 (bundled `libmpv-2.dll`). The Home Manager and NixOS
 modules provide `devBinary` to run a checkout build through the normal `blood-mp` command and
-desktop entry without switching. Tests: **289** colocated Blood tests; ASan/UBSan runs pass
+desktop entry without switching. Tests: **291** colocated Blood tests; ASan/UBSan runs pass
 locally on Linux; CI builds and tests Linux, Nix, macOS and Windows. Do not regress the working
 player; update docs when behavior or contracts change.
 
@@ -76,7 +76,7 @@ src/ass.blood           pure ASS builders
 src/library.blood       paths/URLs, natural sort, folder scan, M3U, resume store, recent helpers
 src/subtitles.blood     SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
 src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit module
-src/*_tests.blood       colocated Blood tests (no separate tests/ directory); 289
+src/*_tests.blood       colocated Blood tests (no separate tests/ directory); 291
 nix/                    package.nix, devshell.nix, blood.nix, cc-wrapper.nix, modules, mime list
 packaging/              desktop entry, icon, AppImage AppRun
 scripts/dev             fast dev loop (build/test/run/install-desktop/uninstall-desktop)
@@ -114,7 +114,7 @@ docs/                   research, plan, spike, setup, CLI/runtime/controller/API
 - Blood builds need Clang/LLD ≥ 16 (`BLOOD_CC`); the Nix flake wraps the compiler and sets the
   environment. Follow the flake/dev shell for local builds.
 - `blood test` includes FFI/libmpv headless tests; tests are colocated in `src/*_tests.blood`
-  and currently total **289** (the count is the same on Linux, macOS and Windows; Linux runs the
+  and currently total **291** (the count is the same on Linux, macOS and Windows; Linux runs the
   MPRIS D-Bus socket tests, Windows skips the socketpair test, and macOS skips the daemon test
   when `dbus-daemon` is absent). Update this count when adding tests.
 - Platform notes: Linux links `-lmpv` (`libmpv.so.2`), macOS links Homebrew mpv with an
@@ -130,7 +130,7 @@ docs/                   research, plan, spike, setup, CLI/runtime/controller/API
 nix develop            # Blood 0.0.26, clang/lld, libmpv, ffmpeg, ...
 blood check
 blood lint
-blood test             # 289 tests; needs libmpv discoverable (Linux libmpv.so.2, macOS Homebrew mpv, Windows libmpv-2.dll)
+blood test             # 291 tests; needs libmpv discoverable (Linux libmpv.so.2, macOS Homebrew mpv, Windows libmpv-2.dll)
 blood build -o build/blood-mp
 
 scripts/dev build      # blood check + blood build

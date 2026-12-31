@@ -53,7 +53,7 @@ in [`STUDY.md`](STUDY.md), MPRIS in [`MPRIS.md`](MPRIS.md) and the binding API i
   subtitles, dialogue study, open prompt/folders/M3U, playlist keyboard/scroll, idle/resume and
   compact audio are wired into the runtime and covered by headless tests.
 - Automated verification is headless (`vo=null`, `ao=null`, generated `av://lavfi` media and
-  synthetic/real input events); `blood check`/`blood lint` are clean and **289 Blood tests
+  synthetic/real input events); `blood check`/`blood lint` are clean and **291 Blood tests
   pass** (`src/*_tests.blood`, including libmpv FFI, overlay, player, controller, library,
   subtitles, themes and MPRIS tests). ASan/UBSan runs pass locally.
 - Headless GUI verification: `scripts/gui-smoke.sh` runs a private Xvfb + nested sway session
