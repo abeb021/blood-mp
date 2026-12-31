@@ -51,6 +51,7 @@ test "player: default options, force-window and option precedence" {
     let idle = build_options([], [])
     assert opt_value(idle, "vo") == .Some("gpu-next")
     assert opt_value(idle, "hwdec") == .Some("auto-safe")
+    assert opt_value(idle, "cscale") == .Some("bilinear")
     assert opt_value(idle, "osc") == .Some("no")
     assert opt_value(idle, "osd-bar") == .Some("no")
     assert opt_value(idle, "osd-on-seek") == .Some("no")
@@ -103,6 +104,52 @@ test "player: default options, force-window and option precedence" {
     let c = conf.len()
     assert conf[c - 2].0 == "volume" && conf[c - 2].1 == "77"
     assert conf[c - 1].0 == "vo" && conf[c - 1].1 == "null"
+
+    // Chroma scaler default can be restored/overridden by mpv.conf or CLI.
+    let cscale = build_options([("cscale", "lanczos")], [])
+    assert opt_index(cscale, "cscale", "bilinear") < opt_index(cscale, "cscale", "lanczos")
+}
+
+test "player: wayland vsync default follows gpu-api and explicit overrides" {
+    assert wants_wayland_vsync_off([("gpu-api", "opengl")])
+    assert wants_wayland_vsync_off([("gpu-api", "OpenGL")])
+    assert wants_wayland_vsync_off([("gpu-api-set", "opengl")])
+    assert wants_wayland_vsync_off([("gpu-api", "vulkan"), ("gpu-api", "opengl")])
+    assert !wants_wayland_vsync_off([])
+    assert !wants_wayland_vsync_off([("vo", "gpu-next")])
+    assert !wants_wayland_vsync_off([("gpu-api", "vulkan")])
+    assert !wants_wayland_vsync_off([("gpu-api", "auto")])
+    assert !wants_wayland_vsync_off([("gpu-api-append", "vulkan")])
+    assert !wants_wayland_vsync_off([("gpu-api", "opengl"), ("wayland-internal-vsync", "auto")])
+    assert !wants_wayland_vsync_off([("gpu-api", "opengl"), ("wayland-internal-vsync", "yes")])
+    assert !wants_wayland_vsync_off([("gpu-api", "opengl"), ("wayland-disable-vsync", "no")])
+    assert !wants_wayland_vsync_off([("gpu-api", "opengl"), ("wayland_internal_vsync", "auto")])
+    assert !wants_wayland_vsync_off([("gpu-api", "opengl"), ("--no-wayland-internal-vsync", "auto")])
+}
+
+test "player: linux open applies wayland vsync default when supported" {
+    assert wants_wayland_vsync_off([("gpu-api", "opengl")])
+    if std.os.target() is .Linux {
+        provide { mpv.Lib, std.Unsafe } {
+            let base = build_options([], [("vo", "null"), ("ao", "null")])
+            let p = open(base, [])?
+            defer mpv.Player.close(move p)
+            let new_type = p.get_property("option-info/wayland-internal-vsync/type")
+            let old_type = p.get_property("option-info/wayland-disable-vsync/type")
+            assert new_type is .Some(_) || old_type is .Some(_)
+            if new_type is .Some(_) {
+                assert p.get_property("wayland-internal-vsync") == .Some("no")
+            } else {
+                assert p.get_property("wayland-disable-vsync") == .Some("yes")
+            }
+
+            let overridden = build_options([], [("vo", "null"), ("ao", "null"), ("wayland-internal-vsync", "auto")])
+            let q = open(overridden, [])?
+            defer mpv.Player.close(move q)
+            let overridden_type = q.get_property("option-info/wayland-internal-vsync/type")
+            assert overridden_type is .None || q.get_property("wayland-internal-vsync") == .Some("auto")
+        }
+    }
 }
 
 test "player: list option aliases normalize to base names" {

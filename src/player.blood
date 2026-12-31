@@ -91,6 +91,11 @@ pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(
     if std.os.target() is .Linux {
         out.push(("gpu-api", "opengl"))
     }
+    // 4:2:0 video always upsamples chroma; bilinear chroma scaling avoids a
+    // full high-tap scaler pass per frame on the gpu-next OpenGL path while
+    // keeping the default lanczos luma scaler for resized windows. Override
+    // with `cscale=lanczos` (or another filter) in mpv.conf/CLI if desired.
+    out.push(("cscale", "bilinear"))
     out.push(("osc", "no"))
     out.push(("osd-bar", "no"))
     out.push(("osd-on-seek", "no"))
@@ -138,6 +143,56 @@ pub fn list_option_base(name: str) -> Option<str> {
         .Some("glsl-shaders")
     } else {
         .None
+    }
+}
+
+priv fn option_key_matches(raw: str, canonical: str) -> bool {
+    let key = blood_mp.canonical_option_key(raw)
+    if key.len() != canonical.len() {
+        return false
+    }
+    for i in 0..key.len() {
+        let b = key.byte(i)
+        let norm = if b == '_' { '-' } else { b }
+        if norm != canonical.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+/// True when the default OpenGL path is in effect and the user did not choose
+/// a Wayland vsync mode. `wayland-internal-vsync=no` disables mpv's extra
+/// Wayland frame wait on EGL/OpenGL (where `auto` leaves it on) and cuts the
+/// vo thread's wakeups ~4x; Vulkan already disables it under `auto` when the
+/// compositor supports FIFO presentation. The option spelling differs across
+/// libmpv versions, so `open_raw` probes it after initialize.
+pub fn wants_wayland_vsync_off(options: [(str, str)]) -> bool {
+    let gpu: Option<str> = .None
+    for opt in options {
+        if option_key_matches(opt.0, "wayland-internal-vsync")
+            || option_key_matches(opt.0, "wayland-disable-vsync") {
+            return false
+        }
+        if option_key_matches(opt.0, "gpu-api") {
+            gpu = .Some(std.text.lower(std.text.trim(opt.1).clone()))
+        }
+    }
+    match gpu {
+        .Some(v) => v == "opengl",
+        .None => false,
+    }
+}
+
+/// Apply `wants_wayland_vsync_off` after libmpv is initialized but before the
+/// VO is created: new libmpv exposes `wayland-internal-vsync` (choice), older
+/// 0.37 builds expose the deprecated `wayland-disable-vsync` flag. Unknown
+/// options are ignored so older/newer libmpv builds still start normally.
+priv fn apply_wayland_vsync_off(p: mpv.Player) needs { mpv.Lib, std.Unsafe } {
+    if mpv.Player.get_property(p, "option-info/wayland-internal-vsync/type") is .Some(_) {
+        let _ = mpv.Player.set_property(p, "wayland-internal-vsync", "no")
+    } else if mpv.Player.get_property(p, "option-info/wayland-disable-vsync/type") is .Some(_) {
+        let _ = mpv.Player.set_property(p, "wayland-disable-vsync", "yes")
     }
 }
 
@@ -237,6 +292,9 @@ pub fn open_raw(options: [(str, str)], inputs: [std.bytes.Bytes]) -> Result<mpv.
             mpv.Player.close(move p)
             return .Err(mpv.PlayerError { code: list_code, text })
         }
+    }
+    if std.os.target() is .Linux && wants_wayland_vsync_off(options) {
+        apply_wayland_vsync_off(p)
     }
     // Keep core playback and media-identity observations registered before
     // loadfile so their events stay ordered with FILE_LOADED.
