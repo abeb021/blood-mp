@@ -83,6 +83,7 @@ scripts/dev             fast dev loop (build/test/run/install-desktop/uninstall-
 scripts/gui-smoke.sh    headless Xvfb+nested sway pixel-diff GUI smoke (+ scripts/smoke/pixdiff.py)
 scripts/bench.sh        single-host startup/headless playback benchmark
 scripts/bench-video.sh  headless real-video playback benchmark (optional guardrail thresholds)
+scripts/bench-video-wayland.sh  headless Weston Wayland/GPU real-video benchmark (optional guardrails)
 scripts/check-size.sh   binary size budget check + ELF section report (enforced in Linux CI/release)
 scripts/cli-checks.sh   headless CLI/config path integration checks (enforced in Linux CI/release)
 scripts/compat.sh       format/input compatibility matrix
@@ -143,6 +144,7 @@ nix flake check --all-systems
 scripts/gui-smoke.sh   # headless Xvfb + nested sway GUI smoke (never touches live session)
 scripts/bench.sh       # single-host benchmark vs system mpv (vo=null/ao=null)
 scripts/bench-video.sh # headless real-video benchmark (optional BENCH_MAX_* guardrails)
+scripts/bench-video-wayland.sh # headless Weston Wayland/GPU benchmark (optional BENCH_MAX_* guardrails)
 scripts/check-size.sh  # binary size budget (default 800 KiB) + ELF section report
 scripts/cli-checks.sh   # headless CLI/config path integration checks
 scripts/compat.sh      # fixture format/input matrix (lavfi/ffmpeg, temp dir)

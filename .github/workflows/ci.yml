@@ -88,8 +88,8 @@ jobs:
 
       - name: Script and desktop checks
         run: |
-          bash -n scripts/dev scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh
-          shellcheck scripts/dev scripts/bench-video.sh scripts/check-size.sh scripts/cli-checks.sh
+          bash -n scripts/dev scripts/bench-video.sh scripts/bench-video-wayland.sh scripts/check-size.sh scripts/cli-checks.sh
+          shellcheck scripts/dev scripts/bench-video.sh scripts/bench-video-wayland.sh scripts/check-size.sh scripts/cli-checks.sh
           desktop-file-validate packaging/blood-mp.desktop
           tmpdir=$(mktemp -d)
           trap 'rm -rf "$tmpdir"' EXIT

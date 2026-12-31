@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `scripts/bench-video.sh` accepts optional startup/idle-PSS/playing-PSS thresholds; CI and
     release workflows run the size budget and headless checks.
 
+- `scripts/bench-video-wayland.sh`, a reproducible headless Weston (`--backend=headless
+  --renderer=gl`) real-video benchmark for the Linux Wayland/GPU path (`gpu-next` + direct
+  VAAPI decode), measuring the same startup/memory/CPU/frame/thread metrics as
+  `scripts/bench-video.sh` with an isolated temp runtime/state and reliable Weston/temp cleanup.
+  Both real-video benchmarks accept an optional `BENCH_MAX_PLAY_CPU` threshold alongside the
+  existing `BENCH_MAX_*` guardrails; usage and reproduction steps are documented in
+  `docs/BENCHMARKS.md` and `docs/SETUP.md`.
 - `scripts/bench-video.sh`, a Performance table in `README.md` (real 1080p60 playback versus
   default `mpv` with its OSC/scripts frontend) and the full real-video section in
   `docs/BENCHMARKS.md`:

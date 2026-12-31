@@ -23,6 +23,7 @@
 #   BENCH_MAX_STARTUP_MS     optional guardrail: fail if blood-mp median startup exceeds this
 #   BENCH_MAX_IDLE_PSS_MB    optional guardrail: fail if blood-mp median idle PSS exceeds this
 #   BENCH_MAX_PLAY_PSS_MB    optional guardrail: fail if blood-mp median playing PSS exceeds this
+#   BENCH_MAX_PLAY_CPU       optional guardrail: fail if blood-mp median playing CPU exceeds this
 #
 # Guardrails are unset by default; the table and measurements are always produced first,
 # then any exceeded limit makes the script exit nonzero. Measurement semantics never change.
@@ -43,6 +44,7 @@ HWDEC=${BENCH_HWDEC:-auto-safe}
 MAX_STARTUP_MS=${BENCH_MAX_STARTUP_MS:-}
 MAX_IDLE_PSS_MB=${BENCH_MAX_IDLE_PSS_MB:-}
 MAX_PLAY_PSS_MB=${BENCH_MAX_PLAY_PSS_MB:-}
+MAX_PLAY_CPU=${BENCH_MAX_PLAY_CPU:-}
 
 BIN_PATH=$(command -v "$BIN_ARG" 2>/dev/null || true)
 if [ -z "$BIN_PATH" ]; then
@@ -69,7 +71,7 @@ printf 'bench-video: blood-mp=%s\n' "$BIN_PATH" >&2
 printf 'bench-video: mpv=%s\n' "$MPV_PATH" >&2
 
 python3 - "$BIN_PATH" "$MPV_PATH" "$RUNS" "$PLAY_SECONDS" "$IDLE_SECONDS" "$HWDEC" "${BENCH_VIDEO:-}" \
-  "$MAX_STARTUP_MS" "$MAX_IDLE_PSS_MB" "$MAX_PLAY_PSS_MB" <<'PY'
+  "$MAX_STARTUP_MS" "$MAX_IDLE_PSS_MB" "$MAX_PLAY_PSS_MB" "$MAX_PLAY_CPU" <<'PY'
 from __future__ import annotations
 
 import json
@@ -402,13 +404,14 @@ def parse_limit(name: str, raw: str) -> float | None:
 
 def main() -> None:
     (bin_path, mpv_path, runs_s, play_s, idle_s, hwdec, video_arg,
-     max_startup_s, max_idle_pss_s, max_play_pss_s) = sys.argv[1:11]
+     max_startup_s, max_idle_pss_s, max_play_pss_s, max_play_cpu_s) = sys.argv[1:12]
     runs, play_seconds, idle_seconds = int(runs_s), float(play_s), float(idle_s)
     if runs < 1 or play_seconds < 3 or idle_seconds < 1:
         fail("run counts and durations must be positive (play >= 3 s)")
     max_startup = parse_limit("BENCH_MAX_STARTUP_MS", max_startup_s)
     max_idle_pss = parse_limit("BENCH_MAX_IDLE_PSS_MB", max_idle_pss_s)
     max_play_pss = parse_limit("BENCH_MAX_PLAY_PSS_MB", max_play_pss_s)
+    max_play_cpu = parse_limit("BENCH_MAX_PLAY_CPU", max_play_cpu_s)
     print(f"bench-video: blood-mp version: {version_line(bin_path, '--version')}", file=sys.stderr)
     print(f"bench-video: mpv version: {version_line(mpv_path, '--version')}", file=sys.stderr)
 
@@ -517,6 +520,7 @@ def main() -> None:
             ("startup to first frame", "startup", max_startup, "BENCH_MAX_STARTUP_MS", "ms"),
             ("idle PSS (median)", "idle_pss", max_idle_pss, "BENCH_MAX_IDLE_PSS_MB", "MB"),
             ("playing PSS (median)", "play_pss", max_play_pss, "BENCH_MAX_PLAY_PSS_MB", "MB"),
+            ("playing CPU (one core)", "play_cpu", max_play_cpu, "BENCH_MAX_PLAY_CPU", "%"),
         )
         exceeded = False
         for label, key, limit, env_name, unit in limits:

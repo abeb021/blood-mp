@@ -49,9 +49,12 @@ for the controller (saving ~15 MB RSS while watching); the controller redraw is 
 (2 heap allocations per main controls frame, down from 354). The release build uses `-Oz`
 full LTO with blame stripping, cutting the ELF in half without hurting startup — the executable
 is only ~0.7 MB, and dynamic startup is dominated by loading the shared libmpv/FFmpeg/libass
-libraries. Single-host numbers on a shared Intel i5-12450H host; X11 software video output is
-used for headless reproducibility (no GPU/Wayland `gpu-next` claim). See
-[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) to reproduce with `scripts/bench-video.sh`.
+libraries. Single-host numbers on a shared Intel i5-12450H host; the table above uses X11
+software video output for headless reproducibility, while the Wayland/GPU figures use the
+isolated headless Weston `gpu-next` session described in
+[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md). Reproduce the X11 table with
+`scripts/bench-video.sh` and the headless Weston Wayland/GPU path with
+`scripts/bench-video-wayland.sh`.
 
 ## Screenshots
 
@@ -505,8 +508,10 @@ reference.
     publish job combines them with one `SHA256SUMS` and creates the GitHub release.
   - `pages.yml` — publishes `site/` to GitHub Pages (repository Settings → Pages → Source:
     **GitHub Actions**); live at <https://abeb021.github.io/blood-mp/>.
-- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh`, `scripts/bench-video.sh` (with optional
-  startup/memory thresholds), `scripts/check-size.sh` (binary size budget and section report; see
+- **Scripts:** `scripts/gui-smoke.sh`, `scripts/bench.sh`, `scripts/bench-video.sh` (headless Xvfb
+  X11 real-video benchmark), `scripts/bench-video-wayland.sh` (headless Weston Wayland/GPU
+  `gpu-next` real-video benchmark; both accept optional startup/memory/CPU thresholds),
+  `scripts/check-size.sh` (binary size budget and section report; see
   [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)), `scripts/cli-checks.sh` (headless CLI/config path
   integration checks), `scripts/compat.sh` (see
   [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)), `scripts/screenshots.sh` (headless

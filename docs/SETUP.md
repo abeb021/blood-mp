@@ -411,7 +411,7 @@ by the site maintainer. Options/environment: `BIN`, `OUT_DIR`, `SCREENSHOTS_KEEP
 ImageMagick supports it, otherwise PNG. Nothing is written outside `OUT_DIR` and a temp dir;
 the live session is never touched.
 
-### Benchmarks (`scripts/bench-video.sh`, `scripts/bench.sh`)
+### Benchmarks (`scripts/bench-video.sh`, `scripts/bench-video-wayland.sh`, `scripts/bench.sh`)
 
 `scripts/bench-video.sh` measures real 1080p60 video playback under an isolated headless
 Xvfb X11 display (startup to first frame, idle/playing PSS and RSS, CPU on one core, dropped
@@ -422,11 +422,23 @@ direct `posix_spawn` + `wait4` measurements (median wall/CPU time, max RSS). Res
 methodology and caveats are recorded in [`BENCHMARKS.md`](BENCHMARKS.md); they are single-host
 measurements, not cross-machine claims. Environment for `bench-video.sh`: `BIN`, `MPV_BIN`,
 `BENCH_VIDEO`, `BENCH_RUNS`, `BENCH_PLAY_SECONDS`, `BENCH_IDLE_SECONDS`, `BENCH_HWDEC`,
-plus optional guardrails `BENCH_MAX_STARTUP_MS`, `BENCH_MAX_IDLE_PSS_MB` and
-`BENCH_MAX_PLAY_PSS_MB` (unset by default; the table is printed before the exit check; requires
-`python3`, `Xvfb`, and `ffmpeg`/`ffprobe` for the default fixture). Environment for `bench.sh`:
-`BIN`, `MPV_BIN`, `BENCH_STARTUP_RUNS`, `BENCH_PLAYBACK_RUNS`, `BENCH_DURATION` (requires
-`python3`).
+plus optional guardrails `BENCH_MAX_STARTUP_MS`, `BENCH_MAX_IDLE_PSS_MB`,
+`BENCH_MAX_PLAY_PSS_MB` and `BENCH_MAX_PLAY_CPU` (unset by default; the table is printed before
+the exit check; requires `python3`, `Xvfb`, and `ffmpeg`/`ffprobe` for the default fixture).
+
+`scripts/bench-video-wayland.sh` measures the same real-video metrics on the Linux Wayland/GPU
+path inside an isolated headless Weston session (`--backend=headless --renderer=gl`,
+1920×1080@60) with `gpu-next` and direct VAAPI decode; no Xvfb/X11 is used. Environment for
+`bench-video-wayland.sh`: `BIN`, `MPV_BIN`, `BENCH_WESTON` (default `weston` on `PATH`; e.g.
+`nix shell nixpkgs#weston --command scripts/bench-video-wayland.sh` or
+`nix build nixpkgs#weston && BENCH_WESTON=$PWD/result/bin/weston ...`), `BENCH_VIDEO`,
+`BENCH_RUNS`, `BENCH_PLAY_SECONDS`, `BENCH_IDLE_SECONDS`, `BENCH_HWDEC`, `BENCH_WL_VO`,
+`BENCH_WL_EXTRA`, plus the same optional guardrails `BENCH_MAX_STARTUP_MS`,
+`BENCH_MAX_IDLE_PSS_MB`, `BENCH_MAX_PLAY_PSS_MB` and `BENCH_MAX_PLAY_CPU` (unset by default;
+the table is printed before the exit check). Requires `python3`, Linux `/proc`, Weston with
+headless GL support, and `ffmpeg`/`ffprobe` for the default fixture; Weston and temp dirs are
+always cleaned up. Environment for `bench.sh`: `BIN`, `MPV_BIN`, `BENCH_STARTUP_RUNS`,
+`BENCH_PLAYBACK_RUNS`, `BENCH_DURATION` (requires `python3`).
 
 ### Binary size guardrail (`scripts/check-size.sh`)
 

@@ -5,9 +5,12 @@ headless startup/synthetic-playback comparison. All figures are specific to the 
 build and run described below; they are not cross-machine claims. Run the scripts locally
 for your own hardware and software.
 
-- **Real-video playback** (`scripts/bench-video.sh`): real 1920×1080 60 fps H.264/AAC clip,
-  headless Xvfb X11 output, VAAPI decode, measured startup, idle and playing PSS/RSS, CPU,
+- **Real-video playback (X11)** (`scripts/bench-video.sh`): real 1920×1080 60 fps H.264/AAC
+  clip, headless Xvfb X11 output, VAAPI decode, measured startup, idle and playing PSS/RSS, CPU,
   dropped frames, threads and process count.
+- **Real-video playback (Wayland/GPU)** (`scripts/bench-video-wayland.sh`): the same metrics
+  inside an isolated headless Weston (`gl`) session using `gpu-next` and direct VAAPI decode,
+  without Xvfb/X11.
 - **Headless startup/synthetic** (`scripts/bench.sh`): `--version` startup and null-output
   `testsrc2` playback, no window or overlay rendering.
 
@@ -53,15 +56,16 @@ feature's size cost is justified; the section report makes unexpected `.text` or
 growth visible in review. Other platforms still get the file-size budget check; section
 breakdown requires GNU binutils `size -A` on ELF.
 
-### Playback thresholds (`scripts/bench-video.sh`)
+### Playback thresholds (`scripts/bench-video.sh`, `scripts/bench-video-wayland.sh`)
 
-The real-video benchmark accepts optional threshold environment variables:
+Both real-video benchmarks accept optional threshold environment variables:
 
 - `BENCH_MAX_STARTUP_MS` — fail if blood-mp's median startup to first frame exceeds this.
 - `BENCH_MAX_IDLE_PSS_MB` — fail if blood-mp's median idle PSS exceeds this.
 - `BENCH_MAX_PLAY_PSS_MB` — fail if blood-mp's median playing PSS exceeds this.
+- `BENCH_MAX_PLAY_CPU` — fail if blood-mp's median playing CPU (percent of one core) exceeds this.
 
-All three are unset by default, so normal runs and measurement semantics are unchanged. When
+All four are unset by default, so normal runs and measurement semantics are unchanged. When
 set, the script still prints the full markdown table first, then reports each check to stderr
 and exits nonzero if any limit was exceeded. Values must be positive numbers. Example local
 guardrail run (tune limits to your host; the figures above are single-host measurements on a
@@ -69,10 +73,12 @@ shared machine):
 
 ```sh
 BENCH_MAX_STARTUP_MS=150 BENCH_MAX_IDLE_PSS_MB=60 BENCH_MAX_PLAY_PSS_MB=145 \
-  scripts/bench-video.sh
+  BENCH_MAX_PLAY_CPU=220 scripts/bench-video.sh
 ```
 
-Only blood-mp's medians are checked (mpv remains the reference column); peak PSS stays
+The same variables work for `scripts/bench-video-wayland.sh` (tune the CPU and startup limits
+to the Wayland/GPU path; absolute startup includes the Weston/Wayland/EGL handshake). Only
+blood-mp's medians are checked (mpv remains the reference column); peak PSS stays
 informational because it varies more between runs on a shared host.
 
 ## Real-video playback (`scripts/bench-video.sh`)
@@ -236,6 +242,70 @@ on the Intel GPU (`renderD128`), with `--vo=gpu-next --hwdec=auto-safe --ao=null
 `gpu-api=opengl`. Startup still measures spawn to first displayed frame; 3 alternating runs,
 medians, unless noted. Absolute startup includes the headless Weston/Wayland/EGL handshake, so
 compare columns/rows from this section with each other, not with the X11 table above.
+
+`scripts/bench-video-wayland.sh` packages this setup (isolated Weston and player session, same
+fixture/player flags, metrics and optional guardrails as `scripts/bench-video.sh`). The tables
+below are captures from the original headless Weston experiments; rerun the script on your own
+host/GPU for comparable local numbers.
+
+### How to reproduce
+
+```sh
+scripts/dev build          # optimized release build -> build/blood-mp
+
+# Deterministic 12 s 1080p60 fixture, or point at the 41 s launch master:
+scripts/bench-video-wayland.sh
+BENCH_VIDEO=/path/to/launch-master.mp4 scripts/bench-video-wayland.sh
+
+# Explicit API/video-output comparison rows (same flags passed to both binaries):
+BENCH_WL_EXTRA='--gpu-api=auto' BENCH_VIDEO=/path/to/clip.mp4 scripts/bench-video-wayland.sh
+BENCH_WL_EXTRA='--gpu-api=opengl' BENCH_VIDEO=/path/to/clip.mp4 scripts/bench-video-wayland.sh
+BENCH_WL_VO=wlshm BENCH_HWDEC=vaapi-copy BENCH_VIDEO=/path/to/clip.mp4 scripts/bench-video-wayland.sh
+BENCH_WL_VO=null BENCH_HWDEC=vaapi-copy BENCH_VIDEO=/path/to/clip.mp4 scripts/bench-video-wayland.sh
+```
+
+The script starts one headless Weston session for the whole benchmark as
+`weston --backend=headless --renderer=gl --width=1920 --height=1080 --refresh-rate=60000
+--no-config --socket=wayland-test --idle-time=0` in a temp directory with private
+`XDG_RUNTIME_DIR`, `HOME` and `XDG_CONFIG_HOME`, while the live session's `WAYLAND_DISPLAY`,
+`DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and XDG paths are removed. Both binaries run with:
+
+```text
+--no-config --vo=gpu-next --hwdec=auto-safe --ao=null --mute=yes --force-window=yes --framedrop=no
+```
+
+`--framedrop=no` avoids false frame drops under headless Weston. blood-mp uses its Linux default
+`gpu-api=opengl`; mpv's default `gpu-api=auto` selects Vulkan on this host. Each run alternates
+binary order and reports medians; startup is spawn to the `first video frame after restart shown`
+message, and idle/playing PSS, RSS, CPU, threads, processes, dropped frames and estimated FPS are
+sampled as in `scripts/bench-video.sh`. The decoder and `VO:` lines are printed to stderr. Weston
+and the temporary directory are always cleaned up on exit, failure or signal.
+
+Environment for `scripts/bench-video-wayland.sh`:
+
+- `BIN` — blood-mp binary (default `build/blood-mp`)
+- `MPV_BIN` — reference mpv binary (default `mpv` on `PATH`)
+- `BENCH_WESTON` — weston binary (default `weston` on `PATH`; missing weston exits with setup
+  hints: `nix shell nixpkgs#weston --command scripts/bench-video-wayland.sh`, or
+  `nix build nixpkgs#weston && BENCH_WESTON=$PWD/result/bin/weston ...`)
+- `BENCH_VIDEO` — real 1080p60 H.264/AAC clip; when unset the script generates a deterministic
+  12 s 1920×1080@60 fixture with `ffmpeg` in a temp dir
+- `BENCH_RUNS` — alternating runs per binary (default 3)
+- `BENCH_PLAY_SECONDS` — seconds of video played per run (default 10; playback `--length`)
+- `BENCH_IDLE_SECONDS` — idle CPU/memory window per run (default 10)
+- `BENCH_HWDEC` — `hwdec` mode passed to both binaries (default `auto-safe`)
+- `BENCH_WL_VO` — video output passed to both binaries (default `gpu-next`)
+- `BENCH_WL_EXTRA` — extra shell-like arguments passed to both binaries, e.g.
+  `BENCH_WL_EXTRA='--gpu-api=opengl'`
+- `BENCH_MAX_STARTUP_MS`, `BENCH_MAX_IDLE_PSS_MB`, `BENCH_MAX_PLAY_PSS_MB`,
+  `BENCH_MAX_PLAY_CPU` — optional blood-mp guardrail thresholds, unset by default (the table
+  prints first, then any exceeded limit exits nonzero; see
+  [Regression guardrails](#regression-guardrails))
+
+Requirements: Linux (`/proc`), `python3`, Weston with headless GL support, and `ffmpeg`/`ffprobe`
+for the default fixture and metadata. Xvfb is not required. The fixture is still the 41 s launch
+master for the tables below; a generated fixture gives the same pipeline but different decoded
+content.
 
 ### As-shipped defaults (after Linux now defaults `gpu-api=opengl`)
 
