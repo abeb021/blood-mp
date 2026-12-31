@@ -85,6 +85,12 @@ pub fn build_options(mpv_conf: [(str, str)], passthrough: [(str, str)]) -> Vec<(
     let out: Vec<(str, str)> = []
     out.push(("vo", "gpu-next"))
     out.push(("hwdec", "auto-safe"))
+    // Wayland/EGL OpenGL starts ~2x faster and uses much less memory than
+    // the Vulkan default in headless Weston experiments (see docs/BENCHMARKS.md);
+    // mpv.conf or CLI can override this with `gpu-api=vulkan` etc.
+    if std.os.target() is .Linux {
+        out.push(("gpu-api", "opengl"))
+    }
     out.push(("osc", "no"))
     out.push(("osd-bar", "no"))
     out.push(("osd-on-seek", "no"))
@@ -1823,7 +1829,11 @@ pub fn Session.wait_timeout(s: Session, now_ns: u64, want_visible: bool) -> f64 
         return FADE_TICK_SECONDS
     }
     let timeout = IDLE_WAIT_SECONDS
-    if want_visible && !s.hidden_by_user && !controls_active(s) {
+    // Only auto-hide mode waits for the activity deadline; `always` stays
+    // visible indefinitely and must never spin at a zero timeout once the
+    // auto-hide deadline has passed.
+    let always_visible = eq_ascii_ci(std.text.trim(s.state.visibility), "always")
+    if want_visible && !always_visible && !s.hidden_by_user && !controls_active(s) {
         let deadline = s.last_activity_ns.saturating_add(hide_delay_ns(s))
         if deadline > now_ns {
             let remaining = (deadline - now_ns).to_f64() / 1_000_000_000.0

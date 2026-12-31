@@ -2,7 +2,7 @@
 
 **Blood Media Player** — a fast, tiny native media player for Linux, macOS and Windows written
 in **Blood**, with playback powered by **mpv/libmpv** (with **FFmpeg** codecs and **libass**
-subtitle rendering). One ~0.68 MB binary, one process.
+subtitle rendering). One ~0.68 MB binary, one process. Linux defaults to the faster, leaner Wayland/OpenGL GPU path.
 
 > **v0.2.0** · Releases for Linux x86_64, macOS arm64 and Windows x86_64 · Nix flake and modules · MIT
 
@@ -28,14 +28,22 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 675,856 bytes (660 KiB) | — | −48.4% vs previous 1,309,064 B build |
+| Frontend binary | 676,000 bytes (660 KiB) | — | −48.4% vs previous 1,309,064 B build |
 
 > **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 676 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
 Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing PSS/RSS and peak
 memory, keeps frame timing at parity (playing CPU varies by ±10 pp on the shared host across
-captures; earlier capture 108.7% vs 106.7%), and stays in one process. Passive playback does not
+captures; earlier capture 108.7% vs 106.7%), and stays in one process. The same holds on the real
+Wayland/GPU path: in an isolated headless Weston GL session with the Intel GPU (`gpu-next`,
+`vaapi[nv12]` direct decode), Linux's new `gpu-api=opengl` default gives **313 ms startup vs
+588 ms** for default `mpv`, **55 MB idle PSS vs 103 MB**, **90 MB playing PSS vs 144 MB** and
+**149 MB RSS vs 193 MB**, at 60 fps / 0 dropped frames (playing CPU 18.1% vs 12.0% of one core;
+`--gpu-api=vulkan` or `mpv.conf` restores Vulkan if preferred). Keeping the overlay hidden until
+interaction saves another ~9 MB PSS / ~11 MB RSS and ~10 pp CPU; a `ui-visibility=always`
+busy-spin bug found by the experiments is fixed. Details:
+[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md). Passive playback does not
 allocate the full-frame ASS overlay cache until the pointer, keyboard, pause or a panel asks
 for the controller (saving ~15 MB RSS while watching); the controller redraw is also leaner
 (2 heap allocations per main controls frame, down from 354). The release build uses `-Oz`

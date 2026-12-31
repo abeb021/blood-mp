@@ -57,6 +57,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Linux Wayland/GPU default:** Linux builds now default to `gpu-api=opengl` (still
+  `vo=gpu-next` with `hwdec=auto-safe`; `--gpu-api=vulkan` or `mpv.conf` overrides it). Headless
+  Weston GL experiments with `weston --backend=headless --renderer=gl` on the Intel GPU showed
+  OpenGL cuts startup from ~510 ms to ~274 ms and playing PSS from ~136 MB to ~91 MB (idle PSS
+  96→56 MB) versus Vulkan auto on this host, while keeping direct `vaapi[nv12]` decode; as-shipped
+  blood-mp vs default mpv measured **313 vs 588 ms** startup, **55 vs 103 MB** idle PSS, **90 vs
+  144 MB** playing PSS and **149 vs 193 MB** RSS at 60 fps / 0 dropped frames (playing CPU 18.1%
+  vs 12.0% of one core). Full experiment tables are in `docs/BENCHMARKS.md`.
+- **Fixed `ui-visibility=always` busy-loop:** `wait_timeout` returned `0.0` forever once the
+  auto-hide deadline passed in `always` mode, spinning the Blood main thread (~93% CPU; visible
+  overlay CPU measured ~110% before vs ~27% after the fix on the Wayland GL path, hidden ~17%).
+  It now skips the auto-hide deadline for `always`; a regression assertion is in
+  `player_tests.blood`. Visible overlay cost after the fix is ~9 MB PSS / ~11 MB RSS / ~10 pp CPU.
 - **Lower memory for file playback:** launching media now starts with the controller overlay
   hidden (`Session.start_loading`), skipping the idle-card flash and unused initial
   `osd-overlay` send until real pointer/key activity or a modal state (pause, buffering, resume

@@ -83,7 +83,8 @@ Option application order:
 
 1. `mpv.Player.open` safe defaults: `config=no`, `load-scripts=no`, `ytdl=no`,
    `tls-verify=yes`.
-2. Built-in player defaults (`build_options`): `vo=gpu-next`, `hwdec=auto-safe`, `osc=no`,
+2. Built-in player defaults (`build_options`): `vo=gpu-next`, `hwdec=auto-safe`, `gpu-api=opengl`
+   (Linux; override with `mpv.conf` or CLI `--gpu-api=vulkan`), `osc=no`,
    `osd-bar=no`, `osd-on-seek=no`, `idle=once`, `force-window=yes` (always, including audio-only
    and no-input idle), `wayland-app-id=blood-mp`, `x11-name=blood-mp`, `terminal=no`,
    `input-terminal=no`, `input-default-bindings=yes`, `input-vo-keyboard=yes`,

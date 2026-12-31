@@ -34,15 +34,15 @@ BLOOD_MP_MAX_BYTES=819200 scripts/check-size.sh
 The default budget is **819,200 bytes (800 KiB)** (`BLOOD_MP_MAX_BYTES` or `--max-bytes`
 overrides it). Baseline on 2026-12-30 after the size-optimized build
 (`blood build --release --opt=z --lto=full --strip-blame`):
-**675,856 bytes (660.0 KiB)**, 82.5% of budget with 140.0 KiB headroom. The non-LTO fallback
+**676,000 bytes (660.2 KiB)**, 82.5% of budget with 139.8 KiB headroom. The non-LTO fallback
 (`--release --opt=z --strip-blame`, used when `BLOOD_CC` is not Clang-named) is ~744 KB;
 the Nix `BLOOD_CPU=generic` LTO build is ~0.70 MB. Top sections of the Linux x86_64 LTO
 build (Blood 0.0.26, clang/lld 23.1.7):
 
 | Section | Bytes | Share |
 |---|---:|---:|
-| `.text` | 598,160 | 88.50% |
-| `.rodata` | 61,971 | 9.17% |
+| `.text` | 598,282 | 88.50% |
+| `.rodata` | 61,987 | 9.17% |
 | `.data.rel.ro` | 3,992 | 0.59% |
 | `.tbss` | 2,664 | 0.39% |
 | `.dynsym` | 2,472 | 0.37% |
@@ -224,6 +224,66 @@ about ±10 pp on the shared host between captures (here 165.6% vs 155.2%, earlie
 - **Single-host measurements only.** Compare only like-for-like on the same host, kernel,
   libmpv/FFmpeg and flags. Do not generalize these numbers to other hardware or libmpv
   builds.
+
+## Wayland + GPU experiments (headless Weston)
+
+To check the real Linux desktop path (`gpu-next` + Wayland EGL + direct VAAPI) without touching the
+live session, these experiments ran the same 41 s 1080p60 fixture with both players in an isolated
+`weston --backend=headless --renderer=gl --width=1920 --height=1080 --refresh-rate=60000` session
+on the Intel GPU (`renderD128`), with `--vo=gpu-next --hwdec=auto-safe --ao=null --mute=yes
+--force-window=yes --framedrop=no`. Both used `vaapi[nv12]` direct hardware decode (no CPU copies).
+"mpv default" keeps its default `gpu-api=auto` frontend (Vulkan on this host); "OpenGL" passes
+`gpu-api=opengl`. Startup still measures spawn to first displayed frame; 3 alternating runs,
+medians, unless noted. Absolute startup includes the headless Weston/Wayland/EGL handshake, so
+compare columns/rows from this section with each other, not with the X11 table above.
+
+### As-shipped defaults (after Linux now defaults `gpu-api=opengl`)
+
+| Metric | blood-mp (default OpenGL) | mpv default (Vulkan auto) |
+|---|---:|---:|
+| Startup to first frame (ms) | **312.9** | 588.0 |
+| Idle PSS (MB) | **55.0** | 102.9 |
+| Idle RSS (MB) | **110.3** | 148.6 |
+| Playing PSS, 1080p60 (median) | **90.0** | 143.7 |
+| Playing PSS, 1080p60 (peak) | **98.6** | 159.2 |
+| Playing RSS (median) | **149.3** | 193.2 |
+| Playing CPU (one core, %) | 18.1 | 12.0 |
+| Dropped frames / FPS | 0 / 60.0 | 0 / 60.0 |
+| Processes | 1 | 1 |
+
+### API comparison (same flags for both binaries)
+
+| Path | Startup (ms) | Idle PSS (MB) | Playing PSS (MB) | Playing RSS (MB) | Playing CPU (%) | Drops |
+|---|---:|---:|---:|---:|---:|---:|
+| Wayland `gpu-next`, `gpu-api=auto` (Vulkan) | 509.9 vs 531.7 | 96.5 vs 100.7 | 135.7 vs 141.2 | 186.1 vs 192.7 | 9.9 vs 10.5 | 0 / 0 |
+| Wayland `gpu-next`, `gpu-api=opengl` | 274.1 vs 252.1 | 55.8 vs 58.9 | 90.8 vs 96.2 | 149.6 vs 156.8 | 17.9 vs 11.4 | 0 / 0 |
+| Wayland `vo=wlshm`, VAAPI-copy (1 run) | 211.4 vs 271.8 | 42.3 vs 46.5 | 102.6 vs 105.7 | 137.9 vs 141.9 | 255.7 vs 208.3 | 0 / 0 |
+| `vo=null`, decode-only VAAPI-copy (1 run) | 136.9 vs 166.3 | 32.9 vs 35.9 | 90.5 vs 94.9 | 117.8 vs 126.7 | 31.5 vs 38.7 | 0 / 0 |
+
+Each cell is blood-mp vs mpv. The `gpu-api=auto` row shows why Linux now defaults to OpenGL:
+Vulkan startup is ~230 ms slower and idle/playing PSS are ~41/45 MB higher on this host, while
+OpenGL keeps direct `vaapi[nv12]` hardware decode and drops playing PSS to the decode-only floor
+(~90 MB). OpenGL uses more CPU than Vulkan (still only ~0.18 of one core), and `mpv` with explicit
+OpenGL starts slightly sooner than blood-mp while using ~5–7 MB more memory. `wlshm` has the lowest
+idle memory but costs ~2.5 cores of software scaling; `vo=null` confirms decode+audio alone needs
+~90 MB PSS and ~32% of one core here. An explicit `--gpu-api=vulkan` or `mpv.conf` entry overrides
+the Linux OpenGL default.
+
+### Overlay visibility cost and `ui-visibility=always` fix
+
+On Wayland `gpu-next` + OpenGL, 2 alternating runs of blood-mp while playing 1080p60:
+
+| Overlay | Playing PSS (MB) | Playing RSS (MB) | Playing CPU (%) | Drops / FPS |
+|---|---:|---:|---:|---:|
+| Hidden (default startup) | 91.2 | 149.7 | 17.1 | 0 / 60.0 |
+| Visible (`ui-visibility=always`) | 100.0 | 160.4 | 27.3 | 0 / 60.0 |
+
+The visible controller costs ~9 MB PSS / ~11 MB RSS and ~10 percentage points of one core on this
+GPU path, so starting hidden and waking on interaction is a real win. These experiments also
+exposed a busy-loop bug: with `ui-visibility=always`, `wait_timeout` returned 0 forever after the
+auto-hide deadline, spinning the Blood main thread at ~93% CPU (visible CPU was ~110% before the
+fix, and ~27% after). `wait_timeout` now skips the auto-hide deadline for `always`, and a regression
+assertion covers it.
 
 ## Headless startup and synthetic playback (`scripts/bench.sh`)
 

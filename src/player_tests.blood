@@ -59,7 +59,9 @@ test "player: default options, force-window and option precedence" {
     if std.os.target() is .Linux {
         assert opt_value(idle, "wayland-app-id") == .Some("blood-mp")
         assert opt_value(idle, "x11-name") == .Some("blood-mp")
+        assert opt_value(idle, "gpu-api") == .Some("opengl")
     } else {
+        assert opt_value(idle, "gpu-api") is .None
         assert opt_value(idle, "wayland-app-id") is .None
         assert opt_value(idle, "x11-name") is .None
     }
@@ -934,6 +936,21 @@ test "player: wait timeout follows fade, hide deadline and throttle" {
     let late = 60_000_000_000
     assert sess.want_visible(late)
     assert close(sess.wait_timeout(late, true), IDLE_WAIT_SECONDS)
+
+    // `ui-visibility=always` must not busy-spin after the auto-hide deadline.
+    let always = Session.new(look.Theme {}, 0)
+    always.state.idle = false
+    always.state.visibility = "always"
+    always.state.show()
+    assert always.want_visible(late)
+    assert close(always.wait_timeout(late, true), IDLE_WAIT_SECONDS)
+    // An explicit CLI/mpv.conf gpu-api override still wins over the default.
+    let gpu_override = build_options([], [("gpu-api", "vulkan")])
+    if std.os.target() is .Linux {
+        let i_def = opt_index(gpu_override, "gpu-api", "opengl")
+        let i_cli = opt_index(gpu_override, "gpu-api", "vulkan")
+        assert i_def >= 0 && i_cli > i_def
+    }
 
     // Pending time-only render shortens the wait to its throttle deadline.
     let s2 = Session.new(look.Theme {}, 0)
