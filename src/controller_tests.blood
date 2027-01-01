@@ -2168,6 +2168,9 @@ test "settings inline editing enters values from the keyboard" {
     s.apply(commit)
     assert near(s.theme.scale, 1.25)
     assert !s.settings_editing && !s.text_active()
+    assert s.scale_confirm
+    s.apply(.ScaleKeep)
+    assert !s.scale_confirm
     // Invalid input keeps editing, flags the pill and ignores other keys.
     s.apply(.SettingsEdit(2))
     assert s.settings_edit_text == "1.25" && s.settings_edit_fresh
@@ -2256,6 +2259,86 @@ test "settings inline editing enters values from the keyboard" {
     en.settings_index = 0
     assert key_action(en, "ENTER") is .SettingsEdit(0)
     assert is_setting(key_action(en, "RIGHT"), "ui-style", "clean")
+}
+
+test "ui scale changes require Keep or Revert within 10 s" {
+    let s = sample(1280.0, 720.0)
+    s.settings_open = true
+    s.settings_page = 1
+    s.settings_index = 2
+    assert !s.scale_confirm
+    s.apply(.ApplySetting("ui-scale", "1.25"))
+    assert near(s.theme.scale, 1.25)
+    assert s.scale_confirm && near(s.scale_revert, 1.0)
+    assert near(s.scale_confirm_left, SCALE_CONFIRM_SECONDS)
+    assert s.scale_confirm_seconds() == 10
+    let l = s.layout()
+    assert l.scale_confirm_panel.w > 0.0 && l.scale_confirm_panel.h > 0.0
+    assert l.scale_keep.w > 0.0 && l.scale_revert.w > 0.0
+    let (kx, ky) = center_of(l.scale_keep)
+    let (rx, ry) = center_of(l.scale_revert)
+    assert hit(s, kx, ky) == Target.ScaleKeep
+    assert hit(s, rx, ry) == Target.ScaleRevert
+    // Full-screen shield blocks clicks on the settings panel behind the modal.
+    let (sx, sy) = center_of(l.settings_rows[2].rect)
+    assert hit(s, sx, sy) == Target.Panel
+    assert action_for(s, Target.ScaleKeep, kx, ky, s.duration) is .ScaleKeep
+    assert action_for(s, Target.ScaleRevert, rx, ry, s.duration) is .ScaleRevert
+    assert key_action(s, "RIGHT") is .ScaleKeep
+    assert key_action(s, "ENTER") is .ScaleKeep
+    assert key_action(s, "LEFT") is .ScaleRevert
+    assert key_action(s, "ESC") is .ScaleRevert
+    assert key_action(s, "o") is .None
+    assert wheel(s, sx, sy, 1.0) is .None
+    let out = s.draw()
+    assert out.contains("Keep UI scale 1.25?")
+    assert out.contains("Reverting in 10 s")
+    assert out.contains("Keep") && out.contains("Revert")
+    s.pointer(kx, ky)
+    s.set_hovered(true)
+    assert s.draw() != out
+    s.leave()
+    // Countdown advances, updates displayed seconds and expires at zero.
+    assert !s.advance_scale_confirm(0.0)
+    assert !s.advance_scale_confirm(nan())
+    assert !s.advance_scale_confirm(1.5)
+    assert near(s.scale_confirm_left, 8.5)
+    assert s.scale_confirm_seconds() == 9
+    // Another scale change keeps the original revert target but resets the timer.
+    s.apply(.ApplySetting("ui-scale", "1.35"))
+    assert near(s.theme.scale, 1.35) && near(s.scale_revert, 1.0)
+    assert near(s.scale_confirm_left, SCALE_CONFIRM_SECONDS)
+    let keep = sample(1280.0, 720.0)
+    keep.apply(.ApplySetting("ui-scale", "1.25"))
+    keep.apply(.ApplySetting("ui-scale", "1.35"))
+    keep.apply(.ScaleKeep)
+    assert !keep.scale_confirm && near(keep.theme.scale, 1.35)
+    assert keep.scale_confirm_left == 0.0
+    let rev = sample(1280.0, 720.0)
+    rev.apply(.ApplySetting("ui-scale", "1.25"))
+    rev.apply(.ApplySetting("ui-scale", "1.35"))
+    rev.apply(.ScaleRevert)
+    assert !rev.scale_confirm && near(rev.theme.scale, 1.0)
+    assert rev.scale_confirm_left == 0.0
+    let tm = sample(1280.0, 720.0)
+    tm.apply(.ApplySetting("ui-scale", "1.25"))
+    assert !tm.advance_scale_confirm(9.9)
+    assert tm.advance_scale_confirm(0.2)
+    assert tm.scale_confirm_left == 0.0 && tm.scale_confirm_seconds() == 0
+    // Same value or invalid text never starts a confirmation.
+    let n = sample(1280.0, 720.0)
+    n.apply(.ApplySetting("ui-scale", "1.00"))
+    assert !n.scale_confirm && near(n.theme.scale, 1.0)
+    n.apply(.ApplySetting("ui-scale", "nope"))
+    assert !n.scale_confirm && near(n.theme.scale, 1.0)
+    // Small viewport keeps the confirmation usable and inside the screen.
+    let small = sample(320.0, 180.0)
+    small.apply(.ApplySetting("ui-scale", "1.2"))
+    let sl = small.layout()
+    assert sl.scale_confirm_panel.w > 0.0
+    assert inside(sl.scale_confirm_panel, 320.0, 180.0)
+    let (skx, sky) = center_of(sl.scale_keep)
+    assert hit(small, skx, sky) == Target.ScaleKeep
 }
 
 test "settings panel scrolls around the selected row on small viewports" {

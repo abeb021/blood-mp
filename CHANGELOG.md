@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Tests:** 299 automated tests (up from 293), covering the full-width title slot and
+- **Tests:** 301 automated tests (up from 293), covering the full-width title slot and
   marquee phase/activity rules, hierarchical settings root/sub-pages, slider drag/release and
   choice hits/actions, inline value editing/canonicalization, `Ctrl+V` paste
   sanitization/UTF-8 caps, input-section paste bindings and paste routing.

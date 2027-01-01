@@ -1500,15 +1500,23 @@ test "player: apply setting persists config and updates theme state and mpv" {
         assert text1.contains("ui-style=crimson")
         assert text1.contains("ui-scale=1.4")
 
-        // Accent and scale changes update the theme and the file.
+        // Accent changes persist immediately; scale applies live but defers the
+        // config write until the Keep/Revert confirmation is accepted.
         assert !sess.execute(p, controller.Action.ApplySetting("ui-accent", "#00ff88"))
         assert sess.state.theme.accent.rgb == "00FF88"
         assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.25"))
         assert close(sess.state.theme.scale, 1.25)
+        assert sess.state.scale_confirm
+        assert close(sess.state.scale_revert, 1.4)
         let text2 = std.sys.Fs.read_text("/cfg/config.conf")?
         assert text2.contains("ui-accent=00FF88")
-        assert text2.contains("ui-scale=1.25")
-        // Switching style again keeps the newly persisted accent override.
+        assert text2.contains("ui-scale=1.4")
+        assert !text2.contains("ui-scale=1.25")
+        assert !sess.execute(p, controller.Action.ScaleKeep)
+        assert !sess.state.scale_confirm
+        let text2k = std.sys.Fs.read_text("/cfg/config.conf")?
+        assert text2k.contains("ui-scale=1.25")
+        // Switching style again keeps the newly persisted accent override and scale.
         assert !sess.execute(p, controller.Action.ApplySetting("ui-style", "clean"))
         assert sess.state.look_name == "clean"
         assert sess.state.theme.bar.rgb == "F3F5F8"
@@ -1581,6 +1589,9 @@ test "player: apply setting persists config and updates theme state and mpv" {
         s3.configure(blood_mp.Config {}, "", .None, .None, "")
         assert !s3.execute(p, controller.Action.ApplySetting("ui-scale", "1.5"))
         assert close(s3.state.theme.scale, 1.5)
+        assert s3.state.scale_confirm
+        assert !s3.execute(p, controller.Action.ScaleKeep)
+        assert !s3.state.scale_confirm
     }
 }
 
@@ -2023,6 +2034,8 @@ test "player: settings inline editing uses the text section and saves or cancels
         assert !sess.state.settings_editing
         assert close(sess.state.theme.scale, 1.2)
         assert !sess.text_section_on
+        assert sess.state.scale_confirm
+        assert !sess.execute(p, controller.Action.ScaleKeep)
         // Invalid submit keeps editing and the text section active.
         assert !sess.execute(p, controller.Action.SettingsEdit(2))
         assert sess.text_section_on
@@ -2041,6 +2054,76 @@ test "player: settings inline editing uses the text section and saves or cancels
         assert sess.state.settings_edit_text == "auto"
         assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 0)
         assert !sess.state.settings_editing && !sess.text_section_on
+    }
+}
+
+@timeout(ms: 8000)
+test "player: ui scale confirmation keeps, reverts and auto-reverts" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        std.sys.Fs.make_dir_all("/cfg")?
+        let initial = "ui-scale=1.0\n"
+        std.sys.write_text("/cfg/config.conf", initial)?
+        let cfg = blood_mp.Config.parse(initial)?
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.state.w = 1280.0
+        sess.state.h = 720.0
+        sess.state.show()
+        sess.configure(cfg, initial, .Some("/cfg/config.conf"), .None, "/home/u")
+
+        // Change -> live preview + modal; file still has old value.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.4"))
+        assert close(sess.state.theme.scale, 1.4)
+        assert sess.state.scale_confirm
+        assert std.sys.Fs.read_text("/cfg/config.conf")?.contains("ui-scale=1.0")
+        // Keep persists the new scale.
+        assert !sess.execute(p, controller.Action.ScaleKeep)
+        assert !sess.state.scale_confirm
+        assert std.sys.Fs.read_text("/cfg/config.conf")?.contains("ui-scale=1.4")
+
+        // Change then Revert restores old scale and persists it.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.6"))
+        assert close(sess.state.theme.scale, 1.6) && sess.state.scale_confirm
+        assert std.sys.Fs.read_text("/cfg/config.conf")?.contains("ui-scale=1.4")
+        assert !sess.execute(p, controller.Action.ScaleRevert)
+        assert close(sess.state.theme.scale, 1.4) && !sess.state.scale_confirm
+        assert std.sys.Fs.read_text("/cfg/config.conf")?.contains("ui-scale=1.4")
+
+        // ESC close-binding reverts instead of hiding; ENTER keeps.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.7"))
+        assert sess.state.scale_confirm
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 0)
+        assert close(sess.state.theme.scale, 1.4) && !sess.state.scale_confirm
+        assert sess.state.shown() && !sess.hidden_by_user
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.7"))
+        assert !sess.handle_message(p, ["key-binding", "key", "p-", "ENTER", "", "1"], 0)
+        assert close(sess.state.theme.scale, 1.7) && !sess.state.scale_confirm
+
+        // Countdown: 10 s, ~10 Hz wait cap, controls stay visible, then pending
+        // revert is queued for the run loop.
+        assert !sess.execute(p, controller.Action.ApplySetting("ui-scale", "1.2"))
+        assert sess.state.scale_confirm
+        let wt = sess.wait_timeout(0, true)
+        assert close(wt, 0.1)
+        assert sess.want_visible(60_000_000_000)
+        assert !sess.pending_scale_revert
+        sess.advance(9.0, true)
+        assert sess.state.scale_confirm && !sess.pending_scale_revert
+        assert sess.state.scale_confirm_seconds() == 1
+        sess.advance(1.1, true)
+        assert sess.pending_scale_revert && sess.state.scale_confirm_seconds() == 0
+        // The run loop executes pending ScaleRevert; simulate that handoff.
+        sess.pending_scale_revert = false
+        assert !sess.execute(p, controller.Action.ScaleRevert)
+        assert close(sess.state.theme.scale, 1.7) && !sess.state.scale_confirm
+        assert std.sys.Fs.read_text("/cfg/config.conf")?.contains("ui-scale=1.7")
+        // With no pending confirmation the wait timeout returns to normal.
+        sess.mark_dirty()
+        sess.mark_synced(0)
+        assert sess.wait_timeout(0, true) > 0.2
     }
 }
 

@@ -207,7 +207,9 @@ the UI-local part (`State.apply`) and then runs either custom runtime handling o
 | `PromptOpen` | closes panels/resume prompt, opens open prompt with empty text, enables text section |
 | `PromptCancel` | clears prompt (text section restored on next sync) |
 | `PromptSubmit(text)` | runtime `prompt_submit_runtime` (see below); prompt is closed by `State.apply` first |
-| `ApplySetting(key, value)` | runtime `apply_setting_runtime` (canonicalize, update config/state/mpv, sync secondary subtitles, persist to `config.conf`); error -> error pill |
+| `ApplySetting(key, value)` | runtime `apply_setting_runtime` (canonicalize, update config/state/mpv, sync secondary subtitles, persist to `config.conf`); error -> error pill. `ui-scale` is special: applies live and updates in-memory config, but defers disk persistence until `ScaleKeep` |
+| `ScaleKeep` | UI-only + persists the pending `ui-scale` to `config.conf`; clears confirmation |
+| `ScaleRevert` | UI-only restores the previous scale (`State.apply`) and runtime persists the restored value; clears confirmation |
 | `SettingsMove(d)` | UI selection on the current settings page (root 3 categories or sub-page rows) |
 | `SettingsEnter(cat)` | UI-only: from the settings root opens sub-page `cat + 1` and resets selection to row 0 |
 | `SettingsBack` | UI-only: from a sub-page returns to the root with that category selected; root `ESC` closes settings |
@@ -461,7 +463,13 @@ serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 byt
   special keys route as described above (`ESC` arrives through close). In the settings panel the
   root page opens categories with `RIGHT`/`ENTER`, sub-pages adjust rows with
   `LEFT`/`RIGHT`/`ENTER`, and `ESC` (`close` binding) executes `SettingsBack` before closing the
-  panel or hiding the controls. Clicking a segmented choice emits its `ApplySetting` directly;
+  panel or hiding the controls. While `scale_confirm` is active, `ESC`/`LEFT` emit
+  `ScaleRevert` and `ENTER`/`RIGHT` emit `ScaleKeep` (other keys ignored; the close binding
+  executes `.ScaleRevert` instead of hiding). The run loop caps its wait at 0.1 s while the
+  countdown is active, `Session.advance` ticks `scale_confirm_left` and marks rendered seconds
+  dirty, and when it reaches 0 sets `pending_scale_revert`; the run loop then executes
+  `ScaleRevert` and persists the restored scale before the next overlay sync. Clicking a
+  segmented choice emits its `ApplySetting` directly;
   pressing a slider sets `state.pressed = SettingSlider(global)` and release emits
   `ApplySetting` from the pointer fraction (snapped to the row's step). Clicking a value row
   (or `ENTER` on it) emits `SettingsEdit`; while
@@ -600,7 +608,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**299 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
+**301 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding
@@ -619,7 +627,7 @@ suites:
   `src/themes_tests.blood`: controller state/layout/hit-test/actions/drawing including all panels,
   idle/resume/audio cards, text input, hierarchical settings root/sub-pages/sliders/choices,
   title-slot layout and seamless marquee phases/clipping, settings inline edit validation/
-  routing, tracks/study/playlist navigation, themes and
+  routing, UI-scale confirmation/Keep/Revert/timeout, tracks/study/playlist navigation, themes and
   theme presets, ASS builders, edge cases and degenerate inputs.
 - `src/cli_tests.blood`, `src/config_tests.blood`, `src/main_tests.blood`: CLI parsing/denylist/
   help/version and raw bytes, config parsing/getters/save/paths, theme/config mapping,

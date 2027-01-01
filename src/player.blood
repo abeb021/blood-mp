@@ -1559,6 +1559,9 @@ pub struct Session {
     pub has_rendered: bool = false
     /// True while the overflowing title marquee needs animation ticks.
     pub title_marquee: bool = false
+    /// Set when the UI-scale confirmation countdown reaches zero; the run loop
+    /// executes ScaleRevert and persists the restored scale.
+    pub pending_scale_revert: bool = false
     /// Tracked for the upcoming tracks/subtitle menu (not drawn yet).
     pub sub_visible: bool = true
     /// True while observations deferred by `open_raw` still need installing.
@@ -1882,6 +1885,16 @@ pub fn Session.advance(mut s: Session, dt: f64, want: bool) {
             s.mark_dirty()
         }
     }
+    if s.state.scale_confirm && dt > 0.0 && dt.is_finite() {
+        let before = s.state.scale_confirm_seconds()
+        let expired = s.state.advance_scale_confirm(dt)
+        if expired {
+            s.pending_scale_revert = true
+            s.mark_dirty()
+        } else if s.state.scale_confirm_seconds() != before {
+            s.mark_dirty()
+        }
+    }
 }
 
 /// Config file polling interval for live reload.
@@ -1899,6 +1912,7 @@ pub fn Session.wait_timeout(s: Session, now_ns: u64, want_visible: bool) -> f64 
         return FADE_TICK_SECONDS
     }
     let timeout = if s.title_marquee && s.state.shown() { FADE_TICK_SECONDS } else { IDLE_WAIT_SECONDS }
+    if s.state.scale_confirm && timeout > 0.1 { timeout = 0.1 }
     // Only auto-hide mode waits for the activity deadline; `always` stays
     // visible indefinitely and must never spin at a zero timeout once the
     // auto-hide deadline has passed.
@@ -1957,6 +1971,7 @@ priv fn controls_active(s: Session) -> bool {
         || s.state.paused
         || s.state.buffering
         || s.state.error != ""
+        || s.state.scale_confirm
         || s.state.hover_target() != controller.Target.None
 }
 
@@ -1970,6 +1985,7 @@ priv fn modal_ui_active(s: Session) -> bool {
         || s.state.study_open
         || s.state.idle
         || s.state.error != ""
+        || s.state.scale_confirm
 }
 
 /// Whether the controller should be visible at `now_ns`.
@@ -3257,7 +3273,30 @@ pub fn Session.execute(mut s: Session, p: mpv.Player, action: controller.Action)
         .SettingsMove(_) | .TracksMove(_) | .TracksTab(_) | .StudyMove(_)
         | .PlaylistMove(_) | .PlaylistPage(_) | .PromptOpen | .PromptCancel => {}
         .ApplySetting(key, value) => {
-            custom_err = apply_setting_runtime(mut s, p, key, value)
+            if key == "ui-scale" {
+                // Apply live, but defer writing config.conf until Keep; Revert or
+                // the 10 s timeout restores the previous scale instead.
+                match canonical_setting(key, value) {
+                    .Some(canonical) => {
+                        if s.state.scale_confirm {
+                            s.config = blood_mp.config_with(s.config, key, canonical)
+                        }
+                    }
+                    .None => {}
+                }
+            } else {
+                custom_err = apply_setting_runtime(mut s, p, key, value)
+            }
+        }
+        .ScaleKeep => {
+            if s.state.theme.scale.is_finite() {
+                custom_err = apply_setting_runtime(mut s, p, "ui-scale", format_number(s.state.theme.scale))
+            }
+        }
+        .ScaleRevert => {
+            if s.state.theme.scale.is_finite() {
+                custom_err = apply_setting_runtime(mut s, p, "ui-scale", format_number(s.state.theme.scale))
+            }
         }
         .TrackPick(tab, id) => {
             custom_err = pick_track_runtime(mut s, p, tab, id)
@@ -3385,7 +3424,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
     if ev.name == input.CLOSE_BINDING {
         if ev.pressed() {
             let action = controller.key_action(s.state, "ESC")
-            if action is .CloseMenu || action is .SettingsBack || action is .SettingsEditCancel || action is .PromptCancel || action is .ResumeDismiss {
+            if action is .CloseMenu || action is .SettingsBack || action is .SettingsEditCancel || action is .ScaleRevert || action is .PromptCancel || action is .ResumeDismiss {
                 s.touch(now_ns)
                 return apply_and_check(mut s, p, action)
             }
@@ -3762,6 +3801,10 @@ pub fn run(p: mpv.Player, mut s: Session) -> Outcome needs { mpv.Lib, std.Unsafe
 
         let want_visible = s.want_visible(now)
         s.advance(dt, want_visible)
+        if s.pending_scale_revert {
+            s.pending_scale_revert = false
+            let _ = s.execute(p, controller.Action.ScaleRevert)
+        }
         sync_overlay(mut s, p, now)
 
         let timeout = s.wait_timeout(now, want_visible)

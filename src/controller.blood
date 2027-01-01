@@ -28,6 +28,8 @@ pub enum Target {
     SettingSlider(u64),
     SettingChoice(u64, u64),
     SettingsBack,
+    ScaleKeep,
+    ScaleRevert,
     TrackTab(u64),
     TrackRow(u64),
     StudyRow(u64),
@@ -69,6 +71,8 @@ pub enum Action {
     SettingsEdit(u64),
     SettingsEditCancel,
     SettingsEditReject,
+    ScaleKeep,
+    ScaleRevert,
     TracksMove(i64),
     TracksTab(i64),
     TrackPick(u64, i64),
@@ -135,6 +139,8 @@ pub const SETTINGS_CONTROL_HEIGHT: f64 = 24.0
 pub const SETTINGS_TRACK_HEIGHT: f64 = 4.0
 pub const SETTINGS_KNOB_RADIUS: f64 = 6.0
 pub const SETTINGS_EDIT_MAX_BYTES: u64 = 64
+/// Seconds a UI scale change waits for Keep before auto-reverting.
+pub const SCALE_CONFIRM_SECONDS: f64 = 10.0
 
 /// Number of settings in category `cat` (0 Appearance, 1 Controls, 2 Subtitles).
 pub fn settings_category_count(cat: u64) -> u64 {
@@ -397,6 +403,14 @@ pub struct State {
     pub settings_edit_fresh: bool = false
     /// Set when Enter rejected an unparseable value; cleared on edit.
     pub settings_edit_invalid: bool = false
+
+    // ---- Pending UI-scale change confirmation ----
+    /// True while a temporary UI scale change waits for Keep/Revert.
+    pub scale_confirm: bool = false
+    /// Scale to restore when the confirmation is rejected or times out.
+    pub scale_revert: f64 = 1.0
+    /// Seconds left before the temporary scale auto-reverts.
+    pub scale_confirm_left: f64 = 0.0
     pub look_name: str = "blood"
     pub visibility: str = "auto"
     pub hide_previous: bool = false
@@ -499,6 +513,9 @@ pub struct Layout {
     pub settings_rows: Vec<Spot> = [],
     pub settings_controls: Vec<Spot> = [],
     pub settings_back: Rect = Rect {},
+    pub scale_confirm_panel: Rect = Rect {},
+    pub scale_keep: Rect = Rect {},
+    pub scale_revert: Rect = Rect {},
 
     // Tracks panel geometry.
     pub tracks_panel: Rect = Rect {},
@@ -1016,6 +1033,8 @@ pub fn State.enabled(s: State, target: Target) -> bool {
             option < settings_choice_count(global)
         }
         .SettingsBack => s.settings_open && normalize_settings_page(s.settings_page) != 0
+        .ScaleKeep => s.scale_confirm
+        .ScaleRevert => s.scale_confirm
         .TrackTab(i) => i <= 1
         .TrackRow(i) => i < track_count_for(s, s.tracks_tab)
         .StudyRow(i) => i < s.study_results.len()
@@ -1090,6 +1109,21 @@ pub fn State.advance_title(mut s: State, dt: f64) -> bool {
     if next == current { return false }
     s.title_phase = next
     true
+}
+
+/// Seconds shown on the UI-scale confirmation countdown (0 when inactive).
+pub fn State.scale_confirm_seconds(s: State) -> u64 {
+    if !s.scale_confirm || !s.scale_confirm_left.is_finite() || s.scale_confirm_left <= 0.0 {
+        return 0
+    }
+    (s.scale_confirm_left + 0.999999).floor().to_u64()
+}
+
+/// Advance the UI-scale confirmation countdown; returns true when it reaches 0.
+pub fn State.advance_scale_confirm(mut s: State, dt: f64) -> bool {
+    if !s.scale_confirm || !(dt > 0.0) || !dt.is_finite() { return false }
+    s.scale_confirm_left = std.f64.max(s.scale_confirm_left - dt, 0.0)
+    s.scale_confirm_left <= 0.0
 }
 
 pub fn State.pointer(mut s: State, x: f64, y: f64) {
@@ -1369,7 +1403,37 @@ pub fn State.apply(mut s: State, action: Action) {
             }
         }
         .ZoomReset => s.zoom = 0.0
-        .ApplySetting(key, value) => apply_setting(mut s, key, value)
+        .ApplySetting(key, value) => {
+            if key == "ui-scale" {
+                let old = if s.theme.scale.is_finite() {
+                    std.f64.clamp(s.theme.scale, look.UI_SCALE_MIN, look.UI_SCALE_MAX)
+                } else { 1.0 }
+                apply_setting(mut s, key, value)
+                let new = if s.theme.scale.is_finite() {
+                    std.f64.clamp(s.theme.scale, look.UI_SCALE_MIN, look.UI_SCALE_MAX)
+                } else { 1.0 }
+                if new != old {
+                    if !s.scale_confirm {
+                        s.scale_confirm = true
+                        s.scale_revert = old
+                    }
+                    s.scale_confirm_left = SCALE_CONFIRM_SECONDS
+                }
+            } else {
+                apply_setting(mut s, key, value)
+            }
+        }
+        .ScaleKeep => {
+            s.scale_confirm = false
+            s.scale_confirm_left = 0.0
+        }
+        .ScaleRevert => {
+            if s.scale_confirm {
+                s.theme.scale = std.f64.clamp(s.scale_revert, look.UI_SCALE_MIN, look.UI_SCALE_MAX)
+            }
+            s.scale_confirm = false
+            s.scale_confirm_left = 0.0
+        }
         .SettingsMove(d) => {
             let count = settings_page_row_count(s.settings_page)
             s.settings_index = move_index(s.settings_index, d, count)
@@ -2195,6 +2259,37 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         prompt_input = pi
     }
 
+    // ---- UI-scale confirmation card --------------------------------------------------
+    let scale_confirm_panel = Rect {}
+    let scale_keep = Rect {}
+    let scale_revert = Rect {}
+    if s.scale_confirm {
+        let pad = 16.0 * u
+        let title_size = (th.text_size + 2.0) * u
+        let title_h = title_size * 1.25
+        let sub_size = th.small_size * u
+        let sub_h = sub_size * 1.5
+        let gap = 8.0 * u
+        let btn_h = std.f64.max(th.button * u, 32.0 * u)
+        let sw = std.f64.min(420.0 * u, std.f64.max(w - 2.0 * margin, 0.0))
+        let sh = 2.0 * pad + title_h + 4.0 * u + sub_h + 12.0 * u + btn_h
+        let anchor = if dock.h > 0.0 && dock.y > margin {
+            dock.y - th.panel_gap * u
+        } else {
+            h - margin
+        }
+        if sw > 2.0 * pad + 80.0 * u && sh > 0.0 && sh <= h - 2.0 * margin {
+            let px = (w - sw) / 2.0
+            let py = std.f64.clamp(anchor - sh, margin, std.f64.max(h - margin - sh, margin))
+            scale_confirm_panel = Rect { x: px, y: py, w: sw, h: sh }
+            let inner = std.f64.max(sw - 2.0 * pad, 0.0)
+            let bw = std.f64.max((inner - gap) / 2.0, 0.0)
+            let by = py + sh - pad - btn_h
+            scale_keep = Rect { x: px + pad, y: by, w: bw, h: btn_h }
+            scale_revert = Rect { x: px + pad + bw + gap, y: by, w: bw, h: btn_h }
+        }
+    }
+
     // ---- Error pill right limit -------------------------------------------------------
     let right_limit = w - margin
     if panel.w > 0.0 && panel.x - margin < right_limit { right_limit = panel.x - margin }
@@ -2236,7 +2331,17 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     // ---- Hit spots (topmost first) ---------------------------------------------------
     let spots: Vec<Spot> = []
     if include_spots {
-    spots = Vec.with_capacity<Spot>(12 + rows.len() + settings_rows.len() + settings_controls.len() + tracks_rows.len() + study_rows.len())
+    spots = Vec.with_capacity<Spot>(15 + rows.len() + settings_rows.len() + settings_controls.len() + tracks_rows.len() + study_rows.len())
+    if s.scale_confirm && scale_confirm_panel.w > 0.0 && scale_confirm_panel.h > 0.0 {
+        if scale_keep.w > 0.0 && scale_keep.h > 0.0 {
+            spots.push(Spot { target: Target.ScaleKeep, rect: scale_keep })
+        }
+        if scale_revert.w > 0.0 && scale_revert.h > 0.0 {
+            spots.push(Spot { target: Target.ScaleRevert, rect: scale_revert })
+        }
+        // Full-viewport modal shield: block clicks on controls/panels behind.
+        spots.push(Spot { target: Target.Panel, rect: Rect { x: 0.0, y: 0.0, w, h } })
+    }
     if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
         spots.push(Spot { target: Target.Panel, rect: prompt_panel })
     }
@@ -2350,6 +2455,9 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         settings_rows,
         settings_controls,
         settings_back,
+        scale_confirm_panel,
+        scale_keep,
+        scale_revert,
         tracks_panel,
         tracks_header,
         tracks_tab_audio,
@@ -2497,6 +2605,8 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
             else { Action.ApplySetting(settings_key(global), settings_choice_label(global, option)) }
         }
         .SettingsBack => if s.enabled(Target.SettingsBack) { Action.SettingsBack } else { Action.None }
+        .ScaleKeep => if s.enabled(Target.ScaleKeep) { Action.ScaleKeep } else { Action.None }
+        .ScaleRevert => if s.enabled(Target.ScaleRevert) { Action.ScaleRevert } else { Action.None }
         .TrackTab(i) => {
             if i <= 1 {
                 if s.tracks_tab == i { Action.None } else { Action.TracksTab(i.to_i64()) }
@@ -2596,7 +2706,7 @@ pub fn cancel_press(mut s: State) {
 /// one (wheel up = previous row); over the video picture zooms by
 /// `delta * WHEEL_ZOOM_STEP` (two-finger touchpad scrolling zooms directly).
 pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
-    if !s.shown() { return Action.None }
+    if !s.shown() || s.scale_confirm { return Action.None }
     if !delta.is_finite() || delta == 0.0 { return Action.None }
     let step = delta * WHEEL_VOLUME_STEP
     let zoom_step = delta * WHEEL_ZOOM_STEP
@@ -2604,6 +2714,7 @@ pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
     let target = hit(s, x, y)
     match target {
         .Bar | .Mute | .Volume | .Title => Action.VolumeBy(step),
+        .ScaleKeep | .ScaleRevert => Action.None,
         .Row(_) | .Panel | .SettingRow(_) | .SettingSlider(_) | .SettingChoice(_, _) | .SettingsBack | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
             let dir: i64 = if delta > 0.0 { -1 } else { 1 }
             if s.menu_open {
@@ -2628,6 +2739,13 @@ pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
 /// routed by the runtime through `State.text_append`/`State.text_backspace`; this
 /// function only emits semantic actions.
 pub fn key_action(s: State, key: str) -> Action {
+    // UI-scale confirmation modal: Right/Enter keeps, Left/ESC reverts, other
+    // keys are ignored until the choice is made or the 10 s timer expires.
+    if s.scale_confirm {
+        if key == "ESC" || key == "LEFT" { return Action.ScaleRevert }
+        if key == "ENTER" || key == "RIGHT" { return Action.ScaleKeep }
+        return Action.None
+    }
     // Prompt modal: ENTER submits non-blank text, ESC cancels, everything else is text.
     if s.prompt_kind != PromptKind.None {
         if key == "ESC" { return Action.PromptCancel }
@@ -3442,29 +3560,36 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
         } else {
             let top_cy = r.y + 17.0 * u
             let pill = setting_pill_rect(r, u)
-            let label_room = std.f64.max(pill.x - 8.0 * u - label_x, 0.0)
+            let editing = s.settings_editing && s.settings_edit_index == global
+            let show_pill = !settings_is_choice(global) || editing
+            let label_room = if show_pill {
+                std.f64.max(pill.x - 8.0 * u - label_x, 0.0)
+            } else {
+                std.f64.max(r.x + r.w - pad_x - label_x, 0.0)
+            }
             let lab = truncate(label, size, label_room)
             emit_text(mut out, s, fade, label_x, top_cy, 4, size, th.text, label_op, false, false, lab)
-            let editing = s.settings_editing && s.settings_edit_index == global
-            if editing {
-                if s.settings_edit_invalid {
-                    emit_rounded_shape(mut out, fade, th.accent, 0.42, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+            if show_pill {
+                if editing {
+                    if s.settings_edit_invalid {
+                        emit_rounded_shape(mut out, fade, th.accent, 0.42, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                    } else {
+                        emit_rounded_shape(mut out, fade, th.surface, 0.58, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                    }
+                    let shown = fit_input_text(s.settings_edit_text, value_size, std.f64.max(pill.w - 20.0 * u, 0.0))
+                    emit_text(mut out, s, fade, pill.x + 10.0 * u, top_cy, 4, value_size, th.text, 1.0, false, false, shown)
                 } else {
-                    emit_rounded_shape(mut out, fade, th.surface, 0.58, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                    let value_text = if settings_is_slider(global) && s.pressed == Target.SettingSlider(global) {
+                        let sr = setting_slider_rect(r, u)
+                        let frac = settings_slider_fraction_at(sr, s.x, u)
+                        settings_format_numeric(global, settings_slider_value(global, frac))
+                    } else {
+                        settings_value(s, global)
+                    }
+                    let val = truncate(value_text, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
+                    emit_rounded_shape(mut out, fade, th.surface, if hot_row { 0.38 } else { 0.24 }, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                    emit_text(mut out, s, fade, pill.x + pill.w / 2.0, top_cy, 5, value_size, th.text, 0.92, false, false, val)
                 }
-                let shown = fit_input_text(s.settings_edit_text, value_size, std.f64.max(pill.w - 20.0 * u, 0.0))
-                emit_text(mut out, s, fade, pill.x + 10.0 * u, top_cy, 4, value_size, th.text, 1.0, false, false, shown)
-            } else {
-                let value_text = if settings_is_slider(global) && s.pressed == Target.SettingSlider(global) {
-                    let sr = setting_slider_rect(r, u)
-                    let frac = settings_slider_fraction_at(sr, s.x, u)
-                    settings_format_numeric(global, settings_slider_value(global, frac))
-                } else {
-                    settings_value(s, global)
-                }
-                let val = truncate(value_text, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
-                emit_rounded_shape(mut out, fade, th.surface, if hot_row { 0.38 } else { 0.24 }, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
-                emit_text(mut out, s, fade, pill.x + pill.w / 2.0, top_cy, 5, value_size, th.text, 0.92, false, false, val)
             }
             if settings_is_choice(global) {
                 let choices = setting_choice_rects(r, settings_choice_count(global), u)
@@ -3745,6 +3870,35 @@ priv fn draw_resume(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Them
         emit_rounded_shape(mut out, fade, if hot { th.accent } else { th.surface }, if hot { 0.30 } else { 0.92 }, "", dis.x, dis.y, dis.w, dis.h, 9.0 * u)
         let label = truncate("Start over", th.text_size * u, std.f64.max(dis.w - 16.0 * u, 0.0))
         emit_text(mut out, s, fade, dis.x + dis.w / 2.0, dis.y + dis.h / 2.0, 5, th.text_size * u, th.text, 1.0, false, false, label)
+    }
+}
+
+priv fn draw_scale_confirm(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
+    let p = l.scale_confirm_panel
+    if !(p.w > 0.0 && p.h > 0.0) { return }
+    let radius = (th.panel_radius + 2.0) * u
+    emit_panel_surface(mut out, p, th, u, fade, radius)
+    let pad = 16.0 * u
+    let title_size = (th.text_size + 2.0) * u
+    let title_h = title_size * 1.25
+    let sub_size = th.small_size * u
+    let sub_h = sub_size * 1.5
+    let scale_text = settings_format_numeric(2, s.theme.scale)
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, p.y + pad + title_h / 2.0, 5, title_size, th.text, 1.0, true, false, "Keep UI scale ${scale_text}?")
+    let secs = s.scale_confirm_seconds()
+    emit_text(mut out, s, fade, p.x + p.w / 2.0, p.y + pad + title_h + 4.0 * u + sub_h / 2.0, 5, sub_size, th.dim, 0.95, false, false, "Reverting in ${secs} s")
+    let keep = l.scale_keep
+    let revert = l.scale_revert
+    let text_size = th.text_size * u
+    if keep.w > 0.0 && keep.h > 0.0 {
+        let hot = over == Target.ScaleKeep
+        emit_rounded_shape(mut out, fade, th.accent, if hot { 0.50 } else { 0.32 }, "", keep.x, keep.y, keep.w, keep.h, 9.0 * u)
+        emit_text(mut out, s, fade, keep.x + keep.w / 2.0, keep.y + keep.h / 2.0, 5, text_size, th.text, 1.0, true, false, "Keep")
+    }
+    if revert.w > 0.0 && revert.h > 0.0 {
+        let hot = over == Target.ScaleRevert
+        emit_rounded_shape(mut out, fade, if hot { th.accent } else { th.surface }, if hot { 0.30 } else { 0.42 }, "", revert.x, revert.y, revert.w, revert.h, 9.0 * u)
+        emit_text(mut out, s, fade, revert.x + revert.w / 2.0, revert.y + revert.h / 2.0, 5, text_size, th.text, 1.0, false, false, "Revert")
     }
 }
 
@@ -4098,6 +4252,11 @@ pub fn State.draw(s: State) -> str {
 
     // Buffering pill.
     draw_buffering(mut out, s, l, th, u, fade, margin)
+
+    // UI-scale Keep/Revert confirmation modal (topmost).
+    if s.scale_confirm && l.scale_confirm_panel.w > 0.0 {
+        draw_scale_confirm(mut out, s, l, th, u, fade, over)
+    }
 
     out.into_str() ?? ""
 }

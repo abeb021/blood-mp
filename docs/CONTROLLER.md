@@ -75,6 +75,9 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | `settings_edit_text` | `""` | Inline edit buffer (max `SETTINGS_EDIT_MAX_BYTES = 64` bytes). |
 | `settings_edit_fresh` | `false` | True after opening edit with the prefilled value; the first typed character replaces it and Backspace clears it. |
 | `settings_edit_invalid` | `false` | Set when `Enter` rejects the typed value; cleared on the next edit or accepted value. |
+| `scale_confirm` | `false` | True while a changed UI scale waits for Keep/Revert (10 s countdown). |
+| `scale_revert` | `1.0` | Scale restored on Revert or timeout (the pre-change scale). |
+| `scale_confirm_left` | `0.0` | Seconds remaining before automatic revert (starts at `SCALE_CONFIRM_SECONDS = 10`). |
 | `look_name` | `"blood"` | Active theme preset name (displayed on row 0). |
 | `visibility` | `"auto"` | `auto`/`always`/`never` (row 1). |
 | `hide_previous`, `hide_next`, `hide_volume` | `false` | Hide those bar controls (rows 5–7). |
@@ -171,8 +174,9 @@ and `settings_choice_index`.
 | `State.close_panels(mut s)` | Closes playlist/settings/tracks/study, resets `settings_page` and clears any inline settings edit. |
 | `State.reset_title_scroll(mut s)` / `State.advance_title(mut s, dt)` | Reset / advance `title_phase` for the bar marquee (non-finite/non-positive `dt` ignored; returns whether phase changed). |
 | `State.title_marquee_active(s)` | True when the bar is shown, the media title overflows its slot and the marquee should tick; mirrors the layout title-slot geometry without building hit spots. |
+| `State.scale_confirm_seconds(s)` / `State.advance_scale_confirm(mut s, dt)` | Ceiling countdown display / decrement `scale_confirm_left` (returns true at 0, keeping the flags until `ScaleRevert` executes). |
 | `sanitize_paste(text)` / `State.text_paste(mut s, text)` | Normalize clipboard text for the active single-line field: collapse CR/LF/TAB and repeated spaces, trim ends, cap at 2048 UTF-8 bytes on a codepoint boundary; append to the active field and return whether anything was pasted (`false` when no field is active or the text is empty/whitespace). |
-| `State.apply(mut s, action)` | UI-local effects: optimistic pause/mute/fullscreen/seek; open/close panels (opening Settings resets to the root page and row 0; `close_panels` resets `settings_page`); playlist selection/play/page; speed clamp 0.25..4.0; zoom ±10; settings values (`apply_setting` filters allowed values); page-aware `SettingsMove`/`SettingsEnter`/`SettingsBack`/`SettingsEdit`; inline edit state survives only `.None`/`.SettingsEdit` actions, `.SettingsEditReject` sets the invalid flag, and other actions clear editing; tracks/study/playlist moves; study jump time; loop toggle; prompt open/submit/cancel; resume accept/dismiss. Playback commands remain the caller's job. |
+| `State.apply(mut s, action)` | UI-local effects: optimistic pause/mute/fullscreen/seek; open/close panels (opening Settings resets to the root page and row 0; `close_panels` resets `settings_page`); playlist selection/play/page; speed clamp 0.25..4.0; zoom ±10; settings values (`apply_setting` filters allowed values; a changed `ui-scale` starts/resets the Keep/Revert confirmation with `scale_confirm_left = 10` while keeping the original `scale_revert`); page-aware `SettingsMove`/`SettingsEnter`/`SettingsBack`/`SettingsEdit`; inline edit state survives only `.None`/`.SettingsEdit` actions, `.SettingsEditReject` sets the invalid flag, and other actions clear editing; `ScaleKeep` clears the confirmation keeping the new scale, `ScaleRevert` restores `scale_revert` and clears it; tracks/study/playlist moves; study jump time; loop toggle; prompt open/submit/cancel; resume accept/dismiss. Playback commands remain the caller's job. |
 | `controller.cancel_press(mut s)` | Clears `pressed`/`press_video` without emitting an action. |
 | `State.shown(s)` | `visible && fade > 0`. |
 | `State.enabled(s, target)` | False for end-of-playlist Next/Previous, Seek with unknown duration, out-of-range rows/tabs/pages, invalid `SettingSlider`/`SettingChoice` (wrong page or option) and non-interactive targets; true for play/mute/volume/fullscreen/menu/settings/open etc. |
@@ -195,7 +199,8 @@ tracks panel (`tracks_panel`,
 `study_row_first`, `study_row_count`, `study_rows`), prompt/idle/resume/audio geometry
 (`prompt_panel`, `prompt_input`, `idle_panel`, `idle_open`, `resume_panel`, `resume_accept`,
 `resume_dismiss`, `audio_panel`, `audio_title`, `audio_time`), text fields (`title_text`,
-`title_overflow`, `title_offset`, `title_period`, `time_text`, `error_text`), `show_volume`,
+`title_overflow`, `title_offset`, `title_period`, `time_text`, `error_text`), scale-confirm
+modal geometry (`scale_confirm_panel`, `scale_keep`, `scale_revert`), `show_volume`,
 `show_previous`, `show_next`, `compact`, and `spots` (all hit areas, topmost first). Zero-sized
 rects mean the control is hidden at that viewport size. `title` is the full control-row slot
 when shown (not shrink-wrapped to the text); `title_overflow`/`title_offset`/`title_period`
@@ -249,7 +254,7 @@ caps observed titles at 2048 bytes).
 
 `Target`: `None, Bar, Seek, Play, Previous, Next, Mute, Volume, Fullscreen, Menu, Settings, Title,
 Panel, Row(u64), SettingRow(u64), SettingSlider(u64), SettingChoice(u64, u64), SettingsBack,
-TrackTab(u64),
+ScaleKeep, ScaleRevert, TrackTab(u64),
 TrackRow(u64), StudyRow(u64), Open, ResumeAccept, ResumeDismiss, Tracks, Study, Prompt`.
 
 - `hit(s, x, y)` returns `None` when hidden, outside `0..w`/`0..h`, or over empty video;
@@ -271,11 +276,13 @@ TrackRow(u64), StudyRow(u64), Open, ResumeAccept, ResumeDismiss, Tracks, Study, 
 | `release(mut s, x, y) -> Action` | Ends a drag: `Seek` -> `SeekTo(seek_seconds)`; `Volume` -> `SetVolume(volume_at)`; `SettingSlider(global)` -> `ApplySetting(key, settings_slider_canonical(index, fraction))`; a non-canceled click that started over empty video -> `TogglePause`; otherwise `None`. |
 | `cancel_press(mut s)` | Clears drag/click without action (second touch finger or canceled mouse state). |
 | `wheel(s, x, y, delta) -> Action` | Hidden controller: `None`. Over `Bar`/`Mute`/`Volume`/`Title`: `VolumeBy(delta * 5.0)`. Over an open panel (`Row`, `Panel`, `SettingRow`, `TrackRow`, `TrackTab`, `StudyRow`): `PlaylistMove` / `SettingsMove` / `TracksMove` / `TracksTab` (wheel over tabs switches tab) / `StudyMove` by ±1 (wheel up = previous). Over empty video (no target): `ZoomBy(delta * 0.15)` so two-finger touchpad scrolling zooms the picture directly. Else `None` (seek/buttons/closed panel). |
-| `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. `SettingRow(i)` opens category `i` on the root page (`SettingsEnter(i)`); on a sub-page it toggles boolean rows or returns `SettingsEdit(global)` for value rows (so clicking a value never increments by accident); `SettingChoice(global, option)` applies that option directly when it differs from the current value and returns `None` when already selected; `SettingSlider(global)` returns `None` because press starts a drag and `release` computes the quantized `ApplySetting` from the pointer position; `SettingsBack` returns `SettingsBack`; `TrackTab(i)` -> `TracksTab(i)` if changing; `TrackRow(i)` -> `TrackPick(tracks_tab, id)`; `StudyRow(i)` -> `StudyJump(start)`; `Open` -> `PromptOpen`; `ResumeAccept` -> `ResumeAccept(pos)`; `ResumeDismiss` -> `ResumeDismiss`; disabled targets -> `None`. |
+| `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. `ScaleKeep`/`ScaleRevert` map to the matching actions while `scale_confirm` is active. `SettingRow(i)` opens category `i` on the root page (`SettingsEnter(i)`); on a sub-page it toggles boolean rows or returns `SettingsEdit(global)` for value rows (so clicking a value never increments by accident); `SettingChoice(global, option)` applies that option directly when it differs from the current value and returns `None` when already selected; `SettingSlider(global)` returns `None` because press starts a drag and `release` computes the quantized `ApplySetting` from the pointer position; `SettingsBack` returns `SettingsBack`; `TrackTab(i)` -> `TracksTab(i)` if changing; `TrackRow(i)` -> `TrackPick(tracks_tab, id)`; `StudyRow(i)` -> `StudyJump(start)`; `Open` -> `PromptOpen`; `ResumeAccept` -> `ResumeAccept(pos)`; `ResumeDismiss` -> `ResumeDismiss`; disabled targets -> `None`. |
 | `key_action(s, key) -> Action` | Contextual keyboard mapping; see table below. Text characters are handled by the runtime via `text_append`/`text_backspace`, and clipboard paste via `text_paste`. |
 
 ### `key_action` precedence and mapping
 
+0. **UI-scale confirmation modal** (`scale_confirm`): `ESC`/`LEFT` -> `ScaleRevert`;
+   `ENTER`/`RIGHT` -> `ScaleKeep`; every other key -> `None`.
 1. **Open prompt modal** (`prompt_kind != None`): `ESC` -> `PromptCancel`; `ENTER` ->
    `PromptSubmit(prompt_text)` only when trimmed text is non-empty, else `None`; every other key
    -> `None`.
@@ -325,7 +332,8 @@ None, TogglePause, SeekTo(f64), SeekBy(f64), SetVolume(f64), VolumeBy(f64),
 ToggleMute, ToggleFullscreen, Next, Previous, Quit, OpenMenu(Target), CloseMenu,
 PlaylistPlay(u64), SpeedBy(f64), ToggleSubtitles, NextSubtitle, NextAudio, ZoomBy(f64),
 ZoomReset, ApplySetting(str, str), SettingsMove(i64), SettingsEnter(u64), SettingsBack,
-SettingsEdit(u64), SettingsEditCancel, SettingsEditReject, TracksMove(i64), TracksTab(i64),
+SettingsEdit(u64), SettingsEditCancel, SettingsEditReject, ScaleKeep, ScaleRevert,
+TracksMove(i64), TracksTab(i64),
 TrackPick(u64, i64), StudyMove(i64), StudyJump(f64), StudyReplay, StudyToggleLoop,
 PromptOpen, PromptSubmit(str), PromptCancel, PlaylistMove(i64), PlaylistPage(i64),
 ResumeAccept(f64), ResumeDismiss
@@ -379,7 +387,8 @@ status badges (`speed`, `zoom`, `CC`/`CC off`, `CC2`, delay), panels in the orde
 playlist/settings/tracks/study/resume; the settings root/sub-page cards; dock surface (bar
 with the clipped/marquee title in the control row, or the compact audio card), seek
 bar/tooltip/knob, volume/controls/hover plates/icons, time label,
-buffering pill. In idle mode only the idle card and open prompt are drawn. In compact audio mode
+buffering pill, and finally the UI-scale Keep/Revert confirmation card (with a full-viewport
+hit shield) when active. In idle mode only the idle card and open prompt are drawn. In compact audio mode
 the audio card replaces the bar/title. All colours/opacities multiply by `fade`; user text is escaped so
 braces/backslashes/control characters cannot inject override tags. `status_badges(s)` returns
 the badge labels for a state.
@@ -437,10 +446,10 @@ press/release/wheel/key actions, click-on-video pause/cancel semantics, state tr
 fade (`ui-fade=0` snapping), edge-case inputs, escaping/truncation, draw emptiness when hidden,
 error pill rendering, icon changes, disabled navigation, hover/drag tooltips, volume dimming,
 buffering/speed/zoom/CC/delay badges, playlist panel rows/scrolling/selection/paging, settings
-panel (root categories, sub-page mapping, slider drag preview/release mapping and snapping, segmented choice clicks, inline edit prefill/validation/state/cursor, pills/On-Off switches/back button/breadcrumb/keycap footers, layout/scroll/hit/click, page-aware keys), full-slot title layout/clipping/marquee phases/overflow cap, clipboard paste sanitization/UTF-8 size caps/routing, tracks panel (tabs, rows,
+panel (root categories, sub-page mapping, slider drag preview/release mapping and snapping, segmented choice clicks, inline edit prefill/validation/state/cursor, UI-scale Keep/Revert confirmation layout/countdown/keys/clicks/shield, pills/On-Off switches/back button/breadcrumb/keycap footers, layout/scroll/hit/click, page-aware keys), full-slot title layout/clipping/marquee phases/overflow cap, clipboard paste sanitization/UTF-8 size caps/routing, tracks panel (tabs, rows,
 Off, picks), study panel (query editing/backspace, results/search status, layout/scroll/hit,
 loop state), prompt/idle/resume/compact-audio layout and actions, theme overrides, fade alphas
-and degenerate inputs. They are part of the **299** colocated tests in `src/*_tests.blood`; run
+and degenerate inputs. They are part of the **301** colocated tests in `src/*_tests.blood`; run
 with `blood test` inside `nix develop` (or otherwise make `libmpv.so.2` discoverable to native
 test binaries; see `SETUP.md`).
 

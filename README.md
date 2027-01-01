@@ -28,9 +28,9 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 700,808 bytes (684.4 KiB) | — | −46.5% vs previous 1,309,064 B build |
+| Frontend binary | 704,408 bytes (687.9 KiB) | — | −46.2% vs previous 1,309,064 B build |
 
-> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 684 KB binary.**
+> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 688 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
 Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing PSS/RSS and peak
@@ -74,7 +74,7 @@ nested sway), and is also published on the landing page at
 
 ## Status
 
-**v0.2.0 is released**; current main has **299 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
+**v0.2.0 is released**; current main has **301 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
 on Linux) and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), macOS arm64 (Homebrew mpv),
 Windows x86_64 (libmpv-2.dll), a headless Wayland GUI smoke test, multi-platform release builds
 and GitHub Pages deployment.
@@ -93,9 +93,11 @@ What works now:
   **Subtitles** (size, background, dual subtitles, delay). Inside a category, numeric settings
   use a wide drag/click slider plus a clickable value pill for exact inline typing, choice
   settings use large one-click segmented buttons, and booleans use On/Off switches. `Enter`
-  opens inline typing for the selected value; `Enter` saves it, `Esc` cancels. Changes apply
-  live, persist to `config.conf` without losing comments, and external edits reload
-  automatically (~750 ms poll).
+  opens inline typing for the selected value; `Enter` saves it, `Esc` cancels. Changing UI
+  scale shows a 10-second **Keep / Revert** confirmation (Enter/Right keep, Esc/Left revert;
+  otherwise it auto-reverts) before writing the new scale to `config.conf`. Changes apply
+  live, persist without losing comments, and external edits reload automatically (~750 ms
+  poll).
 - **Tracks (`F3`):** audio and subtitle tracks in one panel (tabs), an `Off` row for subtitles,
   dual subtitles via a secondary subtitle track, and CC/CC2/delay status badges.
 - **Dialogue study (`F4`):** search subtitles from a sidecar (`.srt`, `.vtt`, `.ass`, `.ssa`,
@@ -192,7 +194,7 @@ See [`docs/SETUP.md`](docs/SETUP.md) for platform packages and manual toolchain 
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test   # 299 tests
+blood check && blood lint && blood test   # 301 tests
 scripts/dev build     # optimized release build -> build/blood-mp (~0.68 MB)
 # or: blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
 
@@ -225,7 +227,7 @@ Home Manager or NixOS switch. `blood-mp-dev` stays available as an alias.
 
 ```sh
 scripts/dev build            # blood check + optimized release build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests (299)
+scripts/dev test             # blood check + lint + tests (301)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -364,7 +366,9 @@ click or drag anywhere on the track to set a value (the pill previews it while d
 applies on release). Choice rows show all options as large segmented buttons (Style and
 Visibility) for one-click selection, and booleans use On/Off switches. Footers show keycap hints
 (`↑↓ Navigate`, `→ Open`, `Esc Close` at the root; `↑↓ Navigate`, `←→ Change`, `Enter Edit`/`Toggle`,
-`Esc Back` in a sub-page; `Enter Save`, `Esc Cancel` while editing).
+`Esc Back` in a sub-page; `Enter Save`, `Esc Cancel` while editing). Changing UI scale opens a
+modal card ("Keep UI scale X?" with a 10 s countdown): click **Keep**/press Enter/Right to save,
+or click **Revert**/press Esc/Left; doing nothing reverts automatically after 10 seconds.
 
 | Row | `config.conf` key | Values |
 | --- | --- | --- |
@@ -513,7 +517,7 @@ reference.
 
 ## Verification and release tooling
 
-- **Tests:** `blood test` runs 299 colocated tests in `src/*_tests.blood` covering CLI, config,
+- **Tests:** `blood test` runs 301 colocated tests in `src/*_tests.blood` covering CLI, config,
   controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
   integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
   private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally on

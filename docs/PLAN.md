@@ -110,7 +110,7 @@ Target: a daily-usable player for local files on niri/Hyprland.
 - [x] Error/diagnostics: in-window error pill and stderr messages; `--version`/`--help` clean.
 - [x] Unit tests: controller/layout/hit-test/ASS snapshots, config parse/comments, CLI parse,
       clock format, key mapping, themes, library, subtitles, MPRIS — colocated
-      `src/*_tests.blood`, **299 tests** total.
+      `src/*_tests.blood`, **301 tests** total.
 - [x] Integration tests: `vo=null`/`ao=null` CLI/libmpv runs; generated media; exit codes;
       overlay command accepted; track switch; subtitle add; missing file; playlist failure
       continuation; settings/reload; study; resume; prompt/M3U; raw inputs.

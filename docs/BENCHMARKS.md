@@ -37,20 +37,20 @@ BLOOD_MP_MAX_BYTES=819200 scripts/check-size.sh
 The default budget is **819,200 bytes (800 KiB)** (`BLOOD_MP_MAX_BYTES` or `--max-bytes`
 overrides it). Baseline on 2027-01-01 after the size-optimized build
 (`blood build --release --opt=z --lto=full --strip-blame`):
-**700,808 bytes (684.4 KiB)**, 85.5% of budget with 115.6 KiB headroom. The non-LTO fallback
+**704,408 bytes (687.9 KiB)**, 86.0% of budget with 112.1 KiB headroom. The non-LTO fallback
 (`--release --opt=z --strip-blame`, used when `BLOOD_CC` is not Clang-named) is ~744 KB;
 the Nix `BLOOD_CPU=generic` LTO build is ~0.70 MB. Top sections of the Linux x86_64 LTO
 build (Blood 0.0.26, clang/lld 23.1.7):
 
 | Section | Bytes | Share |
 |---|---:|---:|
-| `.text` | 622,066 | 88.76% |
-| `.rodata` | 62,899 | 8.98% |
-| `.data.rel.ro` | 4,112 | 0.59% |
+| `.text` | 625,379 | 88.78% |
+| `.rodata` | 63,195 | 8.97% |
+| `.data.rel.ro` | 4,112 | 0.58% |
 | `.tbss` | 2,664 | 0.38% |
 | `.dynsym` | 2,472 | 0.35% |
-| `.rela.dyn` | 2,280 | 0.33% |
-| `.relro_padding` | 1,928 | 0.28% |
+| `.relro_padding` | 2,424 | 0.34% |
+| `.rela.dyn` | 2,280 | 0.32% |
 
 The remaining sections are reported by the script. Change the budget only deliberately when a
 feature's size cost is justified; the section report makes unexpected `.text` or metadata
