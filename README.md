@@ -70,7 +70,9 @@ isolated headless Weston `gpu-next` session described in
 The full gallery (`main`, `playlist`, `settings`, `study`, `tracks`, `audio`, `idle` and
 `demo.gif`) lives in [`docs/screenshots/`](docs/screenshots), is captured headlessly (Xvfb +
 nested sway), and is also published on the landing page at
-<https://abeb021.github.io/blood-mp/>.
+<https://abeb021.github.io/blood-mp/>. The page's `#demo` section adds an interactive browser
+recreation of the Blood controller (HTML/CSS/JavaScript over a local clip) and a recording of
+the native build; the recreation is labeled as such, not as the native binary.
 
 ## Status
 
@@ -546,10 +548,11 @@ reference.
   [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)), `scripts/screenshots.sh` (headless
   screenshots/GIF), `scripts/release` (Linux), `scripts/release-macos.sh`,
   `scripts/release-windows.ps1`, `install.sh`.
-- **Landing page:** static HTML/CSS in `site/` with local screenshots in `site/assets`; no
-  external assets/fonts/analytics and no build step. A small local progressive-enhancement script
-  adds theme toggle, install tabs, copy buttons and the screenshot lightbox; content remains
-  readable with JavaScript disabled.
+- **Landing page:** static HTML/CSS in `site/` with local screenshots and demo media in
+  `site/assets`; no external assets/fonts/analytics and no build step. Local
+  progressive-enhancement scripts add the interactive controller recreation and recorded-app
+  modes, install tabs, copy buttons and the screenshot lightbox; content remains readable and
+  the raw clip playable with JavaScript disabled.
 
 ## Docs
 

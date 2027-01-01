@@ -46,6 +46,38 @@ cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo
 
 `site/assets/README.md` is not linked from the landing page.
 
+## Demo files
+
+| File | What it is | Used in |
+| --- | --- | --- |
+| `demo.mp4` | 20 s, 1280×720 H.264/AAC generated fixture (dark animated gradient, quiet twin sine tone) with no burned subtitles or controls, 292 KB | Video track under the interactive browser demo |
+| `demo.webm` | VP9/Opus fallback of `demo.mp4` for Chromium/Firefox builds without H.264/AAC, 176 KB | Second `<source>` in the interactive demo and no-JS fallback |
+| `demo-poster.webp` | 1280×720 WebP poster/frame at 2.2 s | Interactive demo poster and first paint |
+| `native-demo.mp4` | 11.6 s, 1280×720 H.264, no audio recording of the native Linux build (`434 KB`) | **Recorded native app** tab and phone default |
+| `native-demo-poster.webp` | 1280×720 WebP poster from the recording | Recorded native app poster |
+
+The `#demo` section is **not** a WebAssembly or native port. Real WASM would mean porting the
+libmpv + FFmpeg + libass stack (or reimplementing it); instead `site/js/demo.js` +
+`site/css/demo.css` recreate the Blood controller in HTML, CSS and JavaScript over the local
+`demo.mp4`/`demo.webm` fixture. The recreation mirrors the controller geometry and behaviour:
+auto-hiding controller and fade, seamless title marquee, seek/volume drag, five themes
+(`blood`, `clean`, `minimal`, `contrast`, `crimson`), the hierarchical Settings panel with wide
+sliders, segmented choices, On/Off switches and inline text editing, the 10-second UI-scale
+Keep/Revert guard, Tracks, Dialogue search, Playlist, status badges, dual subtitles, delays
+and fullscreen. The section labels it as a browser recreation, not the native Blood binary;
+all requests stay on the local assets.
+
+On viewports up to 960 px wide the section opens on the **Recorded native app** tab, because
+the 1280×720 controller stage is too small to use comfortably on a phone or small tablet; the
+interactive tab is still available from the switch with a short note. `native-demo.mp4` is the
+current example candidate (an 11.6 s real recording: title marquee, dual subtitles, Settings,
+the clean theme, Dialogue search and Playlist). Replace `native-demo.mp4` and
+`native-demo-poster.webp` together if a different candidate is chosen; keep 1280×720 and
+`+faststart`.
+
+The recording was captured at 30 fps with `grim` under a private headless Xvfb + nested sway
+session (`vo=wlshm`) while `xdotool` drove the real `blood-mp` binary. It has no audio track.
+
 ## Fonts and icons
 
 - `fonts/instrument-sans.woff2` — Instrument Sans variable font (400–700), self-hosted so the
@@ -64,5 +96,12 @@ cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo
 - Install tabs (NixOS, Home Manager, Linux script, macOS, Windows, From source) sync the
   `?install=` query parameter, support arrow/Home/End keys, and copy buttons copy each code block.
   Without JavaScript all install panels are shown in sequence.
-- The dark hero and night bands use plain solid colours and red accents; the page has no
+- The `#demo` section defaults to the interactive browser recreation on desktop and offers a
+  **Recorded native app** tab; recordings use the custom controls below the video (play/pause,
+  seek, time, fullscreen) so the app's own controller bar in the picture stays readable. The
+  interactive view has launcher buttons for Settings, Tracks, Dialogue search and Playlist plus
+  keyboard shortcuts (`Space`, arrows, `F2`, `F3`, `F4`, `l`, `f`, `Esc`). Without JavaScript
+  the mode switch, launchers and interactive panels stay hidden and the local clip plays in a
+  native `<video controls>` element.
+- The dark hero and demo bands use plain solid colours and red accents; the page has no
   tracking scripts, remote fonts, remote images or third-party JavaScript.

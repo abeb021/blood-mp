@@ -10,6 +10,7 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/main.css">
+<link rel="stylesheet" href="css/demo.css">
 <script>document.documentElement.classList.remove('no-js');document.documentElement.classList.add('js');</script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="blood-mp: A media player built on Blood">
@@ -28,6 +29,7 @@
       <span>blood-mp</span>
     </a>
     <nav class="nav-desktop" aria-label="Primary">
+      <a href="#demo">Demo</a>
       <a href="#features">Features</a>
       <a href="#controls">Controls</a>
       <a href="#engine">Engine</a>
@@ -39,6 +41,7 @@
     <details class="nav-mobile">
       <summary>Menu</summary>
       <nav aria-label="Mobile">
+        <a href="#demo">Demo</a>
         <a href="#features">Features</a>
         <a href="#controls">Controls</a>
         <a href="#engine">Engine</a>
@@ -69,6 +72,67 @@
         </a>
         <figcaption>Playing a film with dual subtitles, the controller, the title filling the slot between volume and time (scrolling if too long) and subtitle badges.</figcaption>
       </figure>
+    </div>
+  </section>
+
+  <section class="demo-band" id="demo" aria-labelledby="demo-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="demo-title">Try the controller in your browser.</h2>
+        <p>Drive a browser recreation of the Blood controller over a local 20-second clip, or watch a recording of the native app. Change themes, edit settings, search subtitles and try the 10-second UI-scale Keep/Revert guard. The interactive overlay is HTML, CSS and JavaScript, not the native Blood binary; nothing leaves the page.</p>
+      </div>
+
+      <div class="demo-modes" role="group" aria-label="Demo mode">
+        <button type="button" class="demo-mode is-active" data-demo-mode="interactive" aria-pressed="true">Interactive demo</button>
+        <button type="button" class="demo-mode" data-demo-mode="recording" aria-pressed="false">Recorded native app</button>
+      </div>
+
+      <div class="demo-pane" data-demo-pane="interactive">
+        <p class="demo-mobile-note">The interactive controller is designed for a larger screen; on a phone or small tablet, <strong>Recorded native app</strong> above is easier to watch and control.</p>
+        <div class="demo-launchers" role="group" aria-label="Open a panel in the player demo">
+          <span class="demo-launchers-label">Open a panel:</span>
+          <button type="button" class="demo-launcher" data-demo-panel="settings">Settings <span class="demo-launcher-key">F2</span></button>
+          <button type="button" class="demo-launcher" data-demo-panel="tracks">Tracks <span class="demo-launcher-key">F3</span></button>
+          <button type="button" class="demo-launcher" data-demo-panel="study">Dialogue search <span class="demo-launcher-key">F4</span></button>
+          <button type="button" class="demo-launcher" data-demo-panel="playlist">Playlist <span class="demo-launcher-key">l</span></button>
+        </div>
+
+        <div class="player-demo" data-player-demo>
+          <div class="demo-frame">
+            <video class="demo-fallback" controls preload="metadata" poster="assets/demo-poster.webp" playsinline>
+              <source src="assets/demo.mp4" type="video/mp4">
+              <source src="assets/demo.webm" type="video/webm">
+              <a href="assets/demo.mp4">Download the demo clip</a>
+            </video>
+          </div>
+        </div>
+
+        <p class="demo-note"><strong>Controls:</strong> click the player once so keys go to it. <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> seek · <kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>F2</kbd> settings · <kbd>F3</kbd> tracks · <kbd>F4</kbd> dialogue search · <kbd>l</kbd> playlist · <kbd>f</kbd> fullscreen · <kbd>Esc</kbd> back or close. Demo changes reset on reload; interactive panels need JavaScript, without it the clip plays directly.</p>
+      </div>
+
+      <div class="demo-pane" data-demo-pane="recording" hidden>
+        <figure class="demo-recording">
+          <div class="demo-recording-frame" data-rec-frame>
+            <div class="demo-rec-stage">
+              <video data-rec-video preload="metadata" poster="assets/native-demo-poster.webp" playsinline loop>
+                <source src="assets/native-demo.mp4" type="video/mp4">
+                <a href="assets/native-demo.mp4">Download the recording</a>
+              </video>
+              <button type="button" class="demo-rec-overlay" data-rec-overlay aria-label="Play recording">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.2v13.6L19 12z"/></svg>
+                <span>Play recording</span>
+              </button>
+            </div>
+            <div class="demo-rec-bar">
+              <button type="button" class="demo-rec-btn" data-rec-play aria-label="Play recording"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.2v13.6L19 12z"/></svg></button>
+              <input type="range" class="demo-rec-range" data-rec-seek min="0" max="100" step="0.1" value="0" aria-label="Seek recording">
+              <span class="demo-rec-time" data-rec-time>0:00 / 0:12</span>
+              <button type="button" class="demo-rec-btn" data-rec-fullscreen aria-label="Fullscreen recording"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+            </div>
+          </div>
+          <figcaption>Recorded from the native Linux build in a headless Xvfb + sway session: title marquee, dual subtitles, Settings, the clean theme, Dialogue search and Playlist. 1280×720, 11.6 s, no audio.</figcaption>
+        </figure>
+      </div>
     </div>
   </section>
 
@@ -398,6 +462,7 @@ blood build -o build/blood-mp</code></pre>
         <span>blood-mp</span>
       </a>
       <nav class="footer-nav" aria-label="Footer">
+        <a href="#demo">Demo</a>
         <a href="#features">Features</a>
         <a href="#controls">Controls</a>
         <a href="#install">Install</a>
@@ -407,7 +472,7 @@ blood build -o build/blood-mp</code></pre>
         <a href="https://github.com/abeb021/blood-mp/blob/main/LICENSE">MIT license</a>
       </nav>
     </div>
-    <p class="footer-note">blood-mp is an independent project under the MIT license. Playback uses mpv/libmpv, FFmpeg and libass under their own licenses. Screenshots are captured from the Linux build of the running player.</p>
+    <p class="footer-note">blood-mp is an independent project under the MIT license. Playback uses mpv/libmpv, FFmpeg and libass under their own licenses. Screenshots and the recorded demo are captured from the Linux build of the running player; the interactive browser demo is an HTML, CSS and JavaScript recreation of the controller over a generated local clip.</p>
   </div>
 </footer>
 
@@ -430,5 +495,6 @@ blood build -o build/blood-mp</code></pre>
 
 <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 <script src="js/main.js"></script>
+<script src="js/demo.js"></script>
 </body>
 </html>

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Landing-page player demo:** `site/` now has a `#demo` section with a browser recreation of
+  the Blood controller (auto-hiding bar, seamless title marquee, seek/volume, dual subtitles and
+  badges, five themes, Settings categories with sliders/choices/switches/inline editing, the
+  10-second UI-scale Keep/Revert guard, Tracks, Dialogue search, Playlist and fullscreen) over
+  local `assets/demo.mp4`/`demo.webm` fixtures, plus a **Recorded native app** mode showing an
+  11.6 s recording of the real binary in a headless Xvfb + sway session. The recreation is
+  explicitly labeled as HTML/CSS/JavaScript, not the native Blood binary; phone- and
+  small-tablet-width viewports default to the recording, the mode switch works both ways, and
+  no-JS visitors get a native video element. All assets stay local: no remote fonts, scripts, analytics or third-party
+  requests.
 - **Tests:** 301 automated tests (up from 293), covering the full-width title slot and
   marquee phase/activity rules, hierarchical settings root/sub-pages, slider drag/release and
   choice hits/actions, inline value editing/canonicalization, `Ctrl+V` paste
