@@ -71,8 +71,9 @@ The full gallery (`main`, `playlist`, `settings`, `study`, `tracks`, `audio`, `i
 `demo.gif`) lives in [`docs/screenshots/`](docs/screenshots), is captured headlessly (Xvfb +
 nested sway), and is also published on the landing page at
 <https://abeb021.github.io/blood-mp/>. The page's `#demo` section adds an interactive browser
-recreation of the Blood controller (HTML/CSS/JavaScript over a local clip) and a recording of
-the native build; the recreation is labeled as such, not as the native binary.
+recreation of the Blood controller (HTML/CSS/JavaScript over three local clips: Harbor Fog,
+North Station and Rain Window) and a recording of the native build; the recreation is labeled
+as such, not as the native binary.
 
 ## Status
 

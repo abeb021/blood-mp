@@ -17,6 +17,29 @@
   const STAGE_H = 720;
   const TITLE =
     'Harbor Signal: The North Station Tapes, the Lanterns of the East Pier and the Long Night Watch';
+  const CLIPS = [
+    {
+      name: 'Harbor Fog',
+      note: 'Lighthouse beam, water reflections and a lantern on the pier.',
+      mp4: 'assets/demo-harbor-fog.mp4',
+      webm: 'assets/demo-harbor-fog.webm',
+      poster: 'assets/demo-harbor-fog-poster.webp',
+    },
+    {
+      name: 'North Station',
+      note: 'Station clock, platform lights and a signal that turns green at 0:12.',
+      mp4: 'assets/demo-north-station.mp4',
+      webm: 'assets/demo-north-station.webm',
+      poster: 'assets/demo-north-station-poster.webp',
+    },
+    {
+      name: 'Rain Window',
+      note: 'Raindrops on glass with bokeh harbor lights.',
+      mp4: 'assets/demo-rain-window.mp4',
+      webm: 'assets/demo-rain-window.webm',
+      poster: 'assets/demo-rain-window-poster.webp',
+    },
+  ];
   const POSTER_TIME = 2.2;
   const DEFAULT_SUB_SIZE = 38;
   const SCALE_CONFIRM_MS = 10000;
@@ -225,7 +248,7 @@
   root.innerHTML = `
     <div class="demo-frame" data-demo-frame>
       <div class="demo-stage" data-demo-stage tabindex="0" role="group" aria-roledescription="interactive player demo" aria-label="blood-mp controller preview. Browser recreation of the Blood controller. Click Play demo to start.">
-        <video class="demo-video" data-demo-video poster="assets/demo-poster.webp" preload="auto" playsinline loop><source src="assets/demo.mp4" type="video/mp4"><source src="assets/demo.webm" type="video/webm"></video>
+        <video class="demo-video" data-demo-video poster="assets/demo-harbor-fog-poster.webp" preload="auto" playsinline loop><source data-demo-source="mp4" src="assets/demo-harbor-fog.mp4" type="video/mp4"><source data-demo-source="webm" src="assets/demo-harbor-fog.webm" type="video/webm"></video>
         <div class="demo-captions" data-demo-captions aria-live="off">
           <div class="demo-cap primary" data-cap="primary"><span class="cap-text"></span></div>
           <div class="demo-cap secondary" data-cap="secondary"><span class="cap-text"></span></div>
@@ -281,6 +304,8 @@
     frame: root.querySelector('[data-demo-frame]'),
     stage: root.querySelector('[data-demo-stage]'),
     video: root.querySelector('[data-demo-video]'),
+    sourceMp4: root.querySelector('[data-demo-source="mp4"]'),
+    sourceWebm: root.querySelector('[data-demo-source="webm"]'),
     captions: root.querySelector('[data-demo-captions]'),
     capPrimary: root.querySelector('[data-cap="primary"]'),
     capSecondary: root.querySelector('[data-cap="secondary"]'),
@@ -322,6 +347,8 @@
 
   const state = {
     panel: null,
+    clip: 0,
+    pendingPlayOnLoad: false,
     theme: 'blood',
     visibility: 'auto',
     chromeVisible: true,
@@ -1057,7 +1084,7 @@
     panel.innerHTML = `<div class="demo-panel-head"><div class="demo-panel-title">Playlist</div><div class="demo-panel-sub">1 item</div></div>
       <button type="button" class="demo-list-row is-selected is-current" data-playlist-row="0" aria-current="true">
         <span class="row-dot" aria-hidden="true"></span>
-        <span class="row-text">${escapeHtml(TITLE)}</span>
+        <span class="row-text">${escapeHtml(CLIPS[state.clip].name)} · ${escapeHtml(TITLE)}</span>
         <span class="row-time">${clock(videoDuration())}</span>
       </button>
       ${hints([['Enter', 'Play'], ['Esc', 'Close']])}`;
@@ -2025,7 +2052,6 @@
 
   // --- video, fullscreen and resize events -----------------------------------
   function initVideo() {
-    if (state.ready) return;
     state.ready = true;
     try {
       els.video.currentTime = POSTER_TIME;
@@ -2033,6 +2059,16 @@
       // ignore
     }
     updateTimelineUi(true);
+    const shouldPlay = state.pendingPlayOnLoad;
+    state.pendingPlayOnLoad = false;
+    if (shouldPlay) {
+      const promise = els.video.play();
+      if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+    } else {
+      if (state.visibility !== 'never') state.chromeVisible = true;
+      updateChrome();
+      renderChrome();
+    }
     ensureLoop();
   }
 
@@ -2234,6 +2270,57 @@
   if (panes.recording && window.matchMedia && window.matchMedia('(max-width: 960px)').matches) {
     selectMode('recording', { silent: true });
   }
+
+  // --- clip selector --------------------------------------------------------
+  const clipButtons = Array.from(document.querySelectorAll('[data-demo-clip]'));
+
+  function applyClipButtons() {
+    clipButtons.forEach((button) => {
+      const active = Number(button.dataset.demoClip) === state.clip;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function setClip(index, options = {}) {
+    if (state.confirmOpen) return;
+    const clip = CLIPS[index];
+    if (!clip || index === state.clip) return;
+    const wasPlaying = state.playing && !els.video.paused;
+    state.clip = index;
+    state.ready = false;
+    state.pendingPlayOnLoad = wasPlaying;
+    try {
+      els.video.pause();
+    } catch (_error) {
+      // ignore
+    }
+    els.video.poster = clip.poster;
+    els.sourceMp4.src = clip.mp4;
+    els.sourceWebm.src = clip.webm;
+    els.video.load();
+    els.start.disabled = false;
+    els.startLabel.textContent = 'Play demo';
+    applyClipButtons();
+    updateTimelineUi(true);
+    renderChrome();
+    if (state.panel === 'playlist') renderPlaylist();
+    if (state.visibility !== 'never') state.chromeVisible = true;
+    updateChrome();
+    wake();
+    ensureLoop();
+    if (!options.silent) {
+      announce(`Clip: ${clip.name}. ${clip.note}`);
+      focusStage();
+    }
+  }
+
+  clipButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      setClip(Number(button.dataset.demoClip));
+    });
+  });
+  applyClipButtons();
 
   // --- external panel launchers ---------------------------------------------
   document.querySelectorAll('[data-demo-panel]').forEach((button) => {

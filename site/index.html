@@ -73,7 +73,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="demo-title">Try the controller in your browser.</h2>
-        <p>Drive a browser recreation of the Blood controller over a local 20-second clip, or watch a recording of the native app. Change themes, edit settings, search subtitles and try the 10-second UI-scale Keep/Revert guard. The interactive overlay is HTML, CSS and JavaScript, not the native Blood binary; nothing leaves the page.</p>
+        <p>Drive a browser recreation of the Blood controller over three local 20-second clips — Harbor Fog, North Station and Rain Window — or watch a recording of the native app. Change themes, edit settings, search subtitles and try the 10-second UI-scale Keep/Revert guard. The interactive overlay is HTML, CSS and JavaScript, not the native Blood binary; nothing leaves the page.</p>
       </div>
 
       <div class="demo-modes" role="group" aria-label="Demo mode">
@@ -83,6 +83,12 @@
 
       <div class="demo-pane" data-demo-pane="interactive">
         <p class="demo-mobile-note">The interactive controller is designed for a larger screen; on a phone or small tablet, <strong>Recorded native app</strong> above is easier to watch and control.</p>
+        <div class="demo-clips" role="group" aria-label="Demo clip">
+          <span class="demo-launchers-label">Clip:</span>
+          <button type="button" class="demo-clip is-active" data-demo-clip="0" aria-pressed="true" title="Lighthouse beam, water reflections and a lantern on the pier">Harbor Fog</button>
+          <button type="button" class="demo-clip" data-demo-clip="1" aria-pressed="false" title="Station clock, platform lights and a signal that turns green at 0:12">North Station</button>
+          <button type="button" class="demo-clip" data-demo-clip="2" aria-pressed="false" title="Raindrops on glass with bokeh harbor lights">Rain Window</button>
+        </div>
         <div class="demo-launchers" role="group" aria-label="Open a panel in the player demo">
           <span class="demo-launchers-label">Open a panel:</span>
           <button type="button" class="demo-launcher" data-demo-panel="settings">Settings <span class="demo-launcher-key">F2</span></button>
@@ -93,15 +99,15 @@
 
         <div class="player-demo" data-player-demo>
           <div class="demo-frame">
-            <video class="demo-fallback" controls preload="metadata" poster="assets/demo-poster.webp" playsinline>
-              <source src="assets/demo.mp4" type="video/mp4">
-              <source src="assets/demo.webm" type="video/webm">
-              <a href="assets/demo.mp4">Download the demo clip</a>
+            <video class="demo-fallback" controls preload="metadata" poster="assets/demo-harbor-fog-poster.webp" playsinline>
+              <source src="assets/demo-harbor-fog.mp4" type="video/mp4">
+              <source src="assets/demo-harbor-fog.webm" type="video/webm">
+              <a href="assets/demo-harbor-fog.mp4">Download the Harbor Fog clip</a>
             </video>
           </div>
         </div>
 
-        <p class="demo-note"><strong>Controls:</strong> click the player once so keys go to it. <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> seek · <kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>F2</kbd> settings · <kbd>F3</kbd> tracks · <kbd>F4</kbd> dialogue search · <kbd>l</kbd> playlist · <kbd>f</kbd> fullscreen · <kbd>Esc</kbd> back or close. Demo changes reset on reload; interactive panels need JavaScript, without it the clip plays directly.</p>
+        <p class="demo-note"><strong>Controls:</strong> click the player once so keys go to it. <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> seek · <kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>F2</kbd> settings · <kbd>F3</kbd> tracks · <kbd>F4</kbd> dialogue search · <kbd>l</kbd> playlist · <kbd>f</kbd> fullscreen · <kbd>Esc</kbd> back or close. All three clips share the same Harbor Signal subtitles; changing Clip resets playback to 0:02. Demo changes reset on reload; interactive panels need JavaScript, without it Harbor Fog plays directly.</p>
       </div>
 
       <div class="demo-pane" data-demo-pane="recording" hidden>
@@ -466,7 +472,7 @@ blood build -o build/blood-mp</code></pre>
         <a href="https://github.com/abeb021/blood-mp/blob/main/LICENSE">MIT license</a>
       </nav>
     </div>
-    <p class="footer-note">blood-mp is an independent project under the MIT license. Playback uses mpv/libmpv, FFmpeg and libass under their own licenses. Screenshots and the recorded demo are captured from the Linux build of the running player; the interactive browser demo is an HTML, CSS and JavaScript recreation of the controller over a generated local clip.</p>
+    <p class="footer-note">blood-mp is an independent project under the MIT license. Playback uses mpv/libmpv, FFmpeg and libass under their own licenses. Screenshots and the recorded demo are captured from the Linux build of the running player; the interactive browser demo is an HTML, CSS and JavaScript recreation of the controller over three generated local clips.</p>
   </div>
 </footer>
 

@@ -1505,3 +1505,63 @@
     display: block;
   }
 }
+
+
+/* Clip selector inside the interactive demo */
+
+.demo-clips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.demo-clip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 13px;
+  border: 1px solid #353436;
+  border-radius: 999px;
+  background: #151417;
+  color: #d8d6da;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.2;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.demo-clip:hover,
+.demo-clip:focus-visible {
+  border-color: #5a585d;
+  background: #201f23;
+  color: var(--white);
+}
+
+.demo-clip.is-active {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--white);
+}
+
+.demo-clip.is-active:hover,
+.demo-clip.is-active:focus-visible {
+  background: var(--red-deep);
+  border-color: var(--red-deep);
+}
+
+@media (max-width: 760px) {
+  .demo-clips {
+    gap: 6px;
+  }
+
+  .demo-clips .demo-launchers-label {
+    flex-basis: 100%;
+    margin-bottom: 2px;
+  }
+
+  .demo-clip {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+}
