@@ -18,9 +18,8 @@ Pages; there is no build step and no external request.
 | `idle.webp` | Idle window with hint and Open button | Mini gallery |
 | `demo.webp` | Dual subtitles with title between volume and time in the bottom bar and subtitle badges | Mini gallery |
 
-All screenshots are captured from the running player in a private headless Wlroots X11 + nested
-sway session (`scripts/screenshots.sh`, `vo=wlshm`; the audio-only card uses the same fixture and
-config with `vo=x11` under a private Xvfb display) using temporary fixtures with a dark animated
+All screenshots are captured from the running player by `scripts/screenshots.sh` in a private
+headless Xvfb + nested sway session (`vo=wlshm`) using temporary fixtures with a dark animated
 gradient background, two audio tracks, two subtitle tracks and a 7-line sidecar SRT. No user
 config, resume state or live desktop session is touched.
 

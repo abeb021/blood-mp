@@ -241,6 +241,15 @@ capture_frame() {
   esac
 }
 
+# Move the pointer into the window with a small offset first: xdotool
+# mousemove to the same coordinates as the previous section emits no motion
+# event, leaving a freshly launched file player's controls hidden.
+wake_pointer() {
+  xdotool mousemove "$((CX - 24))" "$((CY - 24))"
+  sleep 0.05
+  xdotool mousemove "$CX" "$CY"
+}
+
 window_present() {
   swaymsg -t get_tree 2>/dev/null | python3 -c '
 import json
@@ -579,7 +588,7 @@ start_player --loop-file=inf --force-window=yes --fullscreen=yes \
   --sub-auto=no "${SUB_OPTS[@]}" "$MEDIA_MAIN_REL"
 if ! wait_window; then fail "main: window did not appear"; fi
 sleep 0.8
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.4
 capture "$TMP/main.png"
 save_shot main
@@ -601,7 +610,7 @@ xdotool key --clearmodifiers p
 sleep 0.4
 xdotool key --clearmodifiers p
 sleep 0.6
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.3
 xdotool key --clearmodifiers Tab
 sleep 0.4
@@ -617,7 +626,7 @@ start_player --loop-file=inf --force-window=yes --fullscreen=yes \
   --sub-auto=no "${SUB_OPTS[@]}" "$MEDIA_MAIN_REL"
 if ! wait_window; then fail "settings: window did not appear"; fi
 sleep 0.8
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.3
 xdotool key --clearmodifiers F2
 sleep 0.4
@@ -637,7 +646,7 @@ start_player --loop-file=inf --force-window=yes --fullscreen=yes \
   --sub-auto=no "${SUB_OPTS[@]}" "$MEDIA_MAIN_REL"
 if ! wait_window; then fail "tracks: window did not appear"; fi
 sleep 0.8
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.3
 xdotool key --clearmodifiers F3
 sleep 0.4
@@ -656,7 +665,7 @@ start_player --loop-file=inf --force-window=yes --fullscreen=yes \
   --sub-auto=no "${SUB_OPTS[@]}" "$MEDIA_MAIN_REL"
 if ! wait_window; then fail "study: window did not appear"; fi
 sleep 0.8
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.3
 xdotool key --clearmodifiers F4
 sleep 0.4
@@ -672,7 +681,7 @@ PLAYER_CONFIG="$TMP/config"
 start_player --force-window=yes --fullscreen=yes
 if ! wait_window; then fail "idle: window did not appear"; fi
 sleep 0.6
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.4
 capture "$TMP/idle.png"
 save_shot idle
@@ -683,7 +692,7 @@ PLAYER_CONFIG="$TMP/config"
 start_player --loop-file=inf --force-window=yes --fullscreen=yes "$MEDIA_AUDIO_REL"
 if ! wait_window; then fail "audio: window did not appear"; fi
 sleep 0.8
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.4
 capture "$TMP/audio.png"
 save_shot audio
@@ -695,7 +704,7 @@ start_player --loop-file=inf --force-window=yes --fullscreen=yes \
   --sub-auto=no "${SUB_OPTS[@]}" "$MEDIA_MAIN_REL"
 if ! wait_window; then fail "demo: window did not appear"; fi
 sleep 0.9
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.4
 capture "$TMP/demo.png"
 save_shot demo
@@ -709,7 +718,7 @@ start_player --loop-file=inf --force-window=yes --fullscreen=yes \
   --sub-auto=no "${SUB_OPTS[@]}" "$MEDIA_MAIN_REL"
 if ! wait_window; then fail "demo.gif: window did not appear"; fi
 sleep 0.4
-xdotool mousemove "$CX" "$CY"
+wake_pointer
 sleep 0.25
 
 DEMO_EXT="ppm"
