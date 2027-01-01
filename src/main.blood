@@ -16,7 +16,7 @@ pub fn theme_from_config_with_style(cfg: Config, style: str) -> look.Theme {
     let theme = look.theme_by_name(style)
     let scale = Config.get_f64(cfg, "ui-scale")
     if scale is .Some(v) && v.is_finite() && v > 0.0 {
-        theme.scale = std.f64.clamp(v, 0.5, 3.0)
+        theme.scale = std.f64.clamp(v, look.UI_SCALE_MIN, look.UI_SCALE_MAX)
     }
     let accent = Config.get_color(cfg, "ui-accent")
     if accent is .Some(c) {

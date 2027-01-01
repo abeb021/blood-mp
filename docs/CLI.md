@@ -224,7 +224,7 @@ These `config.conf` keys are interpreted/applied by the player:
 | --- | --- |
 | `ui-style` | Theme preset: `blood` (default), `clean`, `minimal`, `contrast`, `crimson` (case-insensitive, trimmed; unknown/empty falls back to `blood`). Presets change palette colours/opacities only; layout/scale/fonts stay put. |
 | `ui-accent` | Accent color as `RRGGBB` or `AARRGGBB` hex (optional `#`); the alpha byte is ignored and the RGB is used. Overrides the palette accent. |
-| `ui-scale` | UI scale multiplier; finite positive values are clamped to `0.5..3.0` (applied after responsive fit). |
+| `ui-scale` | UI scale multiplier; finite positive values are clamped to `0.5..2.0` (applied after responsive fit). |
 | `ui-hide-delay` | Seconds without activity before controls hide; finite values `>= 0` are clamped to `0..3600`. |
 | `ui-fade` | Fade duration in seconds; finite values `>= 0` are clamped to `0..10`; `0` disables fade animation (the controller snaps). |
 | `ui-font` | Body font family; trimmed non-empty strings only (mono font stays `Noto Sans Mono`). |

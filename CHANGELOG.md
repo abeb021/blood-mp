@@ -135,6 +135,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   applies (clamping numeric ranges and accepting theme/visibility names case-insensitively),
   `Esc` cancels, and invalid input keeps the field open with an accent warning. All 12
   persisted settings and their config keys are unchanged.
+- **UI scale recovery cap:** `ui-scale` is now clamped to `0.5–2.0` (was `0.5–3.0`) in
+  config loading, settings edits/steppers, runtime canonicalization and `Theme.scale_for`.
+  Existing configs with a larger value load as `2.0` so the settings panel and controls stay
+  on-screen and `F2` can always lower the scale again, instead of locking the UI out at an
+  extreme size.
 - **Clipboard paste (`Ctrl+V`):** `Ctrl+v`/`Ctrl+V` are bound in both the keys and text input
   sections (`PASTE_BINDING = "paste"`). With the open prompt or study search active, clipboard
   text is sanitized (CR/LF/TAB and repeated spaces collapsed, ends trimmed, capped at 2048 UTF-8

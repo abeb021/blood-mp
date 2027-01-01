@@ -1744,8 +1744,8 @@ test "settings_adjust cycles, steps and clamps values" {
     s.theme.scale = 1.0
     assert is_setting(settings_adjust(s, 2, 1), "ui-scale", "1.05")
     assert is_setting(settings_adjust(s, 2, -1), "ui-scale", "0.95")
-    s.theme.scale = 3.0
-    assert is_setting(settings_adjust(s, 2, 1), "ui-scale", "3.00")
+    s.theme.scale = 2.0
+    assert is_setting(settings_adjust(s, 2, 1), "ui-scale", "2.00")
     s.theme.scale = 0.5
     assert is_setting(settings_adjust(s, 2, -1), "ui-scale", "0.50")
 
@@ -1824,7 +1824,7 @@ test "apply setting updates state optimistically and settings_move clamps" {
     s.apply(.ApplySetting("ui-scale", "1.10"))
     assert near(s.theme.scale, 1.10)
     s.apply(.ApplySetting("ui-scale", "99"))
-    assert near(s.theme.scale, 3.0)
+    assert near(s.theme.scale, 2.0)
     s.apply(.ApplySetting("ui-scale", "0.01"))
     assert near(s.theme.scale, 0.5)
     s.apply(.ApplySetting("ui-hide-delay", "4.5"))
@@ -1904,6 +1904,30 @@ test "settings root categories, sub-pages, steppers and clicks" {
     let s = sample(1280.0, 720.0)
     let l0 = s.layout()
     assert l0.settings_panel.w == 0.0 && l0.settings_rows.len() == 0
+
+    // Legacy/extreme persisted scale is clamped to the recoverable maximum:
+    // the settings panel still lays out with usable rows (so UI scale can be
+    // lowered again instead of locking the user out).
+    let huge = sample(1280.0, 720.0)
+    huge.theme.scale = 99.0
+    let hl = huge.layout()
+    assert near(hl.scale, 2.0)
+    assert settings_value(huge, 2) == "2.00"
+    huge.settings_open = true
+    let hp = huge.layout()
+    assert hp.settings_panel.w > 0.0 && hp.settings_panel.h > 0.0
+    assert hp.settings_row_count >= 1 && hp.settings_rows.len() == hp.settings_row_count
+    assert inside(hp.settings_panel, 1280.0, 720.0)
+    assert near(hp.settings_panel.y + hp.settings_panel.h, huge.layout().bar.y - huge.theme.panel_gap * hp.scale)
+    let (hrx, hry) = center_of(hp.settings_rows[0].rect)
+    assert hit(huge, hrx, hry) == Target.SettingRow(0)
+    huge.apply(.SettingsEnter(0))
+    let ha = huge.layout()
+    assert ha.settings_row_count >= 1
+    for i in 0..ha.settings_rows.len() {
+        let (cx, cy) = center_of(ha.settings_rows[i].rect)
+        assert hit(huge, cx, cy) == Target.SettingRow(i)
+    }
 
     // Root page: three category cards.
     s.settings_open = true
@@ -2142,7 +2166,7 @@ test "settings inline editing enters values from the keyboard" {
     s.apply(sc)
     assert s.look_name == "crimson"
     assert settings_edit_canonical(2, "0.1") == .Some("0.5")
-    assert settings_edit_canonical(2, "9") == .Some("3")
+    assert settings_edit_canonical(2, "9") == .Some("2")
     assert settings_edit_canonical(3, "99") == .Some("10")
     assert settings_edit_canonical(4, "-1") == .Some("0")
     assert settings_edit_canonical(8, "38.5") == .Some("38.5")

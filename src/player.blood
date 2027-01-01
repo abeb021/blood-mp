@@ -591,7 +591,7 @@ pub fn canonical_setting(key: str, value: str) -> Option<str> {
             .None
         }
         "ui-scale" => match parse_setting_f64(value) {
-            .Some(v) => .Some(format_number(std.f64.clamp(v, 0.5, 3.0))),
+            .Some(v) => .Some(format_number(std.f64.clamp(v, look.UI_SCALE_MIN, look.UI_SCALE_MAX))),
             .None => .None,
         },
         "ui-hide-delay" => match parse_setting_f64(value) {

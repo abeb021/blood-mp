@@ -235,7 +235,7 @@ successful command clears both.
 snapshot, last known-good text, config path (None with `--no-config`), resume path and home
 directory, and calls `blood_mp.apply_config_state(state, cfg)` which populates:
 
-- `theme` via `theme_from_config` (`ui-style` palette + `ui-scale` 0.5–3.0, `ui-accent` RGB,
+- `theme` via `theme_from_config` (`ui-style` palette + `ui-scale` 0.5–2.0, `ui-accent` RGB,
   `ui-hide-delay` 0–3600, `ui-fade` 0–10, `ui-font`) and `state.look_name`;
 - `visibility` (`auto`/`always`/`never`, default `auto`), `hide_previous`, `hide_next`,
   `hide_volume`;

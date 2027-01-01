@@ -92,7 +92,7 @@ The 12 rows in fixed order are:
 | --- | --- | --- | --- |
 | 0 | Style | `ui-style` | cycles the 5 presets (wraps) |
 | 1 | Visibility | `ui-visibility` | cycles `auto`/`always`/`never` (wraps) |
-| 2 | UI scale | `ui-scale` | ±0.05, clamped 0.50–3.00 |
+| 2 | UI scale | `ui-scale` | ±0.05, clamped 0.50–2.00 |
 | 3 | Hide delay | `ui-hide-delay` | ±0.25, clamped 0–10 |
 | 4 | Fade | `ui-fade` | ±0.02, clamped 0–1 |
 | 5 | Hide previous | `ui-hide-previous` | toggles yes/no |
@@ -203,7 +203,7 @@ drive the marquee clip and seamless copy spacing.
 - `1.0` at 1280×720, `1.5` at 1920×1080, growing up to `2.2` on large viewports.
 - The normal fit clamps at `0.6`..`2.2`, and a fit guard (`h/96`, `w/200`) shrinks further on
   tiny viewports so the bar always fits.
-- Multiplied by `theme.scale` (clamped 0.5..3, from `ui-scale`); very small windows can still
+- Multiplied by `theme.scale` (clamped 0.5..2.0, from `ui-scale`); very small windows can still
   produce small controls/text.
 
 At unit scale 1 the bar is 64 px high with 16 px margins: 4 px top padding, a 22 px seek row,

@@ -367,7 +367,7 @@ sub-page; `Enter Save`, `Esc Cancel` while editing).
 | --- | --- | --- |
 | Style | `ui-style` | `blood`, `clean`, `minimal`, `contrast`, `crimson` (palette only; layout unchanged) |
 | Visibility | `ui-visibility` | `auto`, `always`, `never` |
-| UI scale | `ui-scale` | 0.50–3.00, step 0.05 |
+| UI scale | `ui-scale` | 0.50–2.00, step 0.05 |
 | Hide delay | `ui-hide-delay` | 0–10 s, step 0.25 (config accepts 0–3600) |
 | Fade | `ui-fade` | 0–1 s, step 0.02 (config accepts 0–10; `0` disables fading) |
 | Hide previous | `ui-hide-previous` | `yes` / `no` |
@@ -486,7 +486,7 @@ with `--config-dir <DIR>` or disable config files with `--no-config`.
 | --- | --- |
 | `ui-style` | Theme preset: `blood` (default), `clean`, `minimal`, `contrast`, `crimson`; palette only, layout stays fixed |
 | `ui-accent` | Accent color, `RRGGBB` or `AARRGGBB` (alpha ignored); overrides the palette accent |
-| `ui-scale` | UI scale multiplier (clamped 0.5–3.0) |
+| `ui-scale` | UI scale multiplier (clamped 0.5–2.0) |
 | `ui-hide-delay` | Seconds without activity before controls hide (0–3600) |
 | `ui-fade` | Fade seconds (0–10; `0` disables fade animation) |
 | `ui-font` | Body font family (non-empty; mono font stays `Noto Sans Mono`) |
