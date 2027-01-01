@@ -137,17 +137,20 @@ test "player: linux open applies wayland vsync default when supported" {
             let new_type = p.get_property("option-info/wayland-internal-vsync/type")
             let old_type = p.get_property("option-info/wayland-disable-vsync/type")
             assert new_type is .Some(_) || old_type is .Some(_)
+            // Override with whichever spelling this libmpv actually exposes.
             if new_type is .Some(_) {
                 assert p.get_property("wayland-internal-vsync") == .Some("no")
+                let overridden = build_options([], [("vo", "null"), ("ao", "null"), ("wayland-internal-vsync", "auto")])
+                let q = open(overridden, [])?
+                defer mpv.Player.close(move q)
+                assert q.get_property("wayland-internal-vsync") == .Some("auto")
             } else {
                 assert p.get_property("wayland-disable-vsync") == .Some("yes")
+                let overridden = build_options([], [("vo", "null"), ("ao", "null"), ("wayland-disable-vsync", "no")])
+                let q = open(overridden, [])?
+                defer mpv.Player.close(move q)
+                assert q.get_property("wayland-disable-vsync") == .Some("no")
             }
-
-            let overridden = build_options([], [("vo", "null"), ("ao", "null"), ("wayland-internal-vsync", "auto")])
-            let q = open(overridden, [])?
-            defer mpv.Player.close(move q)
-            let overridden_type = q.get_property("option-info/wayland-internal-vsync/type")
-            assert overridden_type is .None || q.get_property("wayland-internal-vsync") == .Some("auto")
         }
     }
 }
