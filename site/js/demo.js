@@ -15,12 +15,12 @@
 
   const STAGE_W = 1280;
   const STAGE_H = 720;
-  const TITLE =
-    'Harbor Signal: The North Station Tapes, the Lanterns of the East Pier and the Long Night Watch';
   const CLIPS = [
     {
       name: 'Harbor Fog',
       note: 'Lighthouse beam, water reflections and a lantern on the pier.',
+      title: 'Harbor Fog: A Lighthouse Signal, the Lantern on the East Pier and the Long Watch Through the Night',
+      cues: [],
       mp4: 'assets/demo-harbor-fog.mp4',
       webm: 'assets/demo-harbor-fog.webm',
       poster: 'assets/demo-harbor-fog-poster.webp',
@@ -28,13 +28,17 @@
     {
       name: 'North Station',
       note: 'Station clock, platform lights and a signal that turns green at 0:12.',
+      title: 'North Station: The Last Train, the Slow Clock and the Signal Through the Fog at the East Pier',
+      cues: [],
       mp4: 'assets/demo-north-station.mp4',
       webm: 'assets/demo-north-station.webm',
       poster: 'assets/demo-north-station-poster.webp',
     },
     {
       name: 'Rain Window',
-      note: 'Raindrops on glass with bokeh harbor lights.',
+      note: 'Raindrops on glass with bokeh lights and a slow night ride.',
+      title: 'Rain Window: Night Lights, Slow Droplets and the Last Train Home Through the Harbor Fog',
+      cues: [],
       mp4: 'assets/demo-rain-window.mp4',
       webm: 'assets/demo-rain-window.webm',
       poster: 'assets/demo-rain-window-poster.webp',
@@ -109,50 +113,39 @@
     },
   };
 
-  const CUES = [
-    {
-      start: 0.4,
-      end: 2.9,
-      en: 'The harbor lights are still on.',
-      fr: 'Les lumières du port sont encore allumées.',
-    },
-    {
-      start: 3.2,
-      end: 5.8,
-      en: 'We picked up a signal from the north station.',
-      fr: 'Nous avons capté un signal de la station nord.',
-    },
-    {
-      start: 6.1,
-      end: 8.7,
-      en: 'Hold the line until the tide turns.',
-      fr: "Tiens la ligne jusqu'à ce que la marée tourne.",
-    },
-    {
-      start: 9.0,
-      end: 11.6,
-      en: 'The station clock is running slow again.',
-      fr: "L'horloge de la station retarde encore.",
-    },
-    {
-      start: 12.0,
-      end: 14.4,
-      en: 'Send the signal before the fog rolls in.',
-      fr: "Envoie le signal avant que le brouillard arrive.",
-    },
-    {
-      start: 14.8,
-      end: 17.2,
-      en: 'Nobody leaves the harbor without a lantern.',
-      fr: 'Personne ne quitte le port sans lanterne.',
-    },
-    {
-      start: 17.6,
-      end: 19.9,
-      en: 'Wait for my signal at the east pier.',
-      fr: 'Attends mon signal sur le quai est.',
-    },
+  const HARBOR_CUES = [
+    { start: 0.4, end: 2.9, en: 'The lighthouse sends its signal through the fog.', fr: 'Le phare envoie son signal à travers le brouillard.' },
+    { start: 3.2, end: 5.8, en: 'A red buoy rocks beyond the pier.', fr: 'Une bouée rouge se balance au-delà du quai.' },
+    { start: 6.1, end: 8.7, en: 'The tide is turning in the dark.', fr: "La marée tourne dans l'obscurité." },
+    { start: 9.0, end: 11.6, en: 'Every window on the shore still burns.', fr: 'Chaque fenêtre de la côte brûle encore.' },
+    { start: 12.0, end: 14.4, en: 'Send the signal before the fog rolls in.', fr: "Envoie le signal avant que le brouillard arrive." },
+    { start: 14.8, end: 17.2, en: 'Nobody leaves the harbor without a lantern.', fr: 'Personne ne quitte le port sans lanterne.' },
+    { start: 17.6, end: 19.9, en: 'Wait for my signal at the east pier.', fr: 'Attends mon signal sur le quai est.' },
   ];
+
+  const STATION_CUES = [
+    { start: 0.4, end: 2.9, en: 'The north station clock is still running slow.', fr: "L'horloge de la gare du nord retarde encore." },
+    { start: 3.2, end: 5.8, en: 'A train is coming down the east track.', fr: "Un train arrive par la voie de l'est." },
+    { start: 6.1, end: 8.7, en: 'The harbor glows behind the fog.', fr: 'Le port rougeoie derrière le brouillard.' },
+    { start: 9.0, end: 11.6, en: 'Wait for the signal to turn green.', fr: 'Attends que le signal passe au vert.' },
+    { start: 12.0, end: 14.4, en: 'Send the signal before the fog rolls in.', fr: "Envoie le signal avant que le brouillard arrive." },
+    { start: 14.8, end: 17.2, en: 'Nobody leaves the station without a lantern.', fr: 'Personne ne quitte la gare sans lanterne.' },
+    { start: 17.6, end: 19.9, en: 'Wait for my signal at the east pier.', fr: 'Attends mon signal sur le quai est.' },
+  ];
+
+  const RAIN_CUES = [
+    { start: 0.4, end: 2.9, en: 'Rain on the glass turns every lamp into a small sun.', fr: 'La pluie sur la vitre change chaque lampe en petit soleil.' },
+    { start: 3.2, end: 5.8, en: 'The last train sways between the harbor and the sea.', fr: 'Le dernier train balance entre le port et la mer.' },
+    { start: 6.1, end: 8.7, en: 'Lights drift past like signals in the fog.', fr: 'Les lumières glissent comme des signaux dans le brouillard.' },
+    { start: 9.0, end: 11.6, en: 'Drop by drop, the station clock slips away.', fr: "Goutte à goutte, l'horloge de la gare s'efface." },
+    { start: 12.0, end: 14.4, en: 'Send the signal before the fog rolls in.', fr: "Envoie le signal avant que le brouillard arrive." },
+    { start: 14.8, end: 17.2, en: 'Nobody leaves the harbor without a lantern.', fr: 'Personne ne quitte le port sans lanterne.' },
+    { start: 17.6, end: 19.9, en: 'Wait for my signal at the east pier.', fr: 'Attends mon signal sur le quai est.' },
+  ];
+
+  CLIPS[0].cues = HARBOR_CUES;
+  CLIPS[1].cues = STATION_CUES;
+  CLIPS[2].cues = RAIN_CUES;
 
   const CATEGORIES = [
     { name: 'Appearance', hint: 'Theme, visibility, scale and timing' },
@@ -274,8 +267,8 @@
                 <div class="demo-vol-fill" data-vol-fill></div>
                 <div class="demo-vol-knob" data-vol-knob></div>
               </div>
-              <div class="demo-title" data-demo-title title="${escapeHtml(TITLE)}">
-                <div class="demo-title-track" data-demo-title-track><span>${escapeHtml(TITLE)}</span><span aria-hidden="true">${escapeHtml(TITLE)}</span></div>
+              <div class="demo-title" data-demo-title title="${escapeHtml(CLIPS[0].title)}">
+                <div class="demo-title-track" data-demo-title-track><span>${escapeHtml(CLIPS[0].title)}</span><span aria-hidden="true">${escapeHtml(CLIPS[0].title)}</span></div>
               </div>
               <div class="demo-time" data-demo-time>0:02 / 0:20</div>
               <button type="button" class="demo-btn" data-act="playlist" aria-label="Playlist" aria-expanded="false" title="Playlist (l)">${ICONS.playlist}</button>
@@ -785,7 +778,7 @@
     let cue = null;
     if (state.subVisible) {
       const t = time - state.subDelay;
-      cue = CUES.find((item) => t >= item.start && t < item.end) || null;
+      cue = CLIPS[state.clip].cues.find((item) => t >= item.start && t < item.end) || null;
     }
     let primaryText = '';
     let secondaryText = '';
@@ -1084,7 +1077,7 @@
     panel.innerHTML = `<div class="demo-panel-head"><div class="demo-panel-title">Playlist</div><div class="demo-panel-sub">1 item</div></div>
       <button type="button" class="demo-list-row is-selected is-current" data-playlist-row="0" aria-current="true">
         <span class="row-dot" aria-hidden="true"></span>
-        <span class="row-text">${escapeHtml(CLIPS[state.clip].name)} · ${escapeHtml(TITLE)}</span>
+        <span class="row-text">${escapeHtml(CLIPS[state.clip].name)} · ${escapeHtml(CLIPS[state.clip].title)}</span>
         <span class="row-time">${clock(videoDuration())}</span>
       </button>
       ${hints([['Enter', 'Play'], ['Esc', 'Close']])}`;
@@ -1092,9 +1085,10 @@
   }
 
   function studyMatches() {
+    const cues = CLIPS[state.clip].cues;
     const query = state.studyQuery.trim().toLowerCase();
-    if (!query) return CUES.slice();
-    return CUES.filter(
+    if (!query) return cues.slice();
+    return cues.filter(
       (cue) =>
         cue.en.toLowerCase().includes(query) ||
         cue.fr.toLowerCase().includes(query) ||
@@ -1737,7 +1731,7 @@
       if (promise && typeof promise.catch === 'function') promise.catch(() => {});
       focusStage();
       wake();
-      announce('Playing Harbor Signal');
+      announce(`Playing ${CLIPS[state.clip].name}`);
     }
   });
 
@@ -2274,6 +2268,16 @@
   // --- clip selector --------------------------------------------------------
   const clipButtons = Array.from(document.querySelectorAll('[data-demo-clip]'));
 
+  function applyClipTitle() {
+    const title = CLIPS[state.clip].title;
+    titleSpans.forEach((span) => {
+      span.textContent = title;
+    });
+    els.titleEl.title = title;
+    state.titleWidths = null;
+    marqueeStart = performance.now();
+  }
+
   function applyClipButtons() {
     clipButtons.forEach((button) => {
       const active = Number(button.dataset.demoClip) === state.clip;
@@ -2290,6 +2294,7 @@
     state.clip = index;
     state.ready = false;
     state.pendingPlayOnLoad = wasPlaying;
+    state.studySelected = 0;
     try {
       els.video.pause();
     } catch (_error) {
@@ -2302,16 +2307,18 @@
     els.start.disabled = false;
     els.startLabel.textContent = 'Play demo';
     applyClipButtons();
+    applyClipTitle();
     updateTimelineUi(true);
     renderChrome();
     if (state.panel === 'playlist') renderPlaylist();
+    else if (state.panel === 'study') renderStudy();
     if (state.visibility !== 'never') state.chromeVisible = true;
     updateChrome();
     wake();
     ensureLoop();
     if (!options.silent) {
       announce(`Clip: ${clip.name}. ${clip.note}`);
-      focusStage();
+      if (state.panel !== 'study') focusStage();
     }
   }
 

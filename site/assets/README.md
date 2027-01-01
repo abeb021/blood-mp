@@ -5,23 +5,25 @@ Pages; there is no build step and no external request.
 
 ## Screenshot files
 
-`index.html` uses these 1600×1000 WebP captures from `site/assets/`:
+`index.html` uses these 1600×900 WebP captures from `site/assets/`:
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Playing a film with dual subtitles, controller, title filling the bar slot between volume and time and CC badges | Open Graph/Twitter preview (`og:image`), not shown on the page |
-| `settings.webp` | Settings (`F2`) → Subtitles sub-page with breadcrumb/back button, value sliders, inline value editing, On/Off switches and keycap hints | Settings section |
-| `study.webp` | Dialogue search (`F4`) with query `signal` and three sidecar matches | Subtitle section |
-| `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab | Tracks section |
-| `playlist.webp` | Playlist panel with three entries and a selected row | Open section |
+| `main.webp` | Harbor Fog clip with dual subtitles, controller, title centered in the bar and CC badges | Open Graph/Twitter preview (`og:image`), not shown on the page |
+| `settings.webp` | Settings (`F2`) → Subtitles sub-page over Harbor Fog with breadcrumb/back button, value sliders, inline value editing, On/Off switches and keycap hints | Settings section |
+| `study.webp` | Dialogue search (`F4`) over Harbor Fog: query `signal`, three matches from the Harbor Fog script | Subtitle section |
+| `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab over Harbor Fog | Tracks section |
+| `playlist.webp` | Playlist panel over North Station with three entries (North Station, Harbor Fog, Blue Hour) and Harbor Fog selected | Open section |
 | `audio.webp` | Audio-only compact card (`Blue Hour`) | Mini gallery |
 | `idle.webp` | Idle window with hint and Open button | Mini gallery |
-| `demo.webp` | Dual subtitles with title filling the bar slot between volume and time and subtitle badges | Mini gallery |
+| `demo.webp` | Dual subtitles over Harbor Fog with title, controller and subtitle badges | Mini gallery |
 
 All screenshots are captured from the running player by `scripts/screenshots.sh` in a private
-headless Xvfb + nested sway session (`vo=wlshm`) using temporary fixtures with a dark animated
-gradient background, two audio tracks, two subtitle tracks and a 7-line sidecar SRT. No user
-config, resume state or live desktop session is touched.
+headless Xvfb + nested sway session (`vo=wlshm`) using temporary fixtures. The main fixture
+remuxes the **Harbor Fog** clip's video/audio (no re-encode) with a second generated audio track
+and English/French **Harbor Fog** SRT tracks (seven cues); the playlist fixture remuxes the
+**North Station** clip; the audio-only fixture is a generated m4a. No user config, resume
+state or live desktop session is touched.
 
 Build first (`blood build -o build/blood-mp`). The script needs `Xvfb`, `sway`, `swaymsg`,
 `xdotool`, `python3`, `ffmpeg` (with `lavfi`, `gradients`, `aac`, `libx264` or `mpeg4`,
@@ -34,11 +36,11 @@ show, auto-hide, wake on motion):
 scripts/screenshots.sh
 ```
 
-The site frames are 16:10, so the copies in `site/assets/` are captured at 1600×1000 to avoid
-cropping the right-hand panels and badges:
+The site uses 16:9 frames, matching the clips and the 1280×720 docs captures at a larger
+size. Capture the site copies at 1600×900 with the scaled subtitle size:
 
 ```sh
-WIDTH=1600 HEIGHT=1000 SUB_FONT_SIZE=52 OUT_DIR=/tmp/blood-mp-site-shots \
+WIDTH=1600 HEIGHT=900 SUB_FONT_SIZE=47 OUT_DIR=/tmp/blood-mp-site-shots \
   scripts/screenshots.sh
 cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo}.webp \
   site/assets/
@@ -52,13 +54,15 @@ cp /tmp/blood-mp-site-shots/{main,playlist,settings,study,tracks,audio,idle,demo
 | --- | --- | --- |
 | `demo-harbor-fog.mp4` / `.webm` / `-poster.webp` | 20 s, 1280×720, 30 fps: night harbor with a rotating lighthouse beam, fog, lantern on the pier, red buoy and green channel marker; MP4 2.42 MiB, WebM 306 KiB, poster 20 KB | Interactive demo — **Harbor Fog** clip and no-JS fallback |
 | `demo-north-station.mp4` / `.webm` / `-poster.webp` | 20 s, 1280×720, 30 fps: foggy North Station with clock, gantry, wet platform, train headlight and a signal that turns from red to green at 0:12; MP4 1.76 MiB, WebM 512 KiB, poster 45 KB | Interactive demo — **North Station** clip |
-| `demo-rain-window.mp4` / `.webm` / `-poster.webp` | 20 s, 1280×720, 30 fps: rain-streaked train window over bokeh harbor lights with droplets and slow rivulets; MP4 1.70 MiB, WebM 574 KiB, poster 27 KB | Interactive demo — **Rain Window** clip |
-| `native-demo.mp4` | 11.6 s, 1280×720 H.264, no audio recording of the native Linux build (`434 KB`) | **Recorded native app** tab and phone default |
+| `demo-rain-window.mp4` / `.webm` / `-poster.webp` | 20 s, 1280×720, 30 fps: rain-streaked train window over bokeh lights with droplets and slow rivulets; MP4 1.70 MiB, WebM 574 KiB, poster 27 KB | Interactive demo — **Rain Window** clip |
+| `native-demo.mp4` | 11.6 s, 1280×720 H.264, no audio recording of the native Linux build playing Harbor Fog with the new subtitles, Settings, the clean theme, Dialogue search (`signal`, three matches) and Playlist (`914 KiB`) | **Recorded native app** tab and phone default |
 | `native-demo-poster.webp` | 1280×720 WebP poster from the recording | Recorded native app poster |
 
 All three interactive clips are 20 s, 1280×720, 30 fps, H.264 High + AAC stereo 48 kHz MP4s
-with `+faststart`, generated locally for the existing seven-cue **Harbor Signal** subtitles
-(same timings and EN/FR lines in `site/js/demo.js`). Each has a WebM fallback (VP9 + Opus,
+with `+faststart`, generated locally. Each clip has its own seven-cue English/French subtitle
+script and marquee title inside `site/js/demo.js` (same timings; North Station's green signal
+at 12.0 s matches "Send the signal before the fog rolls in", and Dialogue search follows the
+selected clip's cues). Each has a WebM fallback (VP9 + Opus,
 20 s, 1280×720) encoded natively by
 [`smear`](https://github.com/alecharmon/smear) with `SMEAR_USE=ours` and no FFmpeg in `PATH`
 (`smear -i clip.mp4 -c:v libvpx-vp9 -b:v 0 -crf 40 -c:a libopus -b:a 48k -ac 2 clip.webm`,
@@ -74,17 +78,17 @@ auto-hiding controller and fade, seamless title marquee, seek/volume drag, five 
 (`blood`, `clean`, `minimal`, `contrast`, `crimson`), the hierarchical Settings panel with wide
 sliders, segmented choices, On/Off switches and inline text editing, the 10-second UI-scale
 Keep/Revert guard, Tracks, Dialogue search, Playlist, status badges, dual subtitles, delays
-and fullscreen. The Clip selector switches between Harbor Fog, North Station and Rain Window
-(keeping the same subtitles/title and preserving play/pause state) and resets playback to
-0:02, the poster frame. The section labels it as a browser recreation, not the native Blood
-binary; all requests stay on the local assets.
+and fullscreen. The Clip selector switches between Harbor Fog, North Station and Rain Window,
+swapping the title, subtitles, Dialogue search cues, poster and video while preserving
+play/pause state, and resets playback to 0:02, the poster frame. The section labels it as a
+browser recreation, not the native Blood binary; all requests stay on the local assets.
 
 On viewports up to 960 px wide the section opens on the **Recorded native app** tab, because
 the 1280×720 controller stage is too small to use comfortably on a phone or small tablet; the
 interactive tab is still available from the switch with a short note. `native-demo.mp4` is the
-current example candidate (an 11.6 s real recording: title marquee, dual subtitles, Settings,
-the clean theme, Dialogue search and Playlist). Replace `native-demo.mp4` and
-`native-demo-poster.webp` together if a different candidate is chosen; keep 1280×720 and
+recording of the native app with the Harbor Fog clip (11.6 s, 30 fps: title marquee, dual
+subtitles, Settings, the clean theme, Dialogue search and Playlist). Replace
+`native-demo.mp4` and `native-demo-poster.webp` together if it is refreshed; keep 1280×720 and
 `+faststart`.
 
 The recording was captured at 30 fps with `grim` under a private headless Xvfb + nested sway

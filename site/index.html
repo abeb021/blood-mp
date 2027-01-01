@@ -73,7 +73,7 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="demo-title">Try the controller in your browser.</h2>
-        <p>Drive a browser recreation of the Blood controller over three local 20-second clips — Harbor Fog, North Station and Rain Window — or watch a recording of the native app. Change themes, edit settings, search subtitles and try the 10-second UI-scale Keep/Revert guard. The interactive overlay is HTML, CSS and JavaScript, not the native Blood binary; nothing leaves the page.</p>
+        <p>Drive a browser recreation of the Blood controller over three local 20-second clips — Harbor Fog, North Station and Rain Window — each with its own title and subtitles, or watch a recording of the native app. Change themes, edit settings, search subtitles and try the 10-second UI-scale Keep/Revert guard. The interactive overlay is HTML, CSS and JavaScript, not the native Blood binary; nothing leaves the page.</p>
       </div>
 
       <div class="demo-modes" role="group" aria-label="Demo mode">
@@ -87,7 +87,7 @@
           <span class="demo-launchers-label">Clip:</span>
           <button type="button" class="demo-clip is-active" data-demo-clip="0" aria-pressed="true" title="Lighthouse beam, water reflections and a lantern on the pier">Harbor Fog</button>
           <button type="button" class="demo-clip" data-demo-clip="1" aria-pressed="false" title="Station clock, platform lights and a signal that turns green at 0:12">North Station</button>
-          <button type="button" class="demo-clip" data-demo-clip="2" aria-pressed="false" title="Raindrops on glass with bokeh harbor lights">Rain Window</button>
+          <button type="button" class="demo-clip" data-demo-clip="2" aria-pressed="false" title="Raindrops on glass with bokeh lights and slow rivulets">Rain Window</button>
         </div>
         <div class="demo-launchers" role="group" aria-label="Open a panel in the player demo">
           <span class="demo-launchers-label">Open a panel:</span>
@@ -107,7 +107,7 @@
           </div>
         </div>
 
-        <p class="demo-note"><strong>Controls:</strong> click the player once so keys go to it. <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> seek · <kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>F2</kbd> settings · <kbd>F3</kbd> tracks · <kbd>F4</kbd> dialogue search · <kbd>l</kbd> playlist · <kbd>f</kbd> fullscreen · <kbd>Esc</kbd> back or close. All three clips share the same Harbor Signal subtitles; changing Clip resets playback to 0:02. Demo changes reset on reload; interactive panels need JavaScript, without it Harbor Fog plays directly.</p>
+        <p class="demo-note"><strong>Controls:</strong> click the player once so keys go to it. <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> seek · <kbd>↑</kbd>/<kbd>↓</kbd> volume · <kbd>F2</kbd> settings · <kbd>F3</kbd> tracks · <kbd>F4</kbd> dialogue search · <kbd>l</kbd> playlist · <kbd>f</kbd> fullscreen · <kbd>Esc</kbd> back or close. Each clip has its own title and subtitle script; Dialogue search follows the selected clip. Changing Clip resets playback to 0:02. Demo changes reset on reload; interactive panels need JavaScript, without it Harbor Fog plays directly.</p>
       </div>
 
       <div class="demo-pane" data-demo-pane="recording" hidden>
@@ -146,8 +146,8 @@
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/CLI.md">Configuration reference</a></p>
         </div>
         <figure class="split-media">
-          <a class="shot-link" href="assets/settings.webp" data-lightbox data-title="Settings" data-desc="The Subtitles sub-page of the settings panel with a Settings › Subtitles breadcrumb, back button, value sliders, On/Off switches and keycap hints.">
-            <img src="assets/settings.webp" width="1600" height="1000" decoding="async" alt="Subtitles sub-page of the settings panel listing subtitle size, background, dual subtitles and delay with sliders and toggle switches">
+          <a class="shot-link" href="assets/settings.webp" data-lightbox data-title="Settings" data-desc="The Subtitles sub-page of the settings panel over the Harbor Fog clip: Settings › Subtitles breadcrumb, back button, value sliders, On/Off switches and keycap hints.">
+            <img src="assets/settings.webp" width="1600" height="900" decoding="async" alt="Subtitles sub-page of the settings panel listing subtitle size, background, dual subtitles and delay with sliders and toggle switches">
           </a>
         </figure>
       </div>
@@ -159,8 +159,8 @@
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/STUDY.md">Dialogue study</a></p>
         </div>
         <figure class="split-media">
-          <a class="shot-link" href="assets/study.webp" data-lightbox data-title="Dialogue search" data-desc="Searching for signal over dual subtitles; three matching lines are listed with timestamps.">
-            <img src="assets/study.webp" width="1600" height="1000" decoding="async" alt="Dialogue search panel over dual subtitles with the query signal and three matching subtitle lines">
+          <a class="shot-link" href="assets/study.webp" data-lightbox data-title="Dialogue search" data-desc="Searching the Harbor Fog subtitles for signal over dual subtitles; three matching lines are listed with timestamps.">
+            <img src="assets/study.webp" width="1600" height="900" decoding="async" alt="Dialogue search panel over dual subtitles with the query signal and three matching subtitle lines">
           </a>
         </figure>
       </div>
@@ -172,8 +172,8 @@
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/MPRIS.md">MPRIS reference</a></p>
         </div>
         <figure class="split-media">
-          <a class="shot-link" href="assets/tracks.webp" data-lightbox data-title="Tracks" data-desc="The tracks panel on the Subtitles tab, listing Off, English and Français.">
-            <img src="assets/tracks.webp" width="1600" height="1000" decoding="async" alt="Tracks panel on the Subtitles tab listing Off, English and Français with English selected">
+          <a class="shot-link" href="assets/tracks.webp" data-lightbox data-title="Tracks" data-desc="The tracks panel on the Subtitles tab over Harbor Fog, listing Off, English and Français.">
+            <img src="assets/tracks.webp" width="1600" height="900" decoding="async" alt="Tracks panel on the Subtitles tab listing Off, English and Français with English selected">
           </a>
         </figure>
       </div>
@@ -185,8 +185,8 @@
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/RUNTIME.md">Runtime reference</a></p>
         </div>
         <figure class="split-media">
-          <a class="shot-link" href="assets/playlist.webp" data-lightbox data-title="Playlist" data-desc="The playlist panel with three entries and the second row selected.">
-            <img src="assets/playlist.webp" width="1600" height="1000" decoding="async" alt="Playlist panel above the controller showing three entries with the second row selected">
+          <a class="shot-link" href="assets/playlist.webp" data-lightbox data-title="Playlist" data-desc="The playlist panel over North Station, listing North Station, Harbor Fog and Blue Hour with the second row selected.">
+            <img src="assets/playlist.webp" width="1600" height="900" decoding="async" alt="Playlist panel above the controller showing three entries with the second row selected">
           </a>
         </figure>
       </div>
@@ -194,19 +194,19 @@
       <div class="mini-gallery">
         <figure>
           <a class="shot-link" href="assets/audio.webp" data-lightbox data-title="Audio-only view" data-desc="Audio-only files use a compact card with title, time and playback controls.">
-            <img src="assets/audio.webp" width="1600" height="1000" decoding="async" alt="Compact audio card showing the title Blue Hour, time and playback controls">
+            <img src="assets/audio.webp" width="1600" height="900" decoding="async" alt="Compact audio card showing the title Blue Hour, time and playback controls">
           </a>
           <figcaption>Audio-only files use a compact card.</figcaption>
         </figure>
         <figure>
           <a class="shot-link" href="assets/idle.webp" data-lightbox data-title="Idle window" data-desc="The idle window accepts dropped files and opens files, folders and URLs.">
-            <img src="assets/idle.webp" width="1600" height="1000" decoding="async" alt="Idle window with a drop hint and an Open button">
+            <img src="assets/idle.webp" width="1600" height="900" decoding="async" alt="Idle window with a drop hint and an Open button">
           </a>
           <figcaption>The idle window opens files, folders and URLs.</figcaption>
         </figure>
         <figure>
-          <a class="shot-link" href="assets/demo.webp" data-lightbox data-title="Dual subtitles" data-desc="Dual subtitles with the title filling the bar slot between volume and time, subtitle badges and controller.">
-            <img src="assets/demo.webp" width="1600" height="1000" decoding="async" alt="Dual subtitles on screen with the title between volume and time in the bottom bar, subtitle badges and controller">
+          <a class="shot-link" href="assets/demo.webp" data-lightbox data-title="Dual subtitles" data-desc="Dual subtitles over Harbor Fog with the title in the bar slot between volume and time, subtitle badges and controller.">
+            <img src="assets/demo.webp" width="1600" height="900" decoding="async" alt="Dual subtitles on screen with the title between volume and time in the bottom bar, subtitle badges and controller">
           </a>
           <figcaption>Dual subtitles with the controller and badges.</figcaption>
         </figure>

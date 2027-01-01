@@ -15,23 +15,26 @@
 #   demo.gif        ~3.4 s animation: controls visible, auto-hide, wake on motion
 # <ext> is webp when ImageMagick supports WebP, otherwise png.
 #
-# Default capture size is 1280x720 (docs/screenshots). Site assets use the
-# site's 16:10 frames at 1600x1000: the controller already scales with the
-# viewport, so keep UI_SCALE=1 and only bump the subtitle font size:
-#   WIDTH=1600 HEIGHT=1000 SUB_FONT_SIZE=52 scripts/screenshots.sh
+# Default capture size is 1280x720 (docs/screenshots). Site assets use 16:9
+# frames at 1600x900: the controller already scales with the viewport, so keep
+# UI_SCALE=1 and only bump the subtitle font size:
+#   WIDTH=1600 HEIGHT=900 SUB_FONT_SIZE=47 scripts/screenshots.sh
 #
-# Fixtures (a small MKV with two audio + two subtitle tracks, a 7-line sidecar
-# SRT, a second video and an audio-only m4a) are generated with ffmpeg in a
-# temporary directory; they are never committed. The player runs with private
-# XDG directories and a temporary --config-dir so no user configuration or
-# resume state is read or written.
+# Fixtures are built in a temporary directory and never committed: the main
+# MKV remuxes the site's Harbor Fog clip (video/audio copy) with a second
+# generated audio track and the seven-cue sidecar SRT tracks for the new Harbor
+# Fog script, the second playlist item remuxes the North Station clip, and an
+# audio-only m4a is generated. The player runs with private XDG directories and
+# a temporary --config-dir so no user configuration or resume state is read or
+# written.
 #
 # Usage:
 #   scripts/screenshots.sh [path/to/blood-mp]
 #   BIN=build/blood-mp OUT_DIR=docs/screenshots scripts/screenshots.sh
 #
 # Requires: Xvfb, sway, swaymsg, xdotool, python3, ffmpeg (with lavfi, aac,
-# libx264 or mpeg4, matroska muxer and srt encoder) and ImageMagick.
+# matroska muxer and srt encoder), ImageMagick and the site clips
+# site/assets/demo-harbor-fog.mp4 and site/assets/demo-north-station.mp4.
 #
 # Nothing is written outside OUT_DIR and a temporary directory; the live
 # desktop session is never touched.
@@ -43,8 +46,8 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 BIN=${BIN:-${1:-$ROOT/build/blood-mp}}
 OUT_DIR=${OUT_DIR:-$ROOT/docs/screenshots}
 
-# Capture size and UI scale (overridable for 16:10 site assets, e.g.
-# WIDTH=1600 HEIGHT=1000 SUB_FONT_SIZE=52; the responsive controller scale
+# Capture size and UI scale (overridable for 16:9 site assets, e.g.
+# WIDTH=1600 HEIGHT=900 SUB_FONT_SIZE=47; the responsive controller scale
 # already follows the viewport, so UI_SCALE normally stays 1).
 WIDTH=${WIDTH:-1280}
 HEIGHT=${HEIGHT:-720}
@@ -56,6 +59,8 @@ DEMO_SECONDS_MS=3400
 DEMO_WAKE_MS=2400
 DEMO_SLOT_MS=140
 PIXDIFF="$ROOT/scripts/smoke/pixdiff.py"
+CLIP_MAIN="$ROOT/site/assets/demo-harbor-fog.mp4"
+CLIP_PLAYLIST="$ROOT/site/assets/demo-north-station.mp4"
 
 PLAYER_CONFIG=""
 PLAYER_CWD=""
@@ -363,22 +368,23 @@ MEDIA_PLAYLIST="$MEDIA_DIR/night-shift.mkv"
 MEDIA_AUDIO="$MEDIA_DIR/blue-hour.m4a"
 
 # English sidecar for the study panel (also embedded in the MKV as track 1).
+# These are the Harbor Fog cues from site/js/demo.js; "signal" matches three.
 cat >"$MEDIA_DIR/harbor-signal.srt" <<'EOF'
 1
 00:00:00,400 --> 00:00:02,900
-The harbor lights are still on.
+The lighthouse sends its signal through the fog.
 
 2
 00:00:03,200 --> 00:00:05,800
-We picked up a signal from the north station.
+A red buoy rocks beyond the pier.
 
 3
 00:00:06,100 --> 00:00:08,700
-Hold the line until the tide turns.
+The tide is turning in the dark.
 
 4
 00:00:09,000 --> 00:00:11,600
-The station clock is running slow again.
+Every window on the shore still burns.
 
 5
 00:00:12,000 --> 00:00:14,400
@@ -397,19 +403,19 @@ EOF
 cat >"$MEDIA_DIR/harbor-signal.fr.srt" <<'EOF'
 1
 00:00:00,400 --> 00:00:02,900
-Les lumières du port sont encore allumées.
+Le phare envoie son signal à travers le brouillard.
 
 2
 00:00:03,200 --> 00:00:05,800
-Nous avons capté un signal de la station nord.
+Une bouée rouge se balance au-delà du quai.
 
 3
 00:00:06,100 --> 00:00:08,700
-Tiens la ligne jusqu'à ce que la marée tourne.
+La marée tourne dans l'obscurité.
 
 4
 00:00:09,000 --> 00:00:11,600
-L'horloge de la station retarde encore.
+Chaque fenêtre de la côte brûle encore.
 
 5
 00:00:12,000 --> 00:00:14,400
@@ -425,33 +431,21 @@ Attends mon signal sur le quai est.
 EOF
 
 make_fixtures() {
-  local -a venc=()
-  local vsrc_main vsrc_playlist
-  if ffmpeg -hide_banner -encoders 2>/dev/null | awk '$2 == "libx264" { found = 1 } END { exit(found ? 0 : 1) }'; then
-    venc=(libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -g 48)
-  else
-    venc=(mpeg4 -q:v 6 -pix_fmt yuv420p)
-  fi
-  # Dark animated gradients keep the screenshots calm and readable; fall back
-  # to the classic test patterns on ffmpeg builds without the gradients filter.
-  if ffmpeg -hide_banner -filters 2>/dev/null | grep -E '^[[:space:]]+\.S gradients[[:space:]]' >/dev/null; then
-    vsrc_main="gradients=size=1280x720:rate=24:duration=20:c0=0x0b1118:c1=0x2a1218:c2=0x101a24:c3=0x161016:speed=0.008"
-    vsrc_playlist="gradients=size=1280x720:rate=24:duration=20:c0=0x0a0f14:c1=0x10202c:c2=0x1a1626:c3=0x0d0d12:speed=0.01"
-  else
-    vsrc_main="testsrc2=size=1280x720:rate=24:duration=20"
-    vsrc_playlist="smptebars=size=1280x720:rate=24:duration=20"
-  fi
+  local clip
+  for clip in "$CLIP_MAIN" "$CLIP_PLAYLIST"; do
+    [ -f "$clip" ] || fail "missing site clip $clip"
+  done
 
-  # Main fixture: 720p animated background, two audio tracks (eng/fra) and two
-  # subtitle tracks (English/French) so Tracks and dual subtitles are real.
+  # Main fixture: remux the Harbor Fog clip video/audio, add a second generated
+  # audio track and English/French subtitle tracks so Tracks and dual subtitles
+  # are real; the video packets are copied without re-encoding.
   if ! ffmpeg -hide_banner -loglevel error -y \
-    -f lavfi -i "$vsrc_main" \
+    -i "$CLIP_MAIN" \
     -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=20" \
-    -f lavfi -i "sine=frequency=660:sample_rate=48000:duration=20" \
     -i "$MEDIA_DIR/harbor-signal.srt" -i "$MEDIA_DIR/harbor-signal.fr.srt" \
-    -map 0:v -map 1:a -map 2:a -map 3:s -map 4:s \
-    -c:v "${venc[@]}" -c:a aac -b:a 64k -c:s srt \
-    -metadata title="Harbor Signal" \
+    -map 0:v:0 -map 0:a:0 -map 1:a -map 2:s -map 3:s \
+    -c:v copy -c:a:0 copy -c:a:1 aac -b:a:1 64k -c:s srt \
+    -metadata title="Harbor Fog" \
     -metadata:s:a:0 language=eng -metadata:s:a:0 title="Stereo" \
     -metadata:s:a:1 language=fra -metadata:s:a:1 title="Commentary" \
     -metadata:s:s:0 language=eng -metadata:s:s:0 title="English" \
@@ -461,12 +455,11 @@ make_fixtures() {
     fail "could not generate $MEDIA_MAIN with ffmpeg"
   fi
 
-  # Second playlist item: a second animated background with a different tone and title.
+  # Second playlist item: remux the North Station clip with a short title.
   if ! ffmpeg -hide_banner -loglevel error -y \
-    -f lavfi -i "$vsrc_playlist" \
-    -f lavfi -i "sine=frequency=330:sample_rate=48000:duration=20" \
-    -map 0:v -map 1:a -c:v "${venc[@]}" -c:a aac -b:a 64k \
-    -metadata title="Night Shift" -shortest "$MEDIA_PLAYLIST" 2>"$TMP/ffmpeg.log"; then
+    -i "$CLIP_PLAYLIST" \
+    -map 0:v:0 -map 0:a:0 -c copy \
+    -metadata title="North Station" "$MEDIA_PLAYLIST" 2>"$TMP/ffmpeg.log"; then
     cat "$TMP/ffmpeg.log" >&2
     fail "could not generate $MEDIA_PLAYLIST with ffmpeg"
   fi

@@ -14,15 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   badges, five themes, Settings categories with sliders/choices/switches/inline editing, the
   10-second UI-scale Keep/Revert guard, Tracks, Dialogue search, Playlist and fullscreen) over
   three local 20 s clips — Harbor Fog, North Station and Rain Window — selectable with a Clip
-  selector over the shared Harbor Signal subtitles (MP4 + WebM fallback + poster each,
-  switching at 0:02 and preserving play/pause; WebM fallbacks encoded natively with smear's
-  VP9 + Opus path, no FFmpeg), plus a **Recorded native app** mode showing an 11.6 s recording
+  selector, each with its own title and seven-cue English/French subtitle script (MP4 + WebM
+  fallback + poster each, switching at 0:02 and preserving play/pause; WebM fallbacks encoded
+  natively with smear's VP9 + Opus path, no FFmpeg), plus a **Recorded native app** mode
+  showing an 11.6 s recording
   of the real binary in a headless Xvfb + sway session. The recreation is explicitly labeled as
   HTML/CSS/JavaScript, not the native Blood binary; phone- and small-tablet-width viewports
   default to the recording, the mode switch works both ways, and no-JS visitors get a native
   video element (the Harbor Fog clip). The hero's large static screenshot showcase was removed,
-  so the demo player is the first visual on the page. All assets stay local: no remote fonts,
-  scripts, analytics or third-party requests.
+  so the demo player is the first visual on the page. Native screenshots and `demo.gif` were
+  regenerated from the Harbor Fog and North Station clips with the new per-clip subtitles
+  (site captures 1600×900, docs 1280×720). All assets stay local: no remote fonts, scripts,
+  analytics or third-party requests.
 - **Tests:** 301 automated tests (up from 293), covering the full-width title slot and
   marquee phase/activity rules, hierarchical settings root/sub-pages, slider drag/release and
   choice hits/actions, inline value editing/canonicalization, `Ctrl+V` paste
