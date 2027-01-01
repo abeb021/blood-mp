@@ -78,9 +78,9 @@ priv fn find_spot(l: Layout, target: Target) -> Rect {
     Rect {}
 }
 
-priv fn find_step(l: Layout, global: u64, dir: i64) -> Spot {
-    for spot in l.settings_steps {
-        if spot.target == Target.SettingStep(global, dir) { return spot }
+priv fn find_control(l: Layout, target: Target) -> Spot {
+    for spot in l.settings_controls {
+        if spot.target == target { return spot }
     }
     Spot {}
 }
@@ -1939,7 +1939,7 @@ test "settings root categories, sub-pages, steppers and clicks" {
     assert l.settings_row_count == 3 && l.settings_rows.len() == 3
     assert l.settings_row_first == 0
     assert near(l.settings_row_height, 58.0)
-    assert l.settings_steps.len() == 0 && l.settings_back.w == 0.0
+    assert l.settings_controls.len() == 0 && l.settings_back.w == 0.0
     for i in 0..l.settings_rows.len() {
         let spot = l.settings_rows[i]
         assert spot.target == Target.SettingRow(i)
@@ -1953,7 +1953,8 @@ test "settings root categories, sub-pages, steppers and clicks" {
     assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .SettingsEnter(0)
     assert action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .SettingsEnter(2)
     assert action_for(s, Target.SettingRow(3), 0.0, 0.0, s.duration) is .None
-    assert action_for(s, Target.SettingStep(0, 1), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.SettingSlider(2), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.SettingChoice(0, 1), 0.0, 0.0, s.duration) is .None
     let root_out = s.draw()
     assert root_out.contains("Settings") && root_out.contains("Choose a group")
     assert root_out.contains("Appearance") && root_out.contains("Controls") && root_out.contains("Subtitles")
@@ -1983,7 +1984,7 @@ test "settings root categories, sub-pages, steppers and clicks" {
     let a = s.layout()
     assert a.settings_page == 1
     assert a.settings_row_count == 5 && a.settings_rows.len() == 5
-    assert near(a.settings_row_height, 38.0)
+    assert near(a.settings_row_height, 54.0)
     assert a.settings_row_first == 0
     assert a.settings_back.w > 0.0 && a.settings_back.h > 0.0
     let (bx, by) = center_of(a.settings_back)
@@ -1998,27 +1999,30 @@ test "settings root categories, sub-pages, steppers and clicks" {
         let (cx, cy) = center_of(spot.rect)
         assert hit(s, cx, cy) == Target.SettingRow(i)
     }
-    assert a.settings_steps.len() == 10
-    for step in a.settings_steps {
-        let (cx, cy) = center_of(step.rect)
-        assert hit(s, cx, cy) == step.target
+    // 5 style segments + 3 visibility segments + 3 numeric sliders.
+    assert a.settings_controls.len() == 11
+    for control in a.settings_controls {
+        let (cx, cy) = center_of(control.rect)
+        assert hit(s, cx, cy) == control.target
     }
-    // Clicking a non-toggle row starts keyboard editing; the +/- steppers adjust.
+    // Clicking a non-toggle row starts keyboard editing; choices apply directly
+    // and sliders are press-dragged (see below).
     assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .SettingsEdit(0)
     assert action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .SettingsEdit(2)
-    if action_for(s, Target.SettingStep(2, -1), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
-        assert k == "ui-scale" && v == "0.95"
-    } else { assert false }
-    if action_for(s, Target.SettingStep(2, 1), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
-        assert k == "ui-scale" && v == "1.05"
-    } else { assert false }
-    assert is_setting(action_for(s, Target.SettingStep(0, -1), 0.0, 0.0, s.duration), "ui-style", "crimson")
+    assert action_for(s, Target.SettingChoice(0, 0), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.SettingChoice(0, 1), 0.0, 0.0, s.duration) is .ApplySetting("ui-style", "clean")
+    assert action_for(s, Target.SettingChoice(0, 4), 0.0, 0.0, s.duration) is .ApplySetting("ui-style", "crimson")
+    assert action_for(s, Target.SettingChoice(1, 2), 0.0, 0.0, s.duration) is .ApplySetting("ui-visibility", "never")
+    assert action_for(s, Target.SettingChoice(0, 9), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.SettingSlider(2), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.SettingSlider(0), 0.0, 0.0, s.duration) is .None
     let aout = s.draw()
     assert aout.contains("Appearance") && aout.contains("Settings") && aout.contains("›")
     assert aout.contains("Style") && aout.contains("blood")
     assert aout.contains("UI scale") && aout.contains("1.00")
     assert aout.contains("Hide delay") && aout.contains("Fade")
-    assert aout.contains("−") && aout.contains("+")
+    assert aout.contains("clean") && aout.contains("minimal") && aout.contains("contrast") && aout.contains("crimson")
+    assert aout.contains("always") && aout.contains("never")
     assert aout.contains("↑↓") && aout.contains("Navigate")
     assert aout.contains("←→") && aout.contains("Change")
     assert aout.contains("Enter") && aout.contains("Edit")
@@ -2034,32 +2038,65 @@ test "settings root categories, sub-pages, steppers and clicks" {
     assert s.draw() != moved
     s.leave()
 
-    // Clicking the stepper buttons adjusts down/up (keyboard Left/Right too).
+    // Sliders: press/drag previews the value; release applies it. A single
+    // click anywhere on the wide track also sets the value.
     let s2 = sample(1280.0, 720.0)
     s2.settings_open = true
     s2.settings_page = 1
     s2.settings_index = 2
     let l2 = s2.layout()
-    let minus_spot = find_step(l2, 2, -1)
-    let (mx, my) = center_of(minus_spot.rect)
-    let dec = press(mut s2, mx, my)
-    assert dec is .ApplySetting("ui-scale", "0.95")
-    s2.apply(dec)
-    assert near(s2.theme.scale, 0.95)
-    let l2b = s2.layout()
-    let plus_spot = find_step(l2b, 2, 1)
-    let (px, py) = center_of(plus_spot.rect)
-    let inc = press(mut s2, px, py)
-    assert inc is .ApplySetting("ui-scale", "1.00")
-    s2.apply(inc)
-    assert near(s2.theme.scale, 1.0)
+    let slider = find_control(l2, Target.SettingSlider(2))
+    assert slider.rect.w > 100.0 && slider.rect.h >= 24.0 - 0.001
+    let sy = slider.rect.y + slider.rect.h / 2.0
+    let left_x = slider.rect.x + 0.5
+    let right_x = slider.rect.x + slider.rect.w - 0.5
+    assert press(mut s2, left_x, sy) is .None
+    assert s2.pressed == Target.SettingSlider(2)
+    // While pressed at the left edge the pill previews the minimum value.
+    assert s2.draw().contains("0.50")
+    assert release(mut s2, right_x, sy) is .ApplySetting("ui-scale", "2")
+    assert s2.pressed == Target.None
+    s2.apply(.ApplySetting("ui-scale", "2"))
+    assert near(s2.theme.scale, 2.0)
+    // Center of the track maps to the midpoint of the 0.5..2.0 range.
+    let s2b = sample(1280.0, 720.0)
+    s2b.settings_open = true
+    s2b.settings_page = 1
+    s2b.settings_index = 2
+    let sl2 = find_control(s2b.layout(), Target.SettingSlider(2))
+    let r2 = SETTINGS_KNOB_RADIUS * s2b.layout().scale
+    let xmid = sl2.rect.x + r2 + (sl2.rect.w - 2.0 * r2) * 0.5
+    let ymid = sl2.rect.y + sl2.rect.h / 2.0
+    assert press(mut s2b, xmid, ymid) is .None
+    assert s2b.draw().contains("1.25")
+    let mid_rel = release(mut s2b, xmid, ymid)
+    assert mid_rel is .ApplySetting("ui-scale", "1.25")
+    s2b.apply(mid_rel)
+    assert near(s2b.theme.scale, 1.25)
+    // Slider value mapping clamps and snaps across all numeric ranges.
+    assert settings_slider_canonical(2, 0.0) == "0.5"
+    assert settings_slider_canonical(2, 1.0) == "2"
+    assert settings_slider_canonical(3, 0.0) == "0" && settings_slider_canonical(3, 1.0) == "10"
+    assert settings_slider_canonical(4, 0.0) == "0" && settings_slider_canonical(4, 1.0) == "1"
+    assert settings_slider_canonical(8, 1.0) == "200"
+    assert settings_slider_canonical(11, 0.0) == "-10" && settings_slider_canonical(11, 1.0) == "10"
+    assert settings_slider_canonical(2, nan()) == "0.5"
+    let fs = sample(1280.0, 720.0)
+    assert near(settings_slider_fraction(fs, 2), 1.0 / 3.0)
+    fs.theme.scale = look.UI_SCALE_MAX
+    assert settings_slider_fraction(fs, 2) == 1.0
+    fs.theme.scale = look.UI_SCALE_MIN
+    assert settings_slider_fraction(fs, 2) == 0.0
+    assert settings_format_numeric(3, 2.5) == "2.5 s"
+    assert settings_format_numeric(8, 0.0) == "Default"
+    assert settings_format_numeric(11, 0.3) == "+0.3 s"
 
     // Controls sub-page: 3 toggle rows, no steppers.
     s.settings_page = 2
     s.settings_index = 0
     let cl = s.layout()
     assert cl.settings_row_count == 3 && cl.settings_rows.len() == 3
-    assert cl.settings_steps.len() == 0
+    assert cl.settings_controls.len() == 0
     let cout = s.draw()
     assert cout.contains("Controls") && cout.contains("Hide previous")
     assert cout.contains("Hide next") && cout.contains("Hide volume")
@@ -2090,9 +2127,9 @@ test "settings root categories, sub-pages, steppers and clicks" {
     sub.settings_index = 1
     let sl = sub.layout()
     assert sl.settings_row_count == 4 && sl.settings_rows.len() == 4
-    assert sl.settings_steps.len() == 4
-    assert find_step(sl, 8, -1).target == Target.SettingStep(8, -1)
-    assert find_step(sl, 11, 1).target == Target.SettingStep(11, 1)
+    assert sl.settings_controls.len() == 2
+    assert find_control(sl, Target.SettingSlider(8)).target == Target.SettingSlider(8)
+    assert find_control(sl, Target.SettingSlider(11)).target == Target.SettingSlider(11)
     let sout = sub.draw()
     assert sout.contains("Subtitles") && sout.contains("Subtitle size") && sout.contains("Default")
     assert sout.contains("Subtitle background") && sout.contains("Dual subtitles")

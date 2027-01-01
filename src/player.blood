@@ -2589,13 +2589,16 @@ pub fn Session.enforce_loop(mut s: Session, p: mpv.Player) needs { mpv.Lib, std.
 priv fn mark_pointer_dirty(mut s: Session, was_hovered: bool, was_target: controller.Target, was_pressed: controller.Target) {
     if !s.state.shown() { return }
     let target = s.state.hover_target()
+    let slider_drag = s.state.pressed is .SettingSlider(_)
     let matters = was_hovered != s.state.hovered
         || was_target != target
         || target == controller.Target.Seek
         || target == controller.Target.Volume
+        || target is .SettingSlider(_)
         || was_pressed != s.state.pressed
         || s.state.pressed == controller.Target.Seek
         || s.state.pressed == controller.Target.Volume
+        || slider_drag
     if matters { s.mark_dirty() }
 }
 

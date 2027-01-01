@@ -25,7 +25,8 @@ pub enum Target {
     Panel,
     Row(u64),
     SettingRow(u64),
-    SettingStep(u64, i64),
+    SettingSlider(u64),
+    SettingChoice(u64, u64),
     SettingsBack,
     TrackTab(u64),
     TrackRow(u64),
@@ -122,16 +123,17 @@ pub fn settings_row_count() -> u64 { 12 }
 
 /// Settings panel layout constants (scaled by the controller unit scale).
 pub const SETTINGS_PANEL_WIDTH: f64 = 440.0
-pub const SETTINGS_ROW_HEIGHT: f64 = 38.0
+pub const SETTINGS_ROW_HEIGHT: f64 = 54.0
 pub const SETTINGS_ROOT_ROW_HEIGHT: f64 = 58.0
 pub const SETTINGS_HEADER_HEIGHT: f64 = 46.0
 pub const SETTINGS_FOOTER_HEIGHT: f64 = 30.0
 pub const SETTINGS_PADDING: f64 = 14.0
 pub const SETTINGS_CATEGORY_COUNT: u64 = 3
 pub const SETTINGS_VALUE_WIDTH: f64 = 96.0
-pub const SETTINGS_STEP_WIDTH: f64 = 24.0
-pub const SETTINGS_STEP_HEIGHT: f64 = 22.0
-pub const SETTINGS_CONTROL_GAP: f64 = 4.0
+pub const SETTINGS_CONTROL_INSET: f64 = 16.0
+pub const SETTINGS_CONTROL_HEIGHT: f64 = 24.0
+pub const SETTINGS_TRACK_HEIGHT: f64 = 4.0
+pub const SETTINGS_KNOB_RADIUS: f64 = 6.0
 pub const SETTINGS_EDIT_MAX_BYTES: u64 = 64
 
 /// Number of settings in category `cat` (0 Appearance, 1 Controls, 2 Subtitles).
@@ -211,6 +213,131 @@ pub fn settings_section(index: u64) -> str {
 /// True for on/off settings rendered as toggle switches.
 pub fn settings_is_toggle(index: u64) -> bool {
     index == 5 || index == 6 || index == 7 || index == 9 || index == 10
+}
+
+/// True for discrete choice settings rendered as segmented buttons.
+pub fn settings_is_choice(index: u64) -> bool {
+    index == 0 || index == 1
+}
+
+/// True for continuous numeric settings rendered as a slider + value pill.
+pub fn settings_is_slider(index: u64) -> bool {
+    index == 2 || index == 3 || index == 4 || index == 8 || index == 11
+}
+
+/// Number of options for a segmented choice row (0 for non-choice rows).
+pub fn settings_choice_count(index: u64) -> u64 {
+    match index {
+        0 => THEME_PRESETS.len()
+        1 => VISIBILITY_MODES.len()
+        _ => 0
+    }
+}
+
+/// Label of choice option `option` on a segmented choice row.
+pub fn settings_choice_label(index: u64, option: u64) -> str {
+    match index {
+        0 => {
+            if option < THEME_PRESETS.len() { THEME_PRESETS[option].clone() } else { "" }
+        }
+        1 => {
+            if option < VISIBILITY_MODES.len() { VISIBILITY_MODES[option].clone() } else { "" }
+        }
+        _ => ""
+    }
+}
+
+/// Index of the currently selected option on a choice row.
+pub fn settings_choice_index(s: State, index: u64) -> u64 {
+    if index == 0 {
+        let cur = if s.look_name == "" { "blood" } else { s.look_name.clone() }
+        for i in 0..THEME_PRESETS.len() {
+            if THEME_PRESETS[i] == cur { return i }
+        }
+        0
+    } else if index == 1 {
+        let cur = if s.visibility == "" { "auto" } else { s.visibility.clone() }
+        for i in 0..VISIBILITY_MODES.len() {
+            if VISIBILITY_MODES[i] == cur { return i }
+        }
+        0
+    } else {
+        0
+    }
+}
+
+/// Slider range and step `(min, max, step)` for a numeric setting row.
+pub fn settings_slider_range(index: u64) -> Option<(f64, f64, f64)> {
+    match index {
+        2 => .Some((look.UI_SCALE_MIN, look.UI_SCALE_MAX, 0.05)),
+        3 => .Some((0.0, 10.0, 0.25)),
+        4 => .Some((0.0, 1.0, 0.02)),
+        8 => .Some((0.0, 200.0, 1.0)),
+        11 => .Some((-10.0, 10.0, 0.1)),
+        _ => .None
+    }
+}
+
+/// Current clamped numeric value for a slider row.
+pub fn settings_slider_current(s: State, index: u64) -> f64 {
+    match index {
+        2 => if s.theme.scale.is_finite() { std.f64.clamp(s.theme.scale, look.UI_SCALE_MIN, look.UI_SCALE_MAX) } else { 1.0 }
+        3 => if s.theme.hide_delay.is_finite() { std.f64.clamp(s.theme.hide_delay, 0.0, 10.0) } else { 2.5 }
+        4 => if s.theme.fade_seconds.is_finite() { std.f64.clamp(s.theme.fade_seconds, 0.0, 1.0) } else { 0.18 }
+        8 => if s.sub_font_size.is_finite() { std.f64.clamp(s.sub_font_size, 0.0, 200.0) } else { 0.0 }
+        11 => if s.sub_delay.is_finite() { std.f64.clamp(s.sub_delay, -10.0, 10.0) } else { 0.0 }
+        _ => 0.0
+    }
+}
+
+/// Normalized 0..1 position of the current value on a slider row.
+pub fn settings_slider_fraction(s: State, index: u64) -> f64 {
+    match settings_slider_range(index) {
+        .Some(r) => {
+            let span = r.1 - r.0
+            if !(span > 0.0) { return 0.0 }
+            look.clamp01((settings_slider_current(s, index) - r.0) / span)
+        }
+        .None => 0.0
+    }
+}
+
+/// Quantized value for slider position `fraction` (0..1).
+pub fn settings_slider_value(index: u64, fraction: f64) -> f64 {
+    match settings_slider_range(index) {
+        .Some(r) => {
+            let f = if fraction == fraction { look.clamp01(fraction) } else { 0.0 }
+            let raw = r.0 + (r.1 - r.0) * f
+            let step = if r.2 > 0.0 { r.2 } else { 1.0 }
+            let n = ((raw - r.0) / step).round()
+            std.f64.clamp(r.0 + n * step, r.0, r.1)
+        }
+        .None => 0.0
+    }
+}
+
+/// Canonical setting string for slider position `fraction`.
+pub fn settings_slider_canonical(index: u64, fraction: f64) -> str {
+    trim_fixed(settings_slider_value(index, fraction), 3)
+}
+
+/// Human-facing value format for a slider numeric value.
+pub fn settings_format_numeric(index: u64, value: f64) -> str {
+    let v = if value.is_finite() { value } else { 0.0 }
+    match index {
+        2 => {
+            let s = std.f64.clamp(v, look.UI_SCALE_MIN, look.UI_SCALE_MAX)
+            std.text.fmt_f64_fixed(s, 2)
+        }
+        3 => "${trim_fixed(std.f64.clamp(v, 0.0, 10.0), 2)} s"
+        4 => "${trim_fixed(std.f64.clamp(v, 0.0, 1.0), 2)} s"
+        8 => {
+            let s = std.f64.clamp(v, 0.0, 200.0)
+            if s < 0.5 { "Default" } else { std.text.fmt_f64_fixed(s, 0) }
+        }
+        11 => "${signed_trim(std.f64.clamp(v, -10.0, 10.0), 2)} s"
+        _ => ""
+    }
 }
 
 /// Everything the controller draws and hit-tests, in OSD pixels. Coordinates of the
@@ -370,7 +497,7 @@ pub struct Layout {
     pub settings_row_first: u64 = 0,
     pub settings_row_count: u64 = 0,
     pub settings_rows: Vec<Spot> = [],
-    pub settings_steps: Vec<Spot> = [],
+    pub settings_controls: Vec<Spot> = [],
     pub settings_back: Rect = Rect {},
 
     // Tracks panel geometry.
@@ -875,11 +1002,18 @@ pub fn State.enabled(s: State, target: Target) -> bool {
         .Seek => s.duration.is_finite() && s.duration > 0.0
         .Row(i) => i < s.playlist_count
         .SettingRow(i) => i < settings_page_row_count(s.settings_page)
-        .SettingStep(global, dir) => {
+        .SettingSlider(global) => {
             let page = normalize_settings_page(s.settings_page)
-            if page == 0 || (dir != -1 && dir != 1) || settings_is_toggle(global) { return false }
-            if !(global >= settings_category_start(page - 1) && global < settings_category_start(page - 1) + settings_category_count(page - 1)) { return false }
-            true
+            if page == 0 || !settings_is_slider(global) { return false }
+            let start = settings_category_start(page - 1)
+            global >= start && global < start + settings_category_count(page - 1)
+        }
+        .SettingChoice(global, option) => {
+            let page = normalize_settings_page(s.settings_page)
+            if page == 0 || !settings_is_choice(global) { return false }
+            let start = settings_category_start(page - 1)
+            if !(global >= start && global < start + settings_category_count(page - 1)) { return false }
+            option < settings_choice_count(global)
         }
         .SettingsBack => s.settings_open && normalize_settings_page(s.settings_page) != 0
         .TrackTab(i) => i <= 1
@@ -1347,20 +1481,49 @@ priv fn prompt_geometry(th: look.Theme, u: f64, w: f64, h: f64, margin: f64, doc
     (panel, input)
 }
 
-/// Geometry for a non-toggle settings row's stepper: minus button, value pill
-/// and plus button, right-aligned inside `r`.
-priv fn setting_control_rects(r: Rect, u: f64) -> (Rect, Rect, Rect) {
-    let step_w = SETTINGS_STEP_WIDTH * u
-    let step_h = SETTINGS_STEP_HEIGHT * u
-    let gap = SETTINGS_CONTROL_GAP * u
+/// Value pill on the top line of a sub-page settings row.
+priv fn setting_pill_rect(r: Rect, u: f64) -> Rect {
     let pill_w = SETTINGS_VALUE_WIDTH * u
     let pill_h = 24.0 * u
     let right = r.x + r.w - 12.0 * u
-    let cy = r.y + r.h / 2.0
-    let plus = Rect { x: right - step_w, y: cy - step_h / 2.0, w: step_w, h: step_h }
-    let pill = Rect { x: plus.x - gap - pill_w, y: cy - pill_h / 2.0, w: pill_w, h: pill_h }
-    let minus = Rect { x: pill.x - gap - step_w, y: cy - step_h / 2.0, w: step_w, h: step_h }
-    (minus, pill, plus)
+    let cy = r.y + 17.0 * u
+    Rect { x: right - pill_w, y: cy - pill_h / 2.0, w: pill_w, h: pill_h }
+}
+
+/// Slider hit rect on the lower line of a numeric settings row.
+priv fn setting_slider_rect(r: Rect, u: f64) -> Rect {
+    let h = SETTINGS_CONTROL_HEIGHT * u
+    let cy = r.y + 41.0 * u
+    Rect {
+        x: r.x + SETTINGS_CONTROL_INSET * u,
+        y: cy - h / 2.0,
+        w: std.f64.max(r.w - 2.0 * SETTINGS_CONTROL_INSET * u, 0.0),
+        h,
+    }
+}
+
+/// Segmented option rects on the lower line of a choice settings row.
+priv fn setting_choice_rects(r: Rect, count: u64, u: f64) -> Vec<Rect> {
+    let out: Vec<Rect> = []
+    if count == 0 || count > 16 { return out }
+    let h = SETTINGS_CONTROL_HEIGHT * u
+    let cy = r.y + 41.0 * u
+    let x = r.x + SETTINGS_CONTROL_INSET * u
+    let total = std.f64.max(r.w - 2.0 * SETTINGS_CONTROL_INSET * u, 0.0)
+    let gap = 4.0 * u
+    let w = std.f64.max((total - gap * (count - 1).to_f64()) / count.to_f64(), 0.0)
+    for i in 0..count {
+        out.push(Rect { x: x + i.to_f64() * (w + gap), y: cy - h / 2.0, w, h })
+    }
+    out
+}
+
+/// Pointer fraction 0..1 along a slider hit rect (inset by the knob radius).
+pub fn settings_slider_fraction_at(rect: Rect, x: f64, u: f64) -> f64 {
+    let knob = SETTINGS_KNOB_RADIUS * u
+    let usable = rect.w - 2.0 * knob
+    if !(usable > 0.0) || !x.is_finite() { return 0.0 }
+    look.clamp01((x - (rect.x + knob)) / usable)
 }
 
 /// Compute the hit rects and drawing geometry for `s`. Pure and safe for degenerate
@@ -1782,7 +1945,7 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     let settings_header = Rect {}
     let settings_footer = Rect {}
     let settings_rows: Vec<Spot> = []
-    let settings_steps: Vec<Spot> = []
+    let settings_controls: Vec<Spot> = []
     let settings_back = Rect {}
     let settings_row_height: f64 = 0.0
     let settings_row_first: u64 = 0
@@ -1846,10 +2009,13 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
                     settings_rows.push(Spot { target: Target.SettingRow(ri), rect: rr })
                     if settings_page != 0 {
                         let global = settings_global_row(settings_page, ri)
-                        if global < settings_row_count() && !settings_is_toggle(global) {
-                            let (minus_r, _pill_r, plus_r) = setting_control_rects(rr, u)
-                            settings_steps.push(Spot { target: Target.SettingStep(global, -1), rect: minus_r })
-                            settings_steps.push(Spot { target: Target.SettingStep(global, 1), rect: plus_r })
+                        if settings_is_slider(global) {
+                            settings_controls.push(Spot { target: Target.SettingSlider(global), rect: setting_slider_rect(rr, u) })
+                        } else if settings_is_choice(global) {
+                            let choices = setting_choice_rects(rr, settings_choice_count(global), u)
+                            for opt in 0..choices.len() {
+                                settings_controls.push(Spot { target: Target.SettingChoice(global, opt), rect: choices[opt] })
+                            }
                         }
                     }
                 }
@@ -2070,7 +2236,7 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     // ---- Hit spots (topmost first) ---------------------------------------------------
     let spots: Vec<Spot> = []
     if include_spots {
-    spots = Vec.with_capacity<Spot>(12 + rows.len() + settings_rows.len() + settings_steps.len() + tracks_rows.len() + study_rows.len())
+    spots = Vec.with_capacity<Spot>(12 + rows.len() + settings_rows.len() + settings_controls.len() + tracks_rows.len() + study_rows.len())
     if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
         spots.push(Spot { target: Target.Panel, rect: prompt_panel })
     }
@@ -2107,8 +2273,8 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         if settings_back.w > 0.0 && settings_back.h > 0.0 {
             spots.push(Spot { target: Target.SettingsBack, rect: settings_back })
         }
-        for i in 0..settings_steps.len() {
-            spots.push(settings_steps[i])
+        for i in 0..settings_controls.len() {
+            spots.push(settings_controls[i])
         }
         for i in 0..settings_rows.len() {
             spots.push(settings_rows[i])
@@ -2182,7 +2348,7 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         settings_row_first,
         settings_row_count: settings_vis_rows,
         settings_rows,
-        settings_steps,
+        settings_controls,
         settings_back,
         tracks_panel,
         tracks_header,
@@ -2324,10 +2490,11 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
                 } else { Action.None }
             }
         }
-        .SettingStep(global, dir) => if s.enabled(Target.SettingStep(global, dir)) {
-            settings_adjust(s, global, dir)
-        } else {
-            Action.None
+        .SettingSlider(_global) => Action.None
+        .SettingChoice(global, option) => {
+            if !s.enabled(Target.SettingChoice(global, option)) { Action.None }
+            else if settings_choice_index(s, global) == option { Action.None }
+            else { Action.ApplySetting(settings_key(global), settings_choice_label(global, option)) }
         }
         .SettingsBack => if s.enabled(Target.SettingsBack) { Action.SettingsBack } else { Action.None }
         .TrackTab(i) => {
@@ -2371,7 +2538,7 @@ pub fn press(mut s: State, x: f64, y: f64) -> Action {
     s.set_hovered(true)
     let target = hit(s, x, y)
     s.press_video = false
-    if target == Target.Seek || target == Target.Volume {
+    if target == Target.Seek || target == Target.Volume || target is .SettingSlider(_) {
         s.pressed = target
         return Action.None
     }
@@ -2400,6 +2567,18 @@ pub fn release(mut s: State, x: f64, y: f64) -> Action {
         if !(l.volume.w > 0.0) { return Action.None }
         return Action.SetVolume(volume_fraction(s, l, x) * 100.0)
     }
+    if held is .SettingSlider(global) {
+        let l = s.layout()
+        for spot in l.settings_controls {
+            if spot.target == held {
+                let fraction = settings_slider_fraction_at(spot.rect, x, l.scale)
+                let key = settings_key(global)
+                if key == "" { return Action.None }
+                return Action.ApplySetting(key, settings_slider_canonical(global, fraction))
+            }
+        }
+        return Action.None
+    }
     if video_click {
         return Action.TogglePause
     }
@@ -2425,7 +2604,7 @@ pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
     let target = hit(s, x, y)
     match target {
         .Bar | .Mute | .Volume | .Title => Action.VolumeBy(step),
-        .Row(_) | .Panel | .SettingRow(_) | .SettingStep(_, _) | .SettingsBack | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
+        .Row(_) | .Panel | .SettingRow(_) | .SettingSlider(_) | .SettingChoice(_, _) | .SettingsBack | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
             let dir: i64 = if delta > 0.0 { -1 } else { 1 }
             if s.menu_open {
                 Action.PlaylistMove(dir)
@@ -3212,9 +3391,9 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
     let value_size = th.text_size * u
     let pad_x = 12.0 * u
     let card_radius = 9.0 * u
-    let sw_w = 32.0 * u
-    let sw_h = 18.0 * u
-    let knob_r = 6.0 * u
+    let sw_w = 40.0 * u
+    let sw_h = 22.0 * u
+    let knob_r = 8.0 * u
     for i in 0..l.settings_rows.len() {
         let spot = l.settings_rows[i]
         let r = spot.rect
@@ -3222,10 +3401,15 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
         let global = settings_global_row(page, row_i)
         if global >= settings_row_count() { continue }
         let selected = row_i == s.settings_index
-        let hover = over == spot.target
+        let over_row = over == spot.target
+        let over_control = match over {
+            .SettingSlider(g) => g == global
+            .SettingChoice(g, _opt) => g == global
+            _ => false
+        }
+        let hover = over_row || over_control
         let card_y = r.y + 1.5 * u
         let card_h = r.h - 3.0 * u
-        let cy = r.y + r.h / 2.0
         let hot_row = selected || hover
         if selected {
             emit_rounded_shape(mut out, fade, th.accent, 0.20, "", r.x, card_y, r.w, card_h, card_radius)
@@ -3236,13 +3420,14 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
         let label_x = r.x + pad_x
         let label_op = if hot_row { 1.0 } else { 0.88 }
         if settings_is_toggle(global) {
+            let cy = r.y + r.h / 2.0
             let on = settings_value(s, global) == "yes"
             let state_label = if on { "On" } else { "Off" }
             let right_edge = r.x + r.w - pad_x
             let track_x = right_edge - sw_w
             let track_y = cy - sw_h / 2.0
             let state_w = text_width(state_label, value_size)
-            let state_x = track_x - 8.0 * u - state_w
+            let state_x = track_x - 10.0 * u - state_w
             let label_room = std.f64.max(state_x - 8.0 * u - label_x, 0.0)
             let lab = truncate(label, size, label_room)
             emit_text(mut out, s, fade, label_x, cy, 4, size, th.text, label_op, false, false, lab)
@@ -3255,16 +3440,12 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
             let knob_x = if on { track_x + sw_w - sw_h / 2.0 } else { track_x + sw_h / 2.0 }
             emit_circle_shape(mut out, fade, th.text, 0.95, "", knob_x, cy, knob_r)
         } else {
-            let (minus, pill, plus) = setting_control_rects(r, u)
-            let label_room = std.f64.max(minus.x - 8.0 * u - label_x, 0.0)
+            let top_cy = r.y + 17.0 * u
+            let pill = setting_pill_rect(r, u)
+            let label_room = std.f64.max(pill.x - 8.0 * u - label_x, 0.0)
             let lab = truncate(label, size, label_room)
-            emit_text(mut out, s, fade, label_x, cy, 4, size, th.text, label_op, false, false, lab)
+            emit_text(mut out, s, fade, label_x, top_cy, 4, size, th.text, label_op, false, false, lab)
             let editing = s.settings_editing && s.settings_edit_index == global
-            let base_op: f64 = if hot_row { 0.34 } else { 0.22 }
-            let minus_hot = over == Target.SettingStep(global, -1)
-            let plus_hot = over == Target.SettingStep(global, 1)
-            emit_rounded_shape(mut out, fade, th.surface, if minus_hot { 0.55 } else { base_op }, "", minus.x, minus.y, minus.w, minus.h, 7.0 * u)
-            emit_text(mut out, s, fade, minus.x + minus.w / 2.0, cy, 5, (th.text_size + 1.0) * u, th.text, if minus_hot { 1.0 } else { 0.82 }, true, false, "−")
             if editing {
                 if s.settings_edit_invalid {
                     emit_rounded_shape(mut out, fade, th.accent, 0.42, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
@@ -3272,15 +3453,56 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
                     emit_rounded_shape(mut out, fade, th.surface, 0.58, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
                 }
                 let shown = fit_input_text(s.settings_edit_text, value_size, std.f64.max(pill.w - 20.0 * u, 0.0))
-                emit_text(mut out, s, fade, pill.x + 10.0 * u, cy, 4, value_size, th.text, 1.0, false, false, shown)
+                emit_text(mut out, s, fade, pill.x + 10.0 * u, top_cy, 4, value_size, th.text, 1.0, false, false, shown)
             } else {
-                let raw = settings_value(s, global)
-                let val = truncate(raw, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
+                let value_text = if settings_is_slider(global) && s.pressed == Target.SettingSlider(global) {
+                    let sr = setting_slider_rect(r, u)
+                    let frac = settings_slider_fraction_at(sr, s.x, u)
+                    settings_format_numeric(global, settings_slider_value(global, frac))
+                } else {
+                    settings_value(s, global)
+                }
+                let val = truncate(value_text, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
                 emit_rounded_shape(mut out, fade, th.surface, if hot_row { 0.38 } else { 0.24 }, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
-                emit_text(mut out, s, fade, pill.x + pill.w / 2.0, cy, 5, value_size, th.text, 0.92, false, false, val)
+                emit_text(mut out, s, fade, pill.x + pill.w / 2.0, top_cy, 5, value_size, th.text, 0.92, false, false, val)
             }
-            emit_rounded_shape(mut out, fade, th.surface, if plus_hot { 0.55 } else { base_op }, "", plus.x, plus.y, plus.w, plus.h, 7.0 * u)
-            emit_text(mut out, s, fade, plus.x + plus.w / 2.0, cy, 5, (th.text_size + 1.0) * u, th.text, if plus_hot { 1.0 } else { 0.82 }, true, false, "+")
+            if settings_is_choice(global) {
+                let choices = setting_choice_rects(r, settings_choice_count(global), u)
+                let current = settings_choice_index(s, global)
+                let seg_size = th.small_size * u
+                for opt in 0..choices.len() {
+                    let seg = choices[opt]
+                    let chosen = current == opt
+                    let hot = over == Target.SettingChoice(global, opt)
+                    if chosen {
+                        emit_rounded_shape(mut out, fade, th.accent, 0.42, "", seg.x, seg.y, seg.w, seg.h, 6.0 * u)
+                    } else if hot {
+                        emit_rounded_shape(mut out, fade, th.surface, 0.50, "", seg.x, seg.y, seg.w, seg.h, 6.0 * u)
+                    } else {
+                        emit_rounded_shape(mut out, fade, th.surface, 0.22, "", seg.x, seg.y, seg.w, seg.h, 6.0 * u)
+                    }
+                    let raw = settings_choice_label(global, opt)
+                    let lbl = truncate(raw, seg_size, std.f64.max(seg.w - 8.0 * u, 0.0))
+                    emit_text(mut out, s, fade, seg.x + seg.w / 2.0, seg.y + seg.h / 2.0, 5, seg_size, th.text, if chosen { 1.0 } else { 0.82 }, chosen, false, lbl)
+                }
+            } else if settings_is_slider(global) {
+                let sr = setting_slider_rect(r, u)
+                let active = s.pressed == Target.SettingSlider(global)
+                let hot = over == Target.SettingSlider(global)
+                let frac = if active { settings_slider_fraction_at(sr, s.x, u) } else { settings_slider_fraction(s, global) }
+                let cy = sr.y + sr.h / 2.0
+                let radius = SETTINGS_KNOB_RADIUS * u
+                let x0 = sr.x + radius
+                let usable = std.f64.max(sr.w - 2.0 * radius, 0.0)
+                let th_track = SETTINGS_TRACK_HEIGHT * u
+                emit_rounded_shape(mut out, fade, th.track, if hot || active { 1.0 } else { 0.82 }, "", x0, cy - th_track / 2.0, usable, th_track, th_track / 2.0)
+                if frac > 0.0 {
+                    let fw = std.f64.max(usable * frac, th_track)
+                    emit_rounded_shape(mut out, fade, th.accent, 1.0, "", x0, cy - th_track / 2.0, fw, th_track, th_track / 2.0)
+                }
+                let kr = radius * (if active || hot { 1.18 } else { 1.0 })
+                emit_circle_shape(mut out, fade, th.text, 1.0, "", x0 + usable * frac, cy, kr)
+            }
         }
     }
     if s.settings_editing {

@@ -461,8 +461,10 @@ serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 byt
   special keys route as described above (`ESC` arrives through close). In the settings panel the
   root page opens categories with `RIGHT`/`ENTER`, sub-pages adjust rows with
   `LEFT`/`RIGHT`/`ENTER`, and `ESC` (`close` binding) executes `SettingsBack` before closing the
-  panel or hiding the controls. Clicking `−`/`+` stepper targets emits the same `ApplySetting`
-  actions as the keyboard. Clicking a value row (or `ENTER` on it) emits `SettingsEdit`; while
+  panel or hiding the controls. Clicking a segmented choice emits its `ApplySetting` directly;
+  pressing a slider sets `state.pressed = SettingSlider(global)` and release emits
+  `ApplySetting` from the pointer fraction (snapped to the row's step). Clicking a value row
+  (or `ENTER` on it) emits `SettingsEdit`; while
   `settings_editing` is true the text input section is active, printable characters/Backspace/
   paste edit `settings_edit_text` (first character replaces the fresh prefill), `ENTER` returns
   `ApplySetting` with the canonical value or `SettingsEditReject` (invalid, stays editing), and
@@ -615,7 +617,7 @@ suites:
   pill, idle player with synthetic input).
 - `src/controller_tests.blood`, `src/look_tests.blood`, `src/ass_tests.blood`,
   `src/themes_tests.blood`: controller state/layout/hit-test/actions/drawing including all panels,
-  idle/resume/audio cards, text input, hierarchical settings root/sub-pages/steppers,
+  idle/resume/audio cards, text input, hierarchical settings root/sub-pages/sliders/choices,
   title-slot layout and seamless marquee phases/clipping, settings inline edit validation/
   routing, tracks/study/playlist navigation, themes and
   theme presets, ASS builders, edge cases and degenerate inputs.

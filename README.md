@@ -28,9 +28,9 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 696,136 bytes (679.8 KiB) | — | −46.8% vs previous 1,309,064 B build |
+| Frontend binary | 700,808 bytes (684.4 KiB) | — | −46.5% vs previous 1,309,064 B build |
 
-> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 680 KB binary.**
+> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 684 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
 Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing PSS/RSS and peak
@@ -63,7 +63,7 @@ isolated headless Weston `gpu-next` session described in
 
 | Dialogue study (`F4`) | Settings & themes (`F2`) |
 | --- | --- |
-| ![Dialogue search panel open over dual subtitles](docs/screenshots/study.webp) | ![Settings and themes panel with hierarchical Appearance, Controls and Subtitles sub-pages, stepper buttons and toggle switches](docs/screenshots/settings.webp) |
+| ![Dialogue search panel open over dual subtitles](docs/screenshots/study.webp) | ![Settings and themes panel with hierarchical Appearance, Controls and Subtitles sub-pages, sliders, segmented choices and toggle switches](docs/screenshots/settings.webp) |
 
 ![Animated demo of the controller auto-hiding and waking on pointer movement](docs/screenshots/demo.gif)
 
@@ -90,9 +90,10 @@ What works now:
   clickable bar, seek/volume drag, wheel, auto-hide/fade.
 - **Settings & themes (`F2`):** a two-level panel: the root lists **Appearance** (5 built-in
   themes, visibility, UI scale, hide delay, fade), **Controls** (hide previous/next/volume) and
-  **Subtitles** (size, background, dual subtitles, delay); opening a category shows its
-  sub-settings with pill values, minus/plus steppers and On/Off switches. Click a value (or
-  press `Enter`) to type a new value inline; `Enter` saves it, `Esc` cancels. Changes apply
+  **Subtitles** (size, background, dual subtitles, delay). Inside a category, numeric settings
+  use a wide drag/click slider plus a clickable value pill for exact inline typing, choice
+  settings use large one-click segmented buttons, and booleans use On/Off switches. `Enter`
+  opens inline typing for the selected value; `Enter` saves it, `Esc` cancels. Changes apply
   live, persist to `config.conf` without losing comments, and external edits reload
   automatically (~750 ms poll).
 - **Tracks (`F3`):** audio and subtitle tracks in one panel (tabs), an `Off` row for subtitles,
@@ -331,7 +332,7 @@ that blood-mp does not rebind, such as `s` for screenshots, keep their mpv defau
 | Subtitles & tracks | `F4` | Dialogue search / study panel |
 | Playlist panel | `↑` / `↓`, `PgUp` / `PgDn`, `Enter` | Select row / page / play selected row |
 | Playlist panel | Click row / wheel over panel | Play row / scroll selection |
-| Settings panel | `↑` / `↓`, `→` / `Enter`, `←` / `→`, `Esc` | Select category or row / open category or edit selected value (toggle booleans) / adjust or move cursor / back; click value or row to edit, `−`/`+` to step. While editing: type value, `Enter` save, `Esc` cancel |
+| Settings panel | `↑` / `↓`, `→` / `Enter`, `←` / `→`, `Esc` | Select category or row / open category, enter inline edit or toggle booleans / adjust value / back. Mouse: drag or click sliders, click segmented choices, click value to type, click switches. While editing: type value, `Enter` save, `Esc` cancel |
 | Tracks panel | `←` / `→` or click tabs, `↑` / `↓`, `Enter` | Switch Audio/Subtitles tab, select track, apply track (click also picks) |
 | Study panel | Type, `Backspace`, `↑` / `↓`, `Enter`, `r`, `l`, `Esc` | Search, select result, jump to line and close, replay line, toggle line loop, close |
 | Open prompt | Type, `Backspace`, `Enter`, `Esc` | Enter URL/path/folder/M3U (~ expanded), open, cancel |
@@ -358,10 +359,12 @@ steps it, and `Enter` edits a non-toggle value inline (or toggles a boolean). Cl
 or row also opens inline editing; the pill becomes a text field and the existing text input
 section receives typed characters (letters/digits/punctuation, Backspace, paste). `Enter`
 validates and applies (numbers clamp to their configured range, theme/visibility names are
-case-insensitive), `Esc` cancels. Numeric and choice values also show clickable `−` and `+`
-buttons, and booleans use On/Off switches. Footers show keycap hints (`↑↓ Navigate`, `→ Open`,
-`Esc Close` at the root; `↑↓ Navigate`, `←→ Change`, `Enter Edit`/`Toggle`, `Esc Back` in a
-sub-page; `Enter Save`, `Esc Cancel` while editing).
+case-insensitive), `Esc` cancels. Numeric rows show a wide slider beneath the label/value pill:
+click or drag anywhere on the track to set a value (the pill previews it while dragging and
+applies on release). Choice rows show all options as large segmented buttons (Style and
+Visibility) for one-click selection, and booleans use On/Off switches. Footers show keycap hints
+(`↑↓ Navigate`, `→ Open`, `Esc Close` at the root; `↑↓ Navigate`, `←→ Change`, `Enter Edit`/`Toggle`,
+`Esc Back` in a sub-page; `Enter Save`, `Esc Cancel` while editing).
 
 | Row | `config.conf` key | Values |
 | --- | --- | --- |

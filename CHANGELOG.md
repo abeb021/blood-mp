@@ -10,15 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Tests:** 299 automated tests (up from 293), covering the full-width title slot and
-  marquee phase/activity rules, hierarchical settings root/sub-pages, stepper hits/actions,
-  inline value editing/canonicalization, `Ctrl+V` paste sanitization/UTF-8 caps, input-section
-  paste bindings and paste routing.
+  marquee phase/activity rules, hierarchical settings root/sub-pages, slider drag/release and
+  choice hits/actions, inline value editing/canonicalization, `Ctrl+V` paste
+  sanitization/UTF-8 caps, input-section paste bindings and paste routing.
 - **Optimization pass (startup, memory, binary size, allocations):**
   - **Binary size:** release/Nix/CI builds now use
     `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
     `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
     The stripped Linux x86_64 ELF shrinks from **1,309,064 to 677,248 bytes (−48.3%)**
-    in the optimization pass and is **696,136 bytes (−46.8%)** including the UI, clipboard and
+    in the optimization pass and is **700,808 bytes (−46.5%)** including the UI, clipboard and
     animation additions below (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
     tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
   - **Startup:** input sections are installed before `loadfile`, core playback/media
@@ -120,23 +120,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `title_offset`, `title_period`, `State.title_marquee_active`, `State.advance_title`,
   `State.reset_title_scroll`); the player wakes at a 33 ms tick only while a marquee is
   actually animating and resets the phase when the title changes or controls hide.
-- **Settings became a two-level panel with steppers:** `F2` now opens three category cards —
-  **Appearance** (5 settings), **Controls** (3) and **Subtitles** (4) — instead of a long flat
-  list. `→`/`Enter` or a click opens a category; `Esc` or the header back button returns to the
-  categories; `↑`/`↓` selects and `←`/`→`/`Enter` adjusts. Sub-pages keep value pills and On/Off
-  switches, while numeric/choice rows now show clickable `−` and `+` steppers around the value,
-  so UI scale can be lowered or raised with the mouse as well as the keyboard. Headers show a
-  `Settings › Category` breadcrumb and footers show context keycap hints. Categories and page
-  helpers are pure (`settings_category_*`, `settings_page_*`, `settings_global_row`); actions
-  `SettingsEnter`/`SettingsBack` and targets `SettingStep`/`SettingsBack` keep layout, hit
-  testing, keyboard and mouse routing in sync. Clicking a value or pressing `Enter` starts
-  inline keyboard editing of non-toggle settings: the value pill becomes an input routed
-  through the existing text section (with paste support), `Enter` validates/canonicalizes and
-  applies (clamping numeric ranges and accepting theme/visibility names case-insensitively),
-  `Esc` cancels, and invalid input keeps the field open with an accent warning. All 12
-  persisted settings and their config keys are unchanged.
+- **Settings became a two-level panel with sliders and segmented choices:** `F2` now opens
+  three category cards — **Appearance** (5 settings), **Controls** (3) and **Subtitles** (4) —
+  instead of a long flat list. `→`/`Enter` or a click opens a category; `Esc` or the header back
+  button returns to the categories; `↑`/`↓` selects and `←`/`→` steps. Sub-pages use larger
+  54-unit rows with generous hit targets following common slider/stepper UX guidance: numeric
+  rows (UI scale, hide delay, fade, subtitle size, subtitle delay) get a wide click/drag slider
+  with the value pill above it (linked coarse slider + fine text input); choice rows (Style and
+  Visibility) get large segmented buttons showing all options for one-click selection; booleans
+  keep On/Off switches (made larger). A slider press previews the quantized value in the pill
+  and moves the knob live; release applies it (snapping to each setting's step). Clicking a
+  value or pressing `Enter` starts inline keyboard editing routed through the existing text
+  section (with paste support): `Enter` validates/canonicalizes and applies (clamping numeric
+  ranges and accepting theme/visibility names case-insensitively), `Esc` cancels, and invalid
+  input keeps the field open with an accent warning. Headers show a `Settings › Category`
+  breadcrumb and footers show context keycap hints. Categories and page helpers are pure
+  (`settings_category_*`, `settings_page_*`, `settings_global_row`, `settings_slider_*`,
+  `settings_choice_*`); actions `SettingsEnter`/`SettingsBack`/`SettingsEdit*` and targets
+  `SettingSlider`/`SettingChoice`/`SettingsBack` keep layout, hit testing, keyboard and mouse
+  routing in sync. All 12 persisted settings and their config keys are unchanged.
 - **UI scale recovery cap:** `ui-scale` is now clamped to `0.5–2.0` (was `0.5–3.0`) in
-  config loading, settings edits/steppers, runtime canonicalization and `Theme.scale_for`.
+  config loading, settings inline edits/sliders, runtime canonicalization and `Theme.scale_for`.
   Existing configs with a larger value load as `2.0` so the settings panel and controls stay
   on-screen and `F2` can always lower the scale again, instead of locking the UI out at an
   extreme size.
