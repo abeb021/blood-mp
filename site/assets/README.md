@@ -9,7 +9,7 @@ Pages; there is no build step and no external request.
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Playing a film with dual subtitles, controller, title filling the bar slot between volume and time and CC badges | Hero |
+| `main.webp` | Playing a film with dual subtitles, controller, title filling the bar slot between volume and time and CC badges | Open Graph/Twitter preview (`og:image`), not shown on the page |
 | `settings.webp` | Settings (`F2`) → Subtitles sub-page with breadcrumb/back button, value sliders, inline value editing, On/Off switches and keycap hints | Settings section |
 | `study.webp` | Dialogue search (`F4`) with query `signal` and three sidecar matches | Subtitle section |
 | `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab | Tracks section |
