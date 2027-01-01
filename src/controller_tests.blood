@@ -78,6 +78,13 @@ priv fn find_spot(l: Layout, target: Target) -> Rect {
     Rect {}
 }
 
+priv fn find_step(l: Layout, global: u64, dir: i64) -> Spot {
+    for spot in l.settings_steps {
+        if spot.target == Target.SettingStep(global, dir) { return spot }
+    }
+    Spot {}
+}
+
 priv fn center_of(r: Rect) -> (f64, f64) {
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
@@ -574,20 +581,65 @@ test "drawing an unknown duration omits total time and handles odd values" {
     assert s.draw().len() > 0
 }
 
-test "title is escaped, truncated and dropped when it cannot fit" {
+test "title is escaped, fills its slot and marquees when it overflows" {
     let s = sample(1280.0, 720.0)
     s.title = "Bad {\\an8} title\nline"
     let out = s.draw()
     assert out.contains("Bad \\{\\\u{2060}an8} title line")
     assert !out.contains("{\\an8}")
+    assert !s.layout().title_overflow
 
     let long = sample(400.0, 800.0)
-    long.title = "A very long film title that will never fit in a chip on a narrow window"
+    let text = "A very long film title that will never fit in a slot on a narrow window"
+    long.title = text.clone()
     let l = long.layout()
     assert l.title.w > 0.0
-    assert l.title_text.ends_with("…")
+    assert l.title_text == text
+    assert l.title_overflow
+    assert l.title_offset == 0.0
     assert l.title.x + l.title.w <= 400.0
-    assert long.draw().contains("…")
+    let gap = long.theme.title_gap * l.scale
+    assert l.title.x >= l.volume.x + l.volume.w + gap - 0.001
+    assert near(l.title.x + l.title.w, l.time.x - gap)
+    let long_out = long.draw()
+    assert long_out.contains("window")
+    assert long_out.contains("\\clip(")
+    assert !long_out.contains("…")
+
+    // Marquee phases: start hold, slide left, end hold, wrap.
+    let title_size = long.theme.title_size * l.scale
+    let full_w = text_width(text, title_size)
+    let overflow_w = full_w - l.title.w
+    assert overflow_w > 0.0
+    let scroll_s = overflow_w / (TITLE_MARQUEE_SPEED * l.scale)
+    let cycle = TITLE_MARQUEE_HOLD_START + scroll_s + TITLE_MARQUEE_HOLD_END
+    long.title_phase = 0.0
+    assert long.layout().title_offset == 0.0
+    long.title_phase = TITLE_MARQUEE_HOLD_START * 0.5
+    assert long.layout().title_offset == 0.0
+    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s * 0.5
+    assert near(long.layout().title_offset, overflow_w * 0.5)
+    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s + 0.2
+    assert near(long.layout().title_offset, overflow_w)
+    long.title_phase = cycle + TITLE_MARQUEE_HOLD_START * 0.5
+    assert long.layout().title_offset == 0.0
+    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s * 0.5
+    let mid = long.layout()
+    let start_out = long.draw()
+    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s
+    assert long.draw() != start_out
+    // Invalid phases fall back to the start hold.
+    long.title_phase = nan()
+    assert long.layout().title_offset == 0.0
+    long.title_phase = -5.0
+    assert long.layout().title_offset == 0.0
+    long.title_phase = inf()
+    assert long.layout().title_offset == 0.0
+    // The title hit area spans the whole slot, including the moved text.
+    let (tx, ty) = center_of(long.layout().title)
+    assert hit(long, tx, ty) == Target.Title
+    assert long.title_marquee_active()
+    assert mid.title_overflow
 
     // Too narrow for the gap between mute and the menu: title disappears but the bar stays.
     let short = sample(100.0, 60.0)
@@ -596,6 +648,67 @@ test "title is escaped, truncated and dropped when it cannot fit" {
     assert ls.title.w == 0.0
     assert ls.bar.w > 0.0
     assert !short.draw().contains("Film")
+    assert !short.title_marquee_active()
+}
+
+test "title marquee activity matches layout and only animates overflow" {
+    let long = std.text.repeat("Long film title words ", 12)
+    for size in [(1280.0f64, 720.0f64), (1920.0, 1080.0), (640.0, 360.0), (400.0, 800.0), (320.0, 180.0), (100.0, 60.0)] {
+        let s = sample(size.0, size.1)
+        s.title = "A"
+        let l = s.layout()
+        assert !l.title_overflow
+        assert s.title_marquee_active() == l.title_overflow
+        s.title = long.clone()
+        let l2 = s.layout()
+        assert s.title_marquee_active() == l2.title_overflow
+        if l2.title.w > 0.0 && l2.title_overflow {
+            assert l2.title_text == long
+            assert l2.title.w > 0.0
+            assert l2.title.x + l2.title.w <= size.0 + 0.001
+        }
+    }
+    let hidden = sample(400.0, 800.0)
+    hidden.title = long.clone()
+    assert hidden.title_marquee_active()
+    hidden.visible = false
+    assert !hidden.title_marquee_active()
+    hidden.visible = true
+    hidden.fade = 0.0
+    assert !hidden.title_marquee_active()
+    hidden.fade = 1.0
+    hidden.audio_only = true
+    assert !hidden.title_marquee_active()
+    let idle = sample(400.0, 800.0)
+    idle.title = long
+    idle.idle = true
+    assert !idle.title_marquee_active()
+
+    // Multi-byte titles cap on a UTF-8 boundary.
+    let cyr = sample(400.0, 800.0)
+    cyr.title = std.text.repeat("é", 2000)
+    let cl = cyr.layout()
+    assert cl.title_text.len() <= TITLE_RENDER_MAX_BYTES
+    assert cl.title_text.len() >= TITLE_RENDER_MAX_BYTES - 1
+}
+
+test "title marquee phase advances safely and resets" {
+    let s = sample(400.0, 800.0)
+    s.title_phase = 2.5
+    s.reset_title_scroll()
+    assert s.title_phase == 0.0
+    assert !s.advance_title(0.0)
+    assert !s.advance_title(-1.0)
+    assert !s.advance_title(nan())
+    assert !s.advance_title(inf())
+    assert s.advance_title(0.25)
+    assert near(s.title_phase, 0.25)
+    s.title_phase = nan()
+    assert s.advance_title(0.5)
+    assert near(s.title_phase, 0.5)
+    s.title_phase = -4.0
+    assert s.advance_title(0.25)
+    assert near(s.title_phase, 0.25)
 }
 
 test "play, mute and fullscreen change the drawn icons" {
@@ -1398,11 +1511,14 @@ test "truncation is budget-driven and bounds huge titles, labels and errors" {
 
     let s = sample(1280.0, 720.0)
     s.title = huge.clone()
+    let tl = s.layout()
     let out = s.draw()
+    assert tl.title_text.len() == TITLE_RENDER_MAX_BYTES
+    assert tl.title_overflow
     assert out.len() < 50_000
     assert out.contains("AAAA")
-    assert out.contains("…")
-    assert !out.contains(std.text.repeat("A", 200))
+    assert out.contains("\\clip(")
+    assert !out.contains("…")
 
     let p = sample(1280.0, 720.0)
     p.menu_open = true
@@ -1541,6 +1657,25 @@ test "settings metadata, keys, labels and values" {
     assert VISIBILITY_MODES.len() == 3
     assert VISIBILITY_MODES[0] == "auto" && VISIBILITY_MODES[1] == "always" && VISIBILITY_MODES[2] == "never"
     assert settings_row_count() == 12
+    assert SETTINGS_CATEGORY_COUNT == 3
+    assert settings_category_count(0) == 5 && settings_category_count(1) == 3
+    assert settings_category_count(2) == 4 && settings_category_count(3) == 0
+    assert settings_category_start(0) == 0 && settings_category_start(1) == 5 && settings_category_start(2) == 8
+    assert settings_category_of(0) == 0 && settings_category_of(4) == 0
+    assert settings_category_of(5) == 1 && settings_category_of(7) == 1
+    assert settings_category_of(8) == 2 && settings_category_of(11) == 2
+    assert settings_category_label(0) == "Appearance"
+    assert settings_category_label(1) == "Controls"
+    assert settings_category_label(2) == "Subtitles"
+    assert settings_category_label(3) == ""
+    assert settings_category_hint(0) != "" && settings_category_hint(1) != "" && settings_category_hint(2) != ""
+    assert settings_page_row_count(0) == 3
+    assert settings_page_row_count(1) == 5 && settings_page_row_count(2) == 3 && settings_page_row_count(3) == 4
+    assert settings_page_row_count(99) == 3
+    assert settings_global_row(0, 2) == 2
+    assert settings_global_row(1, 4) == 4 && settings_global_row(2, 0) == 5
+    assert settings_global_row(3, 3) == 11 && settings_global_row(2, 7) == 12
+    assert settings_section(0) == "Appearance" && settings_section(5) == "Controls" && settings_section(11) == "Subtitles"
     let keys = ["ui-style", "ui-visibility", "ui-scale", "ui-hide-delay", "ui-fade",
         "ui-hide-previous", "ui-hide-next", "ui-hide-volume", "sub-font-size",
         "sub-background", "sub-secondary", "sub-delay"]
@@ -1735,28 +1870,52 @@ test "apply setting updates state optimistically and settings_move clamps" {
     assert near(s.sub_delay, -10.0)
     s.apply(.ApplySetting("unknown-key", "1"))
 
+    // Page-aware movement and navigation actions.
+    s.settings_open = true
+    s.settings_page = 0
     s.settings_index = 0
     s.apply(.SettingsMove(3))
-    assert s.settings_index == 3
+    assert s.settings_index == 2
     s.apply(.SettingsMove(-99))
     assert s.settings_index == 0
     s.apply(.SettingsMove(1_000_000))
-    assert s.settings_index == settings_row_count() - 1
+    assert s.settings_index == 2
+    s.apply(.SettingsEnter(1))
+    assert s.settings_page == 2 && s.settings_index == 0
+    s.apply(.SettingsMove(3))
+    assert s.settings_index == 2
+    s.apply(.SettingsMove(1_000_000))
+    assert s.settings_index == 2
+    s.apply(.SettingsBack)
+    assert s.settings_page == 0 && s.settings_index == 1
+    s.apply(.SettingsEnter(0))
+    assert s.settings_page == 1 && s.settings_index == 0
+    s.apply(.SettingsMove(1_000_000))
+    assert s.settings_index == 4
+    s.apply(.SettingsBack)
+    assert s.settings_page == 0 && s.settings_index == 0
+    s.apply(.CloseMenu)
+    assert !s.settings_open && s.settings_page == 0
+    s.apply(.OpenMenu(Target.Settings))
+    assert s.settings_open && s.settings_page == 0 && s.settings_index == 0
 }
 
-test "settings panel layout, drawing, hit rows and clicks" {
+test "settings root categories, sub-pages, steppers and clicks" {
     let s = sample(1280.0, 720.0)
     let l0 = s.layout()
     assert l0.settings_panel.w == 0.0 && l0.settings_rows.len() == 0
 
+    // Root page: three category cards.
     s.settings_open = true
     let l = s.layout()
+    assert l.settings_page == 0
     assert l.settings_panel.w > 0.0 && l.settings_panel.h > 0.0
     assert inside(l.settings_panel, 1280.0, 720.0)
     assert l.settings_panel.y + l.settings_panel.h < l.bar.y
-    assert l.settings_row_count == 12 && l.settings_rows.len() == 12
+    assert l.settings_row_count == 3 && l.settings_rows.len() == 3
     assert l.settings_row_first == 0
-    assert l.settings_row_height > 0.0
+    assert near(l.settings_row_height, 58.0)
+    assert l.settings_steps.len() == 0 && l.settings_back.w == 0.0
     for i in 0..l.settings_rows.len() {
         let spot = l.settings_rows[i]
         assert spot.target == Target.SettingRow(i)
@@ -1767,44 +1926,153 @@ test "settings panel layout, drawing, hit rows and clicks" {
     assert hit(s, hx, hy) == Target.Panel
     let (fx, fy) = center_of(l.settings_footer)
     assert hit(s, fx, fy) == Target.Panel
+    assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .SettingsEnter(0)
+    assert action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .SettingsEnter(2)
+    assert action_for(s, Target.SettingRow(3), 0.0, 0.0, s.duration) is .None
+    assert action_for(s, Target.SettingStep(0, 1), 0.0, 0.0, s.duration) is .None
+    let root_out = s.draw()
+    assert root_out.contains("Settings") && root_out.contains("Choose a group")
+    assert root_out.contains("Appearance") && root_out.contains("Controls") && root_out.contains("Subtitles")
+    assert root_out.contains("Theme, visibility, scale and timing")
+    assert root_out.contains("Hide bar buttons")
+    assert root_out.contains("Size, background, dual subtitles and delay")
+    assert root_out.contains("›")
+    assert root_out.contains("↑↓") && root_out.contains("Navigate")
+    assert root_out.contains("→") && root_out.contains("Open")
+    assert root_out.contains("Esc") && root_out.contains("Close")
+    assert !root_out.contains("UI scale") && !root_out.contains("Subtitle size")
+    // Hovering a category changes drawing.
+    let (rx, ry) = center_of(l.settings_rows[1].rect)
+    s.pointer(rx, ry)
+    s.set_hovered(true)
+    assert s.draw() != root_out
+    s.leave()
+
+    // Clicking/Entering a category opens its sub-page.
+    let (c0x, c0y) = center_of(l.settings_rows[0].rect)
+    let enter = press(mut s, c0x, c0y)
+    assert enter is .SettingsEnter(0)
+    s.apply(enter)
+    assert s.settings_open && s.settings_page == 1 && s.settings_index == 0
+
+    // Appearance sub-page: five rows with minus/value/plus steppers.
+    let a = s.layout()
+    assert a.settings_page == 1
+    assert a.settings_row_count == 5 && a.settings_rows.len() == 5
+    assert near(a.settings_row_height, 38.0)
+    assert a.settings_row_first == 0
+    assert a.settings_back.w > 0.0 && a.settings_back.h > 0.0
+    let (bx, by) = center_of(a.settings_back)
+    assert hit(s, bx, by) == Target.SettingsBack
+    assert action_for(s, Target.SettingsBack, bx, by, s.duration) is .SettingsBack
+    let header_far = Rect { x: a.settings_header.x + a.settings_header.w - 2.0, y: a.settings_header.y + 2.0, w: 2.0, h: 2.0 }
+    let (plain_x, plain_y) = center_of(header_far)
+    assert hit(s, plain_x, plain_y) == Target.Panel
+    for i in 0..a.settings_rows.len() {
+        let spot = a.settings_rows[i]
+        assert spot.target == Target.SettingRow(i)
+        let (cx, cy) = center_of(spot.rect)
+        assert hit(s, cx, cy) == Target.SettingRow(i)
+    }
+    assert a.settings_steps.len() == 10
+    for step in a.settings_steps {
+        let (cx, cy) = center_of(step.rect)
+        assert hit(s, cx, cy) == step.target
+    }
     assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .ApplySetting("ui-style", "clean")
     if action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
         assert k == "ui-scale" && v == "1.05"
     } else { assert false }
-    assert action_for(s, Target.SettingRow(12), 0.0, 0.0, s.duration) is .None
-
-    let out = s.draw()
-    assert out.contains("Settings") && out.contains("Style") && out.contains("blood")
-    assert out.contains("UI scale") && out.contains("1.00")
-    assert out.contains("Appearance") && !out.contains("11 / 12")
-    assert out.contains("↑↓") && out.contains("Navigate")
-    assert out.contains("←→") && out.contains("Change")
-    assert out.contains("Esc") && out.contains("Close")
-    // Toggle rows render On/Off labels and vector switches.
-    assert out.contains("Hide previous") && out.contains("Off")
-    // Hover and selected row change drawing.
-    let (rx, ry) = center_of(l.settings_rows[4].rect)
-    s.pointer(rx, ry)
-    s.set_hovered(true)
-    let hovered = s.draw()
-    assert hovered != out
-    s.leave()
-    s.settings_index = 5
+    if action_for(s, Target.SettingStep(2, -1), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
+        assert k == "ui-scale" && v == "0.95"
+    } else { assert false }
+    assert is_setting(action_for(s, Target.SettingStep(0, -1), 0.0, 0.0, s.duration), "ui-style", "crimson")
+    let aout = s.draw()
+    assert aout.contains("Appearance") && aout.contains("Settings") && aout.contains("›")
+    assert aout.contains("Style") && aout.contains("blood")
+    assert aout.contains("UI scale") && aout.contains("1.00")
+    assert aout.contains("Hide delay") && aout.contains("Fade")
+    assert aout.contains("−") && aout.contains("+")
+    assert aout.contains("↑↓") && aout.contains("Navigate")
+    assert aout.contains("←→") && aout.contains("Change")
+    assert aout.contains("Esc") && aout.contains("Back")
+    assert !aout.contains("Subtitle size") && !aout.contains("Hide previous")
+    // Selected row and hover change drawing.
+    s.settings_index = 2
     let moved = s.draw()
-    assert moved != out
-    assert moved.contains("Hide previous") && moved.contains("Off")
-    assert moved.contains("Controls")
+    assert moved != aout
+    let (hx2, hy2) = center_of(a.settings_rows[4].rect)
+    s.pointer(hx2, hy2)
+    s.set_hovered(true)
+    assert s.draw() != moved
+    s.leave()
 
-    // Clicking a row cycles/increments it.
+    // Clicking the stepper buttons adjusts down/up (keyboard Left/Right too).
     let s2 = sample(1280.0, 720.0)
     s2.settings_open = true
-    let (cx, cy) = center_of(s2.layout().settings_rows[0].rect)
-    let action = press(mut s2, cx, cy)
-    assert is_setting(action, "ui-style", "clean")
-    s2.apply(action)
-    assert s2.look_name == "clean"
+    s2.settings_page = 1
+    s2.settings_index = 2
+    let l2 = s2.layout()
+    let minus_spot = find_step(l2, 2, -1)
+    let (mx, my) = center_of(minus_spot.rect)
+    let dec = press(mut s2, mx, my)
+    assert dec is .ApplySetting("ui-scale", "0.95")
+    s2.apply(dec)
+    assert near(s2.theme.scale, 0.95)
+    let l2b = s2.layout()
+    let plus_spot = find_step(l2b, 2, 1)
+    let (px, py) = center_of(plus_spot.rect)
+    let inc = press(mut s2, px, py)
+    assert inc is .ApplySetting("ui-scale", "1.00")
+    s2.apply(inc)
+    assert near(s2.theme.scale, 1.0)
+
+    // Controls sub-page: 3 toggle rows, no steppers.
+    s.settings_page = 2
+    s.settings_index = 0
+    let cl = s.layout()
+    assert cl.settings_row_count == 3 && cl.settings_rows.len() == 3
+    assert cl.settings_steps.len() == 0
+    let cout = s.draw()
+    assert cout.contains("Controls") && cout.contains("Hide previous")
+    assert cout.contains("Hide next") && cout.contains("Hide volume")
+    assert cout.contains("Off") && cout.contains("On") == false
+    let (tx, ty) = center_of(cl.settings_rows[0].rect)
+    let toggle_action = action_for(s, Target.SettingRow(0), tx, ty, s.duration)
+    assert is_setting(toggle_action, "ui-hide-previous", "yes")
+    let toggled = s
+    toggled.settings_page = 2
+    toggled.settings_index = 0
+    let tpress = press(mut toggled, tx, ty)
+    assert is_setting(tpress, "ui-hide-previous", "yes")
+    toggled.apply(tpress)
+    assert toggled.hide_previous
+    assert toggled.draw().contains("On")
+    // Back returns to the category that was open.
+    let back_action = action_for(toggled, Target.SettingsBack, 0.0, 0.0, toggled.duration)
+    assert back_action is .SettingsBack
+    toggled.apply(back_action)
+    assert toggled.settings_page == 0 && toggled.settings_index == 1
+    toggled.apply(.SettingsBack)
+    assert toggled.settings_page == 0 && toggled.settings_index == 1
+
+    // Subtitles sub-page: 4 rows, steppers for size and delay, switches for toggles.
+    let sub = sample(1280.0, 720.0)
+    sub.settings_open = true
+    sub.settings_page = 3
+    sub.settings_index = 1
+    let sl = sub.layout()
+    assert sl.settings_row_count == 4 && sl.settings_rows.len() == 4
+    assert sl.settings_steps.len() == 4
+    assert find_step(sl, 8, -1).target == Target.SettingStep(8, -1)
+    assert find_step(sl, 11, 1).target == Target.SettingStep(11, 1)
+    let sout = sub.draw()
+    assert sout.contains("Subtitles") && sout.contains("Subtitle size") && sout.contains("Default")
+    assert sout.contains("Subtitle background") && sout.contains("Dual subtitles")
+    assert sout.contains("Subtitle delay") && sout.contains("0 s")
+
     // Settings button toggles via OpenMenu/CloseMenu actions.
-    assert action_for(s2, Target.Settings, 0.0, 0.0, s2.duration) is .CloseMenu
+    assert action_for(toggled, Target.Settings, 0.0, 0.0, toggled.duration) is .CloseMenu
     let s3 = sample(1280.0, 720.0)
     assert action_for(s3, Target.Settings, 0.0, 0.0, s3.duration) is .OpenMenu(Target.Settings)
 }
@@ -1812,15 +2080,16 @@ test "settings panel layout, drawing, hit rows and clicks" {
 test "settings panel scrolls around the selected row on small viewports" {
     let s = sample(320.0, 180.0)
     s.settings_open = true
-    s.settings_index = 11
+    s.settings_page = 3
+    s.settings_index = 3
     let l = s.layout()
     assert l.settings_panel.w > 0.0
     assert inside(l.settings_panel, 320.0, 180.0)
     assert l.settings_panel.y + l.settings_panel.h <= l.bar.y
-    assert l.settings_row_count > 0 && l.settings_row_count < 12
+    assert l.settings_row_count > 0 && l.settings_row_count < 4
     assert l.settings_rows.len() == l.settings_row_count
     assert l.settings_row_first > 0
-    assert l.settings_rows[l.settings_rows.len() - 1].target == Target.SettingRow(11)
+    assert l.settings_rows[l.settings_rows.len() - 1].target == Target.SettingRow(3)
     for i in 0..l.settings_rows.len() {
         let spot = l.settings_rows[i]
         assert inside(spot.rect, 320.0, 180.0)
@@ -1828,12 +2097,13 @@ test "settings panel scrolls around the selected row on small viewports" {
         assert hit(s, cx, cy) == spot.target
     }
     let out = s.draw()
-    assert out.contains("Settings") && out.contains("↑↓")
+    assert out.contains("Settings") && out.contains("↑↓") && out.contains("Subtitles")
     // Degenerate sizes hide the panel instead of trapping.
     for wh in [(240.0f64, 140.0f64), (100.0, 60.0), (1.0, 1.0)] {
         let d = sample(wh.0, wh.1)
         d.settings_open = true
-        d.settings_index = 11
+        d.settings_page = 3
+        d.settings_index = 3
         let ld = d.layout()
         assert inside(ld.settings_panel, wh.0, wh.1)
         let outd = d.draw()
@@ -2632,6 +2902,9 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     e.resume_prompt = true
     assert key_action(e, "ESC") is .PromptCancel
     e.prompt_kind = PromptKind.None
+    e.settings_page = 2
+    assert key_action(e, "ESC") is .SettingsBack
+    e.settings_page = 0
     assert key_action(e, "ESC") is .CloseMenu
     e.study_open = false
     assert key_action(e, "ESC") is .CloseMenu
@@ -2656,7 +2929,8 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     en.study_results = study_vec3()
     en.study_index = 1
     en.settings_open = true
-    en.settings_index = 8
+    en.settings_page = 3
+    en.settings_index = 0
     en.tracks_open = true
     en.audio_tracks = tracks_vec3()
     en.tracks_index = 1
@@ -2669,6 +2943,7 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     en.study_open = false
     assert is_setting(key_action(en, "ENTER"), "sub-font-size", "1")
     en.settings_open = false
+    en.settings_page = 0
     assert is_track_pick(key_action(en, "ENTER"), 0, 2)
     en.tracks_open = false
     if key_action(en, "ENTER") is .PlaylistPlay(i) { assert i == 2 } else { assert false }
@@ -2679,11 +2954,18 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     let a = sample(1280.0, 720.0)
     a.settings_open = true
     a.settings_index = 0
-    assert is_setting(key_action(a, "RIGHT"), "ui-style", "clean")
-    assert is_setting(key_action(a, "LEFT"), "ui-style", "crimson")
+    // Root page: Right/Enter opens the focused category; Left is inert.
+    assert key_action(a, "RIGHT") is .SettingsEnter(0)
+    assert key_action(a, "ENTER") is .SettingsEnter(0)
+    assert key_action(a, "LEFT") is .None
     assert key_action(a, "UP") is .SettingsMove(-1)
     assert key_action(a, "DOWN") is .SettingsMove(1)
+    a.settings_page = 1
+    assert is_setting(key_action(a, "RIGHT"), "ui-style", "clean")
+    assert is_setting(key_action(a, "LEFT"), "ui-style", "crimson")
+    assert is_setting(key_action(a, "ENTER"), "ui-style", "clean")
     a.settings_open = false
+    a.settings_page = 0
     a.tracks_open = true
     a.audio_tracks = tracks_vec3()
     assert key_action(a, "LEFT") is .TracksTab(-1)
@@ -2741,17 +3023,18 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     assert key_action(pr, "SPACE") is .None
 }
 
-test "audit fixes: plain title label, seek hit band, disabled hover, volume tooltip, buffering clamp" {
-    // Title is plain text in the control row between volume and time: width is
-    // the text only, centred in the free gap.
+test "audit fixes: title fills slot, seek hit band, disabled hover, volume tooltip, buffering clamp" {
+    // Title owns the full control-row slot between volume and time; a fitting
+    // label is centered inside it and the text event is clipped to it.
     let s = sample(1280.0, 720.0)
     let l = s.layout()
-    let expect_w = text_width("Film Night", 18.0)
-    assert near(l.title.w, expect_w)
     let gap_left = l.volume.x + l.volume.w + s.theme.title_gap
     let gap_right = l.time.x - s.theme.title_gap
-    assert l.title.x >= gap_left - 0.001 && l.title.x + l.title.w <= gap_right + 0.001
+    assert near(l.title.x, gap_left)
+    assert near(l.title.x + l.title.w, gap_right)
     assert near(l.title.x + l.title.w / 2.0, (gap_left + gap_right) / 2.0)
+    assert !l.title_overflow && l.title_offset == 0.0
+    assert s.draw().contains("\\clip(")
     assert l.title.y >= l.seek.y + l.seek.h - 0.001 && l.title.y + l.title.h <= l.bar.y + l.bar.h
 
     // Seek hit band is at least 24 px tall while the drawn seek geometry is unchanged.

@@ -6,7 +6,7 @@
 # Outputs into docs/screenshots (or OUT_DIR):
 #   main.<ext>      playing generated fixture with dual subtitles + controls
 #   playlist.<ext>  three-item playlist panel open (Tab), keyboard selection
-#   settings.<ext>  F2 settings panel (12 rows), "Dual subtitles" row selected
+#   settings.<ext>  F2 settings → Subtitles sub-page, "Dual subtitles" row selected
 #   study.<ext>     F4 dialogue search over the sidecar cues, query "signal"
 #   tracks.<ext>    F3 tracks panel on the Subtitles tab with tracks listed
 #   idle.<ext>      idle window (no inputs, force-window=yes)
@@ -630,9 +630,11 @@ wake_pointer
 sleep 0.3
 xdotool key --clearmodifiers F2
 sleep 0.4
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  xdotool key --clearmodifiers Down
-  sleep 0.06
+# Settings root: Appearance -> Controls -> Subtitles, open Subtitles, then
+# select "Dual subtitles" (row 3: size, background, dual subtitles, delay).
+for key in Down Down Right Down Down; do
+  xdotool key --clearmodifiers "$key"
+  sleep 0.12
 done
 sleep 0.35
 capture "$TMP/settings.png"

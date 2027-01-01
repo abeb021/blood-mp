@@ -830,7 +830,10 @@ pub fn apply_text(mut s: controller.State, token: u64, value: str) -> bool {
         if value.len() <= MAX_MEDIA_TITLE_BYTES && value == s.title { return false }
         let capped = input.cap_text(value, MAX_MEDIA_TITLE_BYTES)
         let changed = s.title != capped
-        if changed { s.title = capped }
+        if changed {
+            s.title = capped
+            s.reset_title_scroll()
+        }
         changed
     } else if token == TOK_FULLSCREEN {
         let on = parse_flag(value)
@@ -996,6 +999,7 @@ pub fn apply_unset(mut s: controller.State, token: u64) -> bool {
     } else if token == TOK_MEDIA_TITLE {
         let changed = s.title != ""
         s.title = ""
+        s.reset_title_scroll()
         changed
     } else if token == TOK_FULLSCREEN {
         let changed = s.fullscreen
@@ -1553,6 +1557,8 @@ pub struct Session {
     pub last_render_ns: u64 = 0
     /// True once at least one overlay sync attempt ran (throttle baseline).
     pub has_rendered: bool = false
+    /// True while the overflowing title marquee needs animation ticks.
+    pub title_marquee: bool = false
     /// Tracked for the upcoming tracks/subtitle menu (not drawn yet).
     pub sub_visible: bool = true
     /// True while observations deferred by `open_raw` still need installing.
@@ -1870,6 +1876,12 @@ pub fn Session.advance(mut s: Session, dt: f64, want: bool) {
     if s.state.visible != was_visible || s.state.fade != was_fade {
         s.mark_dirty()
     }
+    if s.title_marquee && s.state.shown() && dt > 0.0 && dt.is_finite() {
+        let title_dt = if dt > FADE_TICK_SECONDS { FADE_TICK_SECONDS } else { dt }
+        if s.state.advance_title(title_dt) {
+            s.mark_dirty()
+        }
+    }
 }
 
 /// Config file polling interval for live reload.
@@ -1886,7 +1898,7 @@ pub fn Session.wait_timeout(s: Session, now_ns: u64, want_visible: bool) -> f64 
     if s.fade_animating(want_visible) {
         return FADE_TICK_SECONDS
     }
-    let timeout = IDLE_WAIT_SECONDS
+    let timeout = if s.title_marquee && s.state.shown() { FADE_TICK_SECONDS } else { IDLE_WAIT_SECONDS }
     // Only auto-hide mode waits for the activity deadline; `always` stays
     // visible indefinitely and must never spin at a zero timeout once the
     // auto-hide deadline has passed.
@@ -3370,7 +3382,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
     if ev.name == input.CLOSE_BINDING {
         if ev.pressed() {
             let action = controller.key_action(s.state, "ESC")
-            if action is .CloseMenu || action is .PromptCancel || action is .ResumeDismiss {
+            if action is .CloseMenu || action is .SettingsBack || action is .PromptCancel || action is .ResumeDismiss {
                 s.touch(now_ns)
                 return apply_and_check(mut s, p, action)
             }
@@ -3692,6 +3704,11 @@ priv fn handle_event(mut s: Session, p: mpv.Player, ev: mpv.Event, now_ns: u64) 
 /// by `render_due`. A failed send stays dirty so the next wake retries it.
 priv fn sync_overlay(mut s: Session, p: mpv.Player, now_ns: u64) needs { mpv.Lib, std.Unsafe } {
     if !s.render_dirty { return }
+    let marquee = controller.State.title_marquee_active(s.state)
+    s.title_marquee = marquee
+    if !marquee && s.state.title_phase != 0.0 {
+        s.state.reset_title_scroll()
+    }
     if !s.state.shown() && !s.overlay.shown {
         s.mark_synced(now_ns)
         return

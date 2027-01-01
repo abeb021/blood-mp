@@ -208,6 +208,6 @@ Covered by `src/mpv_tests.blood`:
   the host environment. Since the test binary links `libmpv.so.2`, tests in
   `src/mpv_tests.blood` (and other FFI tests) provide `mpv.Lib` / `std.Unsafe` (directly or
   through `api_version()` / `Player`) so they run with the host `LD_LIBRARY_PATH`. The full
-  suite is **293 tests** in `src/*_tests.blood` (ASan/UBSan runs pass locally on Linux; macOS and
+  suite is **297 tests** in `src/*_tests.blood` (ASan/UBSan runs pass locally on Linux; macOS and
   Windows build/test in CI; MPRIS tests are
   in `src/mpris_tests.blood` and add no FFI symbols).

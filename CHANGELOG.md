@@ -9,16 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Tests:** 293 automated tests (up from 291), adding coverage for the control-row title
-  geometry, redesigned settings panel layout/drawing, `Ctrl+V` paste sanitization/UTF-8 caps,
-  input-section paste bindings and prompt/study paste routing.
+- **Tests:** 297 automated tests (up from 293), covering the full-width title slot and
+  marquee phase/activity rules, hierarchical settings root/sub-pages, stepper hits/actions,
+  `Ctrl+V` paste sanitization/UTF-8 caps, input-section paste bindings and paste routing.
 - **Optimization pass (startup, memory, binary size, allocations):**
   - **Binary size:** release/Nix/CI builds now use
     `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
     `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
     The stripped Linux x86_64 ELF shrinks from **1,309,064 to 677,248 bytes (−48.3%)**
-    in the optimization pass and is **682,064 bytes (−47.9%)** including the UI and clipboard
-    additions below (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
+    in the optimization pass and is **691,816 bytes (−47.2%)** including the UI, clipboard and
+    animation additions below (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
     tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
   - **Startup:** input sections are installed before `loadfile`, core playback/media
     observations stay ordered with load, and interactive/UI observations are deferred until
@@ -106,22 +106,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt, panels, error pill) wakes the UI; `ui-visibility=always` still shows it immediately
   and the idle screen is unchanged when no media is loaded. mpv's full-frame OSD draw cache
   is no longer allocated just from a passive launch, removing the ~11 MB playing PSS gap.
-- **Title moved into the control row:** the media title now sits in the bottom bar's control
-  row between the volume slider and the time label instead of its own row under the seek line
-  (keeping it clear of video credits, subtitles and overlays). The bar returns to its compact
-  `bar_height = 64`: 4 px top padding, 22 px seek row, 34 px control row, 4 px bottom padding.
-  The time label is right-aligned and shrink-wrapped next to the menu button, and the title is
-  centered in the free gap with `title_gap = 10` on each side, truncated with `…` and hidden
-  when the gap is too narrow. Panels and the error pill sit above the bar and remain clear of
-  the title; `Target.Title` stays hit-testable for wheel volume over the title.
-- **Settings panel redesign:** the `F2` panel is now a wider 440-unit surface grouped
-  into Appearance (rows 0–4), Controls (rows 5–7) and Subtitles (rows 8–11), separated by subtle
-  dividers. The header keeps **Settings** and shows the active group name on the right instead
-  of the old `11 / 12` counter. Rows are cards with an accent tint for the selected row and a
-  surface tint on hover; enum/numeric values render as right-aligned pills while boolean rows
-  use On/Off labels with vector toggle switches. The footer uses keycap hints
-  (`↑↓ Navigate`, `←→ Change`, `Esc Close`). Row geometry, scrolling, hit targets, mouse/keyboard
-  behavior and the 12 persisted settings are unchanged.
+- **Title fills its control-row slot and marquees when long:** the media title now owns the full
+  gap between the volume slider (or mute when volume is hidden) and the right-aligned time
+  label, adapting to the viewport scale. A title that fits is centered in that slot and clipped
+  to it; a wider title starts left-aligned, pauses briefly, scrolls left until the complete
+  title has passed through the slot, holds at the end and loops, clipped by an ASS `\clip`
+  rectangle. The bar stays at its compact `bar_height = 64` and `time` stays shrink-wrapped next
+  to the menu button. Overflow detection and phase-driven offset are pure controller helpers
+  (`title_overflow`, `title_offset`, `State.title_marquee_active`, `State.advance_title`,
+  `State.reset_title_scroll`); the player wakes at a 33 ms tick only while a marquee is
+  actually animating and resets the phase when the title changes or controls hide.
+- **Settings became a two-level panel with steppers:** `F2` now opens three category cards —
+  **Appearance** (5 settings), **Controls** (3) and **Subtitles** (4) — instead of a long flat
+  list. `→`/`Enter` or a click opens a category; `Esc` or the header back button returns to the
+  categories; `↑`/`↓` selects and `←`/`→`/`Enter` adjusts. Sub-pages keep value pills and On/Off
+  switches, while numeric/choice rows now show clickable `−` and `+` steppers around the value,
+  so UI scale can be lowered or raised with the mouse as well as the keyboard. Headers show a
+  `Settings › Category` breadcrumb and footers show context keycap hints. Categories and page
+  helpers are pure (`settings_category_*`, `settings_page_*`, `settings_global_row`); actions
+  `SettingsEnter`/`SettingsBack` and targets `SettingStep`/`SettingsBack` keep layout, hit
+  testing, keyboard and mouse routing in sync. All 12 persisted settings and their config keys
+  are unchanged.
 - **Clipboard paste (`Ctrl+V`):** `Ctrl+v`/`Ctrl+V` are bound in both the keys and text input
   sections (`PASTE_BINDING = "paste"`). With the open prompt or study search active, clipboard
   text is sanitized (CR/LF/TAB and repeated spaces collapsed, ends trimmed, capped at 2048 UTF-8

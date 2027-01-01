@@ -218,7 +218,11 @@ test "player: property events update controller state" {
     assert !apply_text(mut s, TOK_PAUSE, "yes")
     assert apply_text(mut s, TOK_PAUSE, "no") && !s.paused
     assert apply_text(mut s, TOK_MUTE, "yes") && s.muted
+    s.title_phase = 1.5
     assert apply_text(mut s, TOK_MEDIA_TITLE, "Film.mkv") && s.title == "Film.mkv"
+    assert s.title_phase == 0.0
+    s.title_phase = 1.25
+    assert !apply_text(mut s, TOK_MEDIA_TITLE, "Film.mkv") && close(s.title_phase, 1.25)
     assert apply_text(mut s, TOK_FULLSCREEN, "yes") && s.fullscreen
 
     assert apply_text(mut s, TOK_PAUSED_FOR_CACHE, "yes") && s.buffering
@@ -249,7 +253,8 @@ test "player: property events update controller state" {
     // Unset clears transient fields.
     assert apply_unset(mut s, TOK_TIME_POS) && s.time_pos == 0.0
     assert apply_unset(mut s, TOK_DURATION) && s.duration == 0.0
-    assert apply_unset(mut s, TOK_MEDIA_TITLE) && s.title == ""
+    s.title_phase = 2.0
+    assert apply_unset(mut s, TOK_MEDIA_TITLE) && s.title == "" && s.title_phase == 0.0
     assert apply_unset(mut s, TOK_OSD_DIMENSIONS) && s.w == 0.0 && s.h == 0.0
     assert apply_unset(mut s, TOK_PLAYLIST) && s.playlist.len() == 0
     // Already-default fields report no change on repeated unset.
@@ -1015,6 +1020,35 @@ test "player: wait timeout follows fade, hide deadline and throttle" {
     let t2 = s2.wait_timeout(base + 75_000_000, true)
     assert t2 > 0.049 && t2 < 0.051
     assert s2.wait_timeout(base + TIME_RENDER_INTERVAL_NS, true) == 0.0
+}
+
+test "player: title marquee phase advances on ticks and wait timeout" {
+    let long = std.text.repeat("Very long title ", 20)
+    let sess = Session.new(look.Theme {}, 0)
+    sess.state.idle = false
+    sess.state.w = 400.0
+    sess.state.h = 800.0
+    sess.state.title = long
+    sess.state.show()
+    assert controller.State.title_marquee_active(sess.state)
+    sess.title_marquee = true
+    sess.mark_synced(0)
+    // A long idle gap advances only one fade/marquee tick.
+    sess.advance(0.25, true)
+    assert close(sess.state.title_phase, FADE_TICK_SECONDS)
+    assert sess.render_dirty && sess.render_urgent
+    assert close(sess.wait_timeout(0, true), FADE_TICK_SECONDS)
+    // While animating, hidden state stops the ticks and resets phase in sync.
+    sess.state.hide()
+    assert !controller.State.title_marquee_active(sess.state)
+    let fit = Session.new(look.Theme {}, 0)
+    fit.state.idle = false
+    fit.state.w = 1280.0
+    fit.state.h = 720.0
+    fit.state.title = "Short"
+    fit.state.show()
+    fit.title_marquee = false
+    assert close(fit.wait_timeout(0, true), IDLE_WAIT_SECONDS)
 }
 
 @timeout(ms: 8000)
@@ -1929,6 +1963,34 @@ test "player: paste fills the prompt or study field and opens prompt from idle" 
         assert sess.state.study_status == "2 matches"
         assert !sess.handle_message(p, ["key-binding", "key", "p-", "F4", "", "1"], 0)
         assert !sess.state.study_open
+    }
+}
+
+@timeout(ms: 8000)
+test "player: settings sub-page ESC goes back before closing or hiding" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.state.w = 1280.0
+        sess.state.h = 720.0
+        sess.state.show()
+        sess.configure(blood_mp.Config {}, "", .None, .None, "/home/u")
+        sess.state.settings_open = true
+        sess.state.settings_page = 1
+        sess.state.settings_index = 2
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 0)
+        assert sess.state.settings_open
+        assert sess.state.settings_page == 0 && sess.state.settings_index == 0
+        assert sess.state.shown() && !sess.hidden_by_user
+        // On the root page ESC closes settings; another ESC hides controls.
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 1)
+        assert !sess.state.settings_open
+        assert sess.state.shown() && !sess.hidden_by_user
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 2)
+        assert sess.hidden_by_user && !sess.state.shown()
     }
 }
 

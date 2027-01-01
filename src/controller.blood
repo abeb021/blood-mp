@@ -25,6 +25,8 @@ pub enum Target {
     Panel,
     Row(u64),
     SettingRow(u64),
+    SettingStep(u64, i64),
+    SettingsBack,
     TrackTab(u64),
     TrackRow(u64),
     StudyRow(u64),
@@ -61,6 +63,8 @@ pub enum Action {
     ZoomReset,
     ApplySetting(str, str),
     SettingsMove(i64),
+    SettingsEnter(u64),
+    SettingsBack,
     TracksMove(i64),
     TracksTab(i64),
     TrackPick(u64, i64),
@@ -116,13 +120,88 @@ pub fn settings_row_count() -> u64 { 12 }
 /// Settings panel layout constants (scaled by the controller unit scale).
 pub const SETTINGS_PANEL_WIDTH: f64 = 440.0
 pub const SETTINGS_ROW_HEIGHT: f64 = 38.0
+pub const SETTINGS_ROOT_ROW_HEIGHT: f64 = 58.0
 pub const SETTINGS_HEADER_HEIGHT: f64 = 46.0
 pub const SETTINGS_FOOTER_HEIGHT: f64 = 30.0
 pub const SETTINGS_PADDING: f64 = 14.0
+pub const SETTINGS_CATEGORY_COUNT: u64 = 3
+pub const SETTINGS_VALUE_WIDTH: f64 = 96.0
+pub const SETTINGS_STEP_WIDTH: f64 = 24.0
+pub const SETTINGS_STEP_HEIGHT: f64 = 22.0
+pub const SETTINGS_CONTROL_GAP: f64 = 4.0
+
+/// Number of settings in category `cat` (0 Appearance, 1 Controls, 2 Subtitles).
+pub fn settings_category_count(cat: u64) -> u64 {
+    match cat {
+        0 => 5
+        1 => 3
+        2 => 4
+        _ => 0
+    }
+}
+
+/// First global settings row index in category `cat`.
+pub fn settings_category_start(cat: u64) -> u64 {
+    match cat {
+        0 => 0
+        1 => 5
+        2 => 8
+        _ => 0
+    }
+}
+
+/// Category (0..2) containing global settings row `index`.
+pub fn settings_category_of(index: u64) -> u64 {
+    if index < 5 { 0 } else if index < 8 { 1 } else if index < 12 { 2 } else { 0 }
+}
+
+/// Accepted settings page values: 0 = category list, 1..3 = category sub-page.
+pub fn normalize_settings_page(page: u64) -> u64 {
+    if page <= 3 { page } else { 0 }
+}
+
+/// Row count on a settings page: 3 categories on the root page, or the
+/// category's setting count on a sub-page.
+pub fn settings_page_row_count(page: u64) -> u64 {
+    match normalize_settings_page(page) {
+        0 => SETTINGS_CATEGORY_COUNT
+        p => settings_category_count(p - 1)
+    }
+}
+
+/// Map a sub-page row to its global settings index (0..11). Root-page rows
+/// are category indices; out-of-range rows return `settings_row_count()`.
+pub fn settings_global_row(page: u64, row: u64) -> u64 {
+    let p = normalize_settings_page(page)
+    if p == 0 { return row }
+    let cat = p - 1
+    if row >= settings_category_count(cat) { return settings_row_count() }
+    settings_category_start(cat) + row
+}
+
+/// Category caption shown in headers and the root settings list.
+pub fn settings_category_label(cat: u64) -> str {
+    match cat {
+        0 => "Appearance"
+        1 => "Controls"
+        2 => "Subtitles"
+        _ => ""
+    }
+}
+
+/// One-line description of a settings category for the root list.
+pub fn settings_category_hint(cat: u64) -> str {
+    match cat {
+        0 => "Theme, visibility, scale and timing"
+        1 => "Hide bar buttons"
+        2 => "Size, background, dual subtitles and delay"
+        _ => ""
+    }
+}
 
 /// Group caption shown in the settings header for the selected row.
 pub fn settings_section(index: u64) -> str {
-    if index <= 4 { "Appearance" } else if index <= 7 { "Controls" } else { "Subtitles" }
+    settings_category_label(settings_category_of(index))
 }
 
 /// True for on/off settings rendered as toggle switches.
@@ -165,6 +244,8 @@ pub struct State {
     pub hovered: bool = false
     pub visible: bool = true
     pub fade: f64 = 1.0
+    /// Seconds into the title marquee cycle while the title overflows its slot.
+    pub title_phase: f64 = 0.0
     pub menu_open: bool = false
     /// Control currently held down (for dragging the seek or volume slider).
     pub pressed: Target = Target.None
@@ -174,6 +255,8 @@ pub struct State {
 
     // ---- Settings panel ----
     pub settings_open: bool = false
+    /// 0 = category list (Appearance / Controls / Subtitles), 1..3 = sub-page.
+    pub settings_page: u64 = 0
     pub settings_index: u64 = 0
     pub look_name: str = "blood"
     pub visibility: str = "auto"
@@ -270,10 +353,13 @@ pub struct Layout {
     pub settings_panel: Rect = Rect {},
     pub settings_header: Rect = Rect {},
     pub settings_footer: Rect = Rect {},
+    pub settings_page: u64 = 0,
     pub settings_row_height: f64 = 0.0,
     pub settings_row_first: u64 = 0,
     pub settings_row_count: u64 = 0,
     pub settings_rows: Vec<Spot> = [],
+    pub settings_steps: Vec<Spot> = [],
+    pub settings_back: Rect = Rect {},
 
     // Tracks panel geometry.
     pub tracks_panel: Rect = Rect {},
@@ -310,8 +396,13 @@ pub struct Layout {
 
     /// All hit areas in priority order (topmost panels/rows, title, buttons, seek, bar).
     pub spots: Vec<Spot> = [],
-    /// Title already truncated to fit its chip/card (raw text, escape when drawing).
+    /// Title text for the bar/card (raw text, escape when drawing). In the bar
+    /// this is the full title; `title_overflow` says it needs marquee scrolling.
     pub title_text: str = "",
+    /// True when the title is wider than its control-row slot.
+    pub title_overflow: bool = false,
+    /// Horizontal marquee offset in OSD pixels (0 while static or at hold).
+    pub title_offset: f64 = 0.0,
     /// Error message already truncated to fit its pill (raw text, escape when drawing).
     pub error_text: str = "",
     /// "current / total" (or just current) when there is room, else "".
@@ -321,6 +412,14 @@ pub struct Layout {
     pub show_next: bool = false,
     pub compact: bool = false,
 }
+
+/// Title marquee timing: pause at the start/end and scroll speed in layout units/s.
+pub const TITLE_MARQUEE_HOLD_START: f64 = 0.8
+pub const TITLE_MARQUEE_HOLD_END: f64 = 1.2
+pub const TITLE_MARQUEE_SPEED: f64 = 56.0
+/// Hard byte cap for a title rendered in the bar marquee (keeps pathological
+/// controller inputs bounded; player.blood already caps observed titles at 2048).
+pub const TITLE_RENDER_MAX_BYTES: u64 = 2048
 
 /// Volume percent per mouse-wheel notch.
 pub const WHEEL_VOLUME_STEP: f64 = 5.0
@@ -680,7 +779,14 @@ pub fn State.enabled(s: State, target: Target) -> bool {
         .Next => s.playlist_count > 1 && s.playlist_index < s.playlist_count.saturating_sub(1)
         .Seek => s.duration.is_finite() && s.duration > 0.0
         .Row(i) => i < s.playlist_count
-        .SettingRow(i) => i < settings_row_count()
+        .SettingRow(i) => i < settings_page_row_count(s.settings_page)
+        .SettingStep(global, dir) => {
+            let page = normalize_settings_page(s.settings_page)
+            if page == 0 || (dir != -1 && dir != 1) || settings_is_toggle(global) { return false }
+            if !(global >= settings_category_start(page - 1) && global < settings_category_start(page - 1) + settings_category_count(page - 1)) { return false }
+            true
+        }
+        .SettingsBack => s.settings_open && normalize_settings_page(s.settings_page) != 0
         .TrackTab(i) => i <= 1
         .TrackRow(i) => i < track_count_for(s, s.tracks_tab)
         .StudyRow(i) => i < s.study_results.len()
@@ -742,6 +848,21 @@ pub fn State.advance(mut s: State, dt: f64, want: bool) {
     }
 }
 
+/// Restart the title marquee from its initial hold (called when the title changes).
+pub fn State.reset_title_scroll(mut s: State) {
+    s.title_phase = 0.0
+}
+
+/// Advance the title marquee phase by `dt` seconds. Returns true when phase changed.
+pub fn State.advance_title(mut s: State, dt: f64) -> bool {
+    if !(dt > 0.0) || !dt.is_finite() { return false }
+    let current = if s.title_phase.is_finite() && s.title_phase >= 0.0 { s.title_phase } else { 0.0 }
+    let next = std.f64.min(current + dt, 1_000_000_000.0)
+    if next == current { return false }
+    s.title_phase = next
+    true
+}
+
 pub fn State.pointer(mut s: State, x: f64, y: f64) {
     s.x = x
     s.y = y
@@ -770,6 +891,7 @@ pub fn State.close_menu(mut s: State) {
 pub fn State.close_panels(mut s: State) {
     s.menu_open = false
     s.settings_open = false
+    s.settings_page = 0
     s.tracks_open = false
     s.study_open = false
 }
@@ -951,6 +1073,8 @@ pub fn State.apply(mut s: State, action: Action) {
             s.close_panels()
             if target is .Settings {
                 s.settings_open = true
+                s.settings_page = 0
+                s.settings_index = 0
             } else if target is .Tracks {
                 s.tracks_open = true
             } else if target is .Study {
@@ -987,7 +1111,22 @@ pub fn State.apply(mut s: State, action: Action) {
         .ZoomReset => s.zoom = 0.0
         .ApplySetting(key, value) => apply_setting(mut s, key, value)
         .SettingsMove(d) => {
-            s.settings_index = move_index(s.settings_index, d, settings_row_count())
+            let count = settings_page_row_count(s.settings_page)
+            s.settings_index = move_index(s.settings_index, d, count)
+        }
+        .SettingsEnter(cat) => {
+            if s.settings_open && normalize_settings_page(s.settings_page) == 0
+                && cat < SETTINGS_CATEGORY_COUNT {
+                s.settings_page = cat + 1
+                s.settings_index = 0
+            }
+        }
+        .SettingsBack => {
+            if s.settings_open && normalize_settings_page(s.settings_page) != 0 {
+                let cat = normalize_settings_page(s.settings_page) - 1
+                s.settings_page = 0
+                s.settings_index = cat
+            }
         }
         .TracksMove(d) => {
             let count = track_count_for(s, s.tracks_tab)
@@ -1067,6 +1206,22 @@ priv fn prompt_geometry(th: look.Theme, u: f64, w: f64, h: f64, margin: f64, doc
     (panel, input)
 }
 
+/// Geometry for a non-toggle settings row's stepper: minus button, value pill
+/// and plus button, right-aligned inside `r`.
+priv fn setting_control_rects(r: Rect, u: f64) -> (Rect, Rect, Rect) {
+    let step_w = SETTINGS_STEP_WIDTH * u
+    let step_h = SETTINGS_STEP_HEIGHT * u
+    let gap = SETTINGS_CONTROL_GAP * u
+    let pill_w = SETTINGS_VALUE_WIDTH * u
+    let pill_h = 24.0 * u
+    let right = r.x + r.w - 12.0 * u
+    let cy = r.y + r.h / 2.0
+    let plus = Rect { x: right - step_w, y: cy - step_h / 2.0, w: step_w, h: step_h }
+    let pill = Rect { x: plus.x - gap - pill_w, y: cy - pill_h / 2.0, w: pill_w, h: pill_h }
+    let minus = Rect { x: pill.x - gap - step_w, y: cy - step_h / 2.0, w: step_w, h: step_h }
+    (minus, pill, plus)
+}
+
 /// Compute the hit rects and drawing geometry for `s`. Pure and safe for degenerate
 /// viewports (zero/negative/NaN sizes give an empty layout).
 pub fn State.layout(s: State) -> Layout {
@@ -1077,6 +1232,72 @@ pub fn State.layout(s: State) -> Layout {
     let th = s.theme.clone()
     sanitize_theme(mut th)
     layout_with(s, th, true)
+}
+
+/// True when the media title is wider than its control-row slot and the bar
+/// marquee should animate. Lightweight duplicate of the title slot geometry so
+/// the event loop can decide whether to schedule marquee ticks without building
+/// full hit-test layout/spots.
+pub fn State.title_marquee_active(s: State) -> bool {
+    if s.idle || s.audio_only || s.title == "" || !s.shown() { return false }
+    let w = if s.w > 0.0 && s.w.is_finite() { s.w } else { 0.0 }
+    let h = if s.h > 0.0 && s.h.is_finite() { s.h } else { 0.0 }
+    let th = s.theme.clone()
+    sanitize_theme(mut th)
+    let u = th.scale_for(w, h)
+    if !(u > 0.0) { return false }
+    let margin = margin_for(th, u, w, h)
+    let bar_w = std.f64.max(w - 2.0 * margin, 0.0)
+    let pad = th.bar_padding * u
+    let ix = margin + pad
+    let iw = std.f64.max(bar_w - 2.0 * pad, 0.0)
+    if !(iw > 0.0) { return false }
+    let avail_u = iw / u
+    let show_volume = avail_u >= 400.0 && !s.hide_volume
+    let show_previous = avail_u >= 300.0 && !s.hide_previous
+    let show_next = avail_u >= 300.0 && !s.hide_next
+    let b = th.button * u
+    let gap = th.bar_gap * u
+    let cursor = ix + b
+    if show_previous { cursor += gap + b }
+    if show_next { cursor += gap + b }
+    cursor += gap + b
+    if show_volume { cursor += th.volume_gap * u + th.volume_width * u }
+    let left_end = cursor
+    let right_edge = ix + iw
+    let menu_x = if avail_u >= 220.0 {
+        right_edge - 3.0 * b - 2.0 * gap
+    } else {
+        right_edge - 2.0 * b - gap
+    }
+    let time_gap = 8.0 * u
+    let time_right = menu_x - time_gap
+    let time_x = left_end + time_gap
+    let time_w = std.f64.max(time_right - time_x, 0.0)
+    let clock_size = th.text_size * u
+    let current_label = clock(s.time_pos)
+    let has_duration = s.duration.is_finite() && s.duration > 0.0
+    let full_label = if has_duration { "$current_label / ${clock(s.duration)}" } else { current_label.clone() }
+    let time_label = if time_w >= mono_width(full_label, clock_size) + 4.0 * u {
+        full_label
+    } else if time_w >= mono_width(current_label, clock_size) + 4.0 * u {
+        current_label
+    } else {
+        ""
+    }
+    let right_bound = if time_label != "" {
+        let clock_w = std.f64.min(mono_width(time_label, clock_size), time_w)
+        time_right - clock_w
+    } else {
+        menu_x
+    }
+    let title_left = left_end + th.title_gap * u
+    let title_right = right_bound - th.title_gap * u
+    let avail_w = std.f64.max(title_right - title_left, 0.0)
+    let title_h = th.title_height * u
+    if !(title_h > 0.0) || title_h > b + 0.001 || avail_w <= 12.0 * u || !(b > 0.0) { return false }
+    let display_title = title_for_display(s.title)
+    text_width(display_title, th.title_size * u) > avail_w + 1.0 * u
 }
 
 /// Layout using an already-sanitized theme. `include_spots` skips building
@@ -1170,6 +1391,8 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     let settings = Rect {}
     let title = Rect {}
     let title_text = ""
+    let title_overflow = false
+    let title_offset = 0.0
     let time = Rect {}
     let time_text = ""
     let show_volume = false
@@ -1322,8 +1545,9 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
             time = Rect { x: time_right - clock_w, y: row_y, w: clock_w, h: b }
         }
 
-        // The media title lives in the control row between the volume slider
-        // and the time label, centered in the free gap.
+        // The media title owns the full control-row gap between the volume
+        // slider (or mute when volume is hidden) and the time label. A title
+        // that fits is centered; a wider one marquees inside this slot.
         if s.title != "" && b > 0.0 {
             let title_size = th.title_size * u
             let title_h = th.title_height * u
@@ -1333,16 +1557,30 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
             let title_right = right_edge - tgap
             let avail_w = std.f64.max(title_right - title_left, 0.0)
             if title_h > 0.0 && title_h <= b + 0.001 && avail_w > 12.0 * u {
-                let label = truncate(s.title, title_size, avail_w)
-                if label != "" {
-                    let tw = std.f64.min(text_width(label, title_size), avail_w)
-                    title = Rect {
-                        x: title_left + (avail_w - tw) / 2.0,
-                        y: row_y + (b - title_h) / 2.0,
-                        w: tw,
-                        h: title_h,
+                let display_title = title_for_display(s.title)
+                let full_w = text_width(display_title, title_size)
+                title_text = display_title
+                title = Rect {
+                    x: title_left,
+                    y: row_y + (b - title_h) / 2.0,
+                    w: avail_w,
+                    h: title_h,
+                }
+                if full_w > avail_w + 1.0 * u {
+                    title_overflow = true
+                    let scroll_w = full_w - avail_w
+                    let speed = TITLE_MARQUEE_SPEED * u
+                    let scroll_s = if speed > 0.0 { scroll_w / speed } else { 0.0 }
+                    let cycle = TITLE_MARQUEE_HOLD_START + scroll_s + TITLE_MARQUEE_HOLD_END
+                    let phase = if s.title_phase.is_finite() && s.title_phase >= 0.0 && cycle > 0.0 {
+                        s.title_phase - std.f64.floor(s.title_phase / cycle) * cycle
+                    } else {
+                        0.0
                     }
-                    title_text = label
+                    if phase > TITLE_MARQUEE_HOLD_START && scroll_s > 0.0 {
+                        let progress = (phase - TITLE_MARQUEE_HOLD_START) / scroll_s
+                        title_offset = scroll_w * look.clamp01(progress)
+                    }
                 }
             }
         }
@@ -1408,21 +1646,24 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     let settings_header = Rect {}
     let settings_footer = Rect {}
     let settings_rows: Vec<Spot> = []
+    let settings_steps: Vec<Spot> = []
+    let settings_back = Rect {}
     let settings_row_height: f64 = 0.0
     let settings_row_first: u64 = 0
     let settings_vis_rows: u64 = 0
+    let settings_page = normalize_settings_page(s.settings_page)
     if s.settings_open && dock.w > 2.0 * margin && dock.y > 2.0 * margin {
-        let total = settings_row_count()
+        let total = settings_page_row_count(settings_page)
         let sw = std.f64.min(std.f64.max(th.panel_width * u, SETTINGS_PANEL_WIDTH * u), w - 2.0 * margin)
         let ppad = SETTINGS_PADDING * u
         let header_h = SETTINGS_HEADER_HEIGHT * u
-        let rh = SETTINGS_ROW_HEIGHT * u
+        let rh = (if settings_page == 0 { SETTINGS_ROOT_ROW_HEIGHT } else { SETTINGS_ROW_HEIGHT }) * u
         let footer_h = SETTINGS_FOOTER_HEIGHT * u
         let pgap = th.panel_gap * u
         let room_above = dock.y - pgap - margin
         let fixed = 2.0 * ppad + header_h + footer_h + 6.0 * u
         let body_room = room_above - fixed
-        if sw > 2.0 * ppad + 40.0 * u && body_room >= rh * 0.5 {
+        if sw > 2.0 * ppad + 40.0 * u && body_room >= rh * 0.5 && total > 0 {
             let fit_f = std.f64.floor(std.f64.max(body_room, 0.0) / rh)
             let fit_rows = if fit_f >= MINI_PANEL_ROWS.to_f64() {
                 MINI_PANEL_ROWS
@@ -1436,6 +1677,15 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
                 let ph = fixed + visible.to_f64() * rh
                 settings_panel = Rect { x: dock.x + dock.w - sw, y: dock.y - pgap - ph, w: sw, h: ph }
                 settings_header = Rect { x: settings_panel.x + ppad, y: settings_panel.y + ppad, w: std.f64.max(sw - 2.0 * ppad, 0.0), h: header_h }
+                if settings_page != 0 {
+                    let btn = 26.0 * u
+                    settings_back = Rect {
+                        x: settings_header.x,
+                        y: settings_header.y + (header_h - btn) / 2.0,
+                        w: btn,
+                        h: btn,
+                    }
+                }
                 settings_footer = Rect {
                     x: settings_panel.x + ppad,
                     y: settings_panel.y + ph - ppad - footer_h,
@@ -1455,8 +1705,17 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
                 let rows_y = settings_panel.y + ppad + header_h + 2.0 * u
                 settings_rows = Vec.with_capacity<Spot>(visible)
                 for i in 0..visible {
+                    let ri = settings_row_first.saturating_add(i)
                     let rr = Rect { x: rx, y: rows_y + i.to_f64() * rh, w: rw, h: rh }
-                    settings_rows.push(Spot { target: Target.SettingRow(settings_row_first.saturating_add(i)), rect: rr })
+                    settings_rows.push(Spot { target: Target.SettingRow(ri), rect: rr })
+                    if settings_page != 0 {
+                        let global = settings_global_row(settings_page, ri)
+                        if global < settings_row_count() && !settings_is_toggle(global) {
+                            let (minus_r, _pill_r, plus_r) = setting_control_rects(rr, u)
+                            settings_steps.push(Spot { target: Target.SettingStep(global, -1), rect: minus_r })
+                            settings_steps.push(Spot { target: Target.SettingStep(global, 1), rect: plus_r })
+                        }
+                    }
                 }
             }
         }
@@ -1675,7 +1934,7 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     // ---- Hit spots (topmost first) ---------------------------------------------------
     let spots: Vec<Spot> = []
     if include_spots {
-    spots = Vec.with_capacity<Spot>(12 + rows.len() + settings_rows.len() + tracks_rows.len() + study_rows.len())
+    spots = Vec.with_capacity<Spot>(12 + rows.len() + settings_rows.len() + settings_steps.len() + tracks_rows.len() + study_rows.len())
     if prompt_panel.w > 0.0 && prompt_panel.h > 0.0 {
         spots.push(Spot { target: Target.Panel, rect: prompt_panel })
     }
@@ -1709,6 +1968,12 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         spots.push(Spot { target: Target.Panel, rect: tracks_panel })
     }
     if s.settings_open && settings_panel.w > 0.0 && settings_panel.h > 0.0 {
+        if settings_back.w > 0.0 && settings_back.h > 0.0 {
+            spots.push(Spot { target: Target.SettingsBack, rect: settings_back })
+        }
+        for i in 0..settings_steps.len() {
+            spots.push(settings_steps[i])
+        }
         for i in 0..settings_rows.len() {
             spots.push(settings_rows[i])
         }
@@ -1776,10 +2041,13 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         settings_panel,
         settings_header,
         settings_footer,
+        settings_page,
         settings_row_height,
         settings_row_first,
         settings_row_count: settings_vis_rows,
         settings_rows,
+        settings_steps,
+        settings_back,
         tracks_panel,
         tracks_header,
         tracks_tab_audio,
@@ -1809,6 +2077,8 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         audio_time,
         spots,
         title_text,
+        title_overflow,
+        title_offset,
         error_text,
         time_text,
         show_volume,
@@ -1907,8 +2177,20 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
         .Settings => if s.settings_open { Action.CloseMenu } else { Action.OpenMenu(Target.Settings) }
         .Row(i) => if s.enabled(Target.Row(i)) { Action.PlaylistPlay(i) } else { Action.None }
         .SettingRow(i) => {
-            if s.enabled(Target.SettingRow(i)) { settings_adjust(s, i, 1) } else { Action.None }
+            if !s.enabled(Target.SettingRow(i)) { Action.None }
+            else if normalize_settings_page(s.settings_page) == 0 {
+                Action.SettingsEnter(i)
+            } else {
+                let global = settings_global_row(s.settings_page, i)
+                if global < settings_row_count() { settings_adjust(s, global, 1) } else { Action.None }
+            }
         }
+        .SettingStep(global, dir) => if s.enabled(Target.SettingStep(global, dir)) {
+            settings_adjust(s, global, dir)
+        } else {
+            Action.None
+        }
+        .SettingsBack => if s.enabled(Target.SettingsBack) { Action.SettingsBack } else { Action.None }
         .TrackTab(i) => {
             if i <= 1 {
                 if s.tracks_tab == i { Action.None } else { Action.TracksTab(i.to_i64()) }
@@ -2004,7 +2286,7 @@ pub fn wheel(s: State, x: f64, y: f64, delta: f64) -> Action {
     let target = hit(s, x, y)
     match target {
         .Bar | .Mute | .Volume | .Title => Action.VolumeBy(step),
-        .Row(_) | .Panel | .SettingRow(_) | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
+        .Row(_) | .Panel | .SettingRow(_) | .SettingStep(_, _) | .SettingsBack | .TrackRow(_) | .TrackTab(_) | .StudyRow(_) => {
             let dir: i64 = if delta > 0.0 { -1 } else { 1 }
             if s.menu_open {
                 Action.PlaylistMove(dir)
@@ -2040,8 +2322,11 @@ pub fn key_action(s: State, key: str) -> Action {
         return Action.None
     }
 
-    // ESC closes the topmost panel/prompt, else dismisses the resume prompt.
+    // ESC goes back from a settings sub-page, else closes the topmost panel.
     if key == "ESC" {
+        if s.settings_open && normalize_settings_page(s.settings_page) != 0 {
+            return Action.SettingsBack
+        }
         if s.study_open || s.settings_open || s.tracks_open || s.menu_open {
             return Action.CloseMenu
         }
@@ -2085,12 +2370,25 @@ pub fn key_action(s: State, key: str) -> Action {
         return Action.None
     }
 
-    // Settings panel keyboard.
+    // Settings panel keyboard: root page enters a category, sub-page adjusts rows.
     if s.settings_open {
         if key == "UP" { return Action.SettingsMove(-1) }
         if key == "DOWN" { return Action.SettingsMove(1) }
-        if key == "LEFT" { return settings_adjust(s, s.settings_index, -1) }
-        if key == "RIGHT" || key == "ENTER" { return settings_adjust(s, s.settings_index, 1) }
+        let page = normalize_settings_page(s.settings_page)
+        if page == 0 {
+            if key == "LEFT" { return Action.None }
+            if key == "RIGHT" || key == "ENTER" {
+                let count = settings_page_row_count(0)
+                let idx = s.settings_index
+                if idx < count { return Action.SettingsEnter(idx) }
+            }
+        } else {
+            let count = settings_page_row_count(page)
+            let row = if s.settings_index < count { s.settings_index } else { count - 1 }
+            let global = settings_global_row(page, row)
+            if key == "LEFT" { return settings_adjust(s, global, -1) }
+            if key == "RIGHT" || key == "ENTER" { return settings_adjust(s, global, 1) }
+        }
     }
 
     // Tracks panel keyboard.
@@ -2179,6 +2477,12 @@ priv fn cell_count(text: str) -> f64 {
         cells += std.text.char_width(c).to_f64()
     }
     cells
+}
+
+priv fn title_for_display(text: str) -> str {
+    if text.len() <= TITLE_RENDER_MAX_BYTES { return text.clone() }
+    let cut = text.floor_char_boundary(TITLE_RENDER_MAX_BYTES)
+    text[..cut].clone()
 }
 
 /// Approximate rendered width in pixels (libass measures only while drawing).
@@ -2305,6 +2609,33 @@ priv fn emit_text(mut out: std.bytes.Bytes, s: State, fade: f64, x: f64, y: f64,
     out.push_str(ass.primary(ink.rgb))
     out.push_str(ass.primary_alpha(amount))
     out.push_str("}")
+    ass.push_escape(mut out, content)
+    out.push_str("\n")
+}
+
+/// Title text event clipped to `clip`; used for the centered and marquee title.
+priv fn emit_title_text(mut out: std.bytes.Bytes, s: State, fade: f64, x: f64, y: f64, anchor: u64, size: f64, ink: look.Ink, opacity: f64, content: str, clip: Rect) {
+    if content == "" { return }
+    let amount = look.clamp01(ink.opacity * look.clamp01(opacity * fade))
+    if amount <= 0.0 { return }
+    out.push_str("{")
+    out.push_str(ass.reset())
+    out.push_str(ass.align(anchor))
+    ass.push_pos(mut out, x, y)
+    out.push_str("\\q2\\bord0.0\\shad0.0\\b1")
+    ass.push_font(mut out, s.theme.font)
+    ass.push_font_size(mut out, size)
+    out.push_str(ass.primary(ink.rgb))
+    out.push_str(ass.primary_alpha(amount))
+    out.push_str("\\clip(")
+    ass.push_num(mut out, clip.x)
+    out.push_str(",")
+    ass.push_num(mut out, clip.y)
+    out.push_str(",")
+    ass.push_num(mut out, clip.x + clip.w)
+    out.push_str(",")
+    ass.push_num(mut out, clip.y + clip.h)
+    out.push_str(")}")
     ass.push_escape(mut out, content)
     out.push_str("\n")
 }
@@ -2628,58 +2959,128 @@ priv fn settings_hint(mut out: std.bytes.Bytes, s: State, fade: f64, th: look.Th
     emit_text(mut out, s, fade, label_x, cy, 4, label_size, th.dim, 0.82, false, false, label)
 }
 
+priv fn draw_settings_footer(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, hints: Vec<(str, str)>) {
+    let footer = l.settings_footer
+    if !(footer.w > 0.0 && footer.h > 0.0) { return }
+    let fcy = footer.y + footer.h / 2.0
+    let key_size = 11.0 * u
+    let hint_size = th.small_size * u
+    let footer_end = footer.x + footer.w
+    let cursor = footer.x
+    let first = true
+    for hint in hints {
+        let hw = settings_hint_width(u, hint.0, hint.1, key_size, hint_size)
+        if cursor + hw > footer_end + 0.001 { break }
+        if !first { cursor += 16.0 * u }
+        if cursor + hw > footer_end + 0.001 { break }
+        settings_hint(mut out, s, fade, th, u, cursor, fcy, hint.0, hint.1, key_size, hint_size)
+        cursor += hw
+        first = false
+    }
+}
+
 priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
     if !(l.settings_panel.w > 0.0 && l.settings_panel.h > 0.0) { return }
     let p = l.settings_panel
     let radius = (th.panel_radius + 2.0) * u
     emit_panel_surface(mut out, p, th, u, fade, radius)
 
-    let total = settings_row_count()
-    let last = total - 1
-    let idx = if s.settings_index > last { last } else { s.settings_index }
+    let page = normalize_settings_page(s.settings_page)
     let hdr = l.settings_header
     let hcy = hdr.y + hdr.h / 2.0
     let title_size = (th.text_size + 2.0) * u
-    emit_text(mut out, s, fade, hdr.x, hcy, 4, title_size, th.text, 1.0, true, false, "Settings")
-    emit_text(mut out, s, fade, hdr.x + hdr.w, hcy, 6, th.small_size * u, th.dim, 0.82, false, false, settings_section(idx))
+    let small_size = th.small_size * u
     let div_y = hdr.y + hdr.h - 1.0 * u
+
+    if page == 0 {
+        // Root page: category cards.
+        emit_text(mut out, s, fade, hdr.x, hcy, 4, title_size, th.text, 1.0, true, false, "Settings")
+        emit_text(mut out, s, fade, hdr.x + hdr.w, hcy, 6, small_size, th.dim, 0.80, false, false, "Choose a group")
+        emit_rounded_shape(mut out, fade, th.hairline, 0.7, "", hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u)
+
+        let name_size = (th.text_size + 1.0) * u
+        let hint_size = th.small_size * u
+        let pad_x = 14.0 * u
+        let card_radius = 10.0 * u
+        for i in 0..l.settings_rows.len() {
+            let spot = l.settings_rows[i]
+            let r = spot.rect
+            let index = l.settings_row_first.saturating_add(i)
+            let selected = index == s.settings_index
+            let hover = over == spot.target
+            let card_y = r.y + 2.0 * u
+            let card_h = r.h - 4.0 * u
+            let cy = r.y + r.h / 2.0
+            if selected {
+                emit_rounded_shape(mut out, fade, th.accent, 0.20, "", r.x, card_y, r.w, card_h, card_radius)
+            } else if hover {
+                emit_rounded_shape(mut out, fade, th.surface, 0.28, "", r.x, card_y, r.w, card_h, card_radius)
+            }
+            let name = settings_category_label(index)
+            let hint = settings_category_hint(index)
+            let chevron = "›"
+            let chevron_w = text_width(chevron, title_size)
+            let right_edge = r.x + r.w - pad_x
+            let hint_room = std.f64.max(right_edge - chevron_w - 12.0 * u - (r.x + pad_x), 0.0)
+            let hint_text = truncate(hint, hint_size, hint_room)
+            let op = if selected || hover { 1.0 } else { 0.90 }
+            emit_text(mut out, s, fade, r.x + pad_x, cy - 8.0 * u, 4, name_size, th.text, op, true, false, name)
+            emit_text(mut out, s, fade, r.x + pad_x, cy + 10.0 * u, 4, hint_size, th.dim, 0.84, false, false, hint_text)
+            emit_text(mut out, s, fade, right_edge, cy, 6, title_size, th.text, if selected || hover { 0.90 } else { 0.55 }, false, false, chevron)
+        }
+        let hints: Vec<(str, str)> = [("↑↓", "Navigate"), ("→", "Open"), ("Esc", "Close")]
+        draw_settings_footer(mut out, s, l, th, u, fade, hints)
+        return
+    }
+
+    // Sub-page: breadcrumb, back button and the category's settings rows.
+    let cat = page - 1
+    let back = l.settings_back
+    if back.w > 0.0 && back.h > 0.0 {
+        let hot = over == Target.SettingsBack
+        let op = if hot { 0.52 } else { 0.28 }
+        emit_rounded_shape(mut out, fade, th.surface, op, "", back.x, back.y, back.w, back.h, 7.0 * u)
+        emit_text(mut out, s, fade, back.x + back.w / 2.0, back.y + back.h / 2.0, 5, (th.text_size + 1.0) * u, th.text, 0.95, false, false, "←")
+    }
+    let crumb_x = if back.w > 0.0 { back.x + back.w + 10.0 * u } else { hdr.x }
+    emit_text(mut out, s, fade, crumb_x, hcy, 4, small_size, th.dim, 0.80, false, false, "Settings")
+    let sw = text_width("Settings", small_size)
+    emit_text(mut out, s, fade, crumb_x + sw + 6.0 * u, hcy, 4, small_size, th.dim, 0.70, false, false, "›")
+    let aw = text_width("›", small_size)
+    emit_text(mut out, s, fade, crumb_x + sw + 12.0 * u + aw, hcy, 4, title_size, th.text, 1.0, true, false, settings_category_label(cat))
     emit_rounded_shape(mut out, fade, th.hairline, 0.7, "", hdr.x, div_y, hdr.w, 1.0 * u, 0.5 * u)
 
     let size = th.text_size * u
     let value_size = th.text_size * u
     let pad_x = 12.0 * u
     let card_radius = 9.0 * u
-    let pill_h = 24.0 * u
     let sw_w = 32.0 * u
     let sw_h = 18.0 * u
     let knob_r = 6.0 * u
-
     for i in 0..l.settings_rows.len() {
         let spot = l.settings_rows[i]
         let r = spot.rect
-        let index = l.settings_row_first.saturating_add(i)
-        let selected = index == s.settings_index
+        let row_i = l.settings_row_first.saturating_add(i)
+        let global = settings_global_row(page, row_i)
+        if global >= settings_row_count() { continue }
+        let selected = row_i == s.settings_index
         let hover = over == spot.target
         let card_y = r.y + 1.5 * u
         let card_h = r.h - 3.0 * u
         let cy = r.y + r.h / 2.0
+        let hot_row = selected || hover
         if selected {
             emit_rounded_shape(mut out, fade, th.accent, 0.20, "", r.x, card_y, r.w, card_h, card_radius)
         } else if hover {
             emit_rounded_shape(mut out, fade, th.surface, 0.28, "", r.x, card_y, r.w, card_h, card_radius)
         }
-        // Subtle divider between groups (no extra vertical space needed).
-        if (index == 4 || index == 7) && i + 1 < l.settings_rows.len() {
-            let ly = r.y + r.h - 0.5 * u
-            emit_rounded_shape(mut out, fade, th.hairline, 0.55, "", r.x + pad_x, ly, std.f64.max(r.w - 2.0 * pad_x, 0.0), 1.0 * u, 0.5 * u)
-        }
-        let label = settings_label(index)
+        let label = settings_label(global)
         let label_x = r.x + pad_x
-        let label_op = if selected || hover { 1.0 } else { 0.88 }
-        let right_edge = r.x + r.w - pad_x
-        if settings_is_toggle(index) {
-            let on = settings_value(s, index) == "yes"
+        let label_op = if hot_row { 1.0 } else { 0.88 }
+        if settings_is_toggle(global) {
+            let on = settings_value(s, global) == "yes"
             let state_label = if on { "On" } else { "Off" }
+            let right_edge = r.x + r.w - pad_x
             let track_x = right_edge - sw_w
             let track_y = cy - sw_h / 2.0
             let state_w = text_width(state_label, value_size)
@@ -2696,40 +3097,25 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
             let knob_x = if on { track_x + sw_w - sw_h / 2.0 } else { track_x + sw_h / 2.0 }
             emit_circle_shape(mut out, fade, th.text, 0.95, "", knob_x, cy, knob_r)
         } else {
-            let raw = settings_value(s, index)
-            let max_pill_w = std.f64.max(r.w * 0.56, 0.0)
-            let val = truncate(raw, value_size, std.f64.max(max_pill_w - 2.0 * 10.0 * u, 0.0))
-            let val_w = text_width(val, value_size)
-            let pill_w = std.f64.min(val_w + 20.0 * u, max_pill_w)
-            let pill_x = right_edge - pill_w
-            let pill_y = cy - pill_h / 2.0
-            let label_room = std.f64.max(pill_x - 10.0 * u - label_x, 0.0)
+            let (minus, pill, plus) = setting_control_rects(r, u)
+            let label_room = std.f64.max(minus.x - 8.0 * u - label_x, 0.0)
             let lab = truncate(label, size, label_room)
             emit_text(mut out, s, fade, label_x, cy, 4, size, th.text, label_op, false, false, lab)
-            emit_rounded_shape(mut out, fade, th.surface, if selected || hover { 0.38 } else { 0.24 }, "", pill_x, pill_y, pill_w, pill_h, pill_h / 2.0)
-            emit_text(mut out, s, fade, pill_x + pill_w / 2.0, cy, 5, value_size, th.text, 0.92, false, false, val)
+            let raw = settings_value(s, global)
+            let val = truncate(raw, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
+            let base_op: f64 = if hot_row { 0.34 } else { 0.22 }
+            let minus_hot = over == Target.SettingStep(global, -1)
+            let plus_hot = over == Target.SettingStep(global, 1)
+            emit_rounded_shape(mut out, fade, th.surface, if minus_hot { 0.55 } else { base_op }, "", minus.x, minus.y, minus.w, minus.h, 7.0 * u)
+            emit_text(mut out, s, fade, minus.x + minus.w / 2.0, cy, 5, (th.text_size + 1.0) * u, th.text, if minus_hot { 1.0 } else { 0.82 }, true, false, "−")
+            emit_rounded_shape(mut out, fade, th.surface, if hot_row { 0.38 } else { 0.24 }, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+            emit_text(mut out, s, fade, pill.x + pill.w / 2.0, cy, 5, value_size, th.text, 0.92, false, false, val)
+            emit_rounded_shape(mut out, fade, th.surface, if plus_hot { 0.55 } else { base_op }, "", plus.x, plus.y, plus.w, plus.h, 7.0 * u)
+            emit_text(mut out, s, fade, plus.x + plus.w / 2.0, cy, 5, (th.text_size + 1.0) * u, th.text, if plus_hot { 1.0 } else { 0.82 }, true, false, "+")
         }
     }
-
-    // Footer key hints as clean keycaps, spaced without breadcrumb punctuation.
-    let footer = l.settings_footer
-    let fcy = footer.y + footer.h / 2.0
-    let key_size = 11.0 * u
-    let hint_size = th.small_size * u
-    let hx = footer.x
-    let footer_end = footer.x + footer.w
-    let hints: Vec<(str, str)> = [("↑↓", "Navigate"), ("←→", "Change"), ("Esc", "Close")]
-    let cursor = hx
-    let first = true
-    for hint in hints {
-        let hw = settings_hint_width(u, hint.0, hint.1, key_size, hint_size)
-        if cursor + hw > footer_end + 0.001 { break }
-        if !first { cursor += 16.0 * u }
-        if cursor + hw > footer_end + 0.001 { break }
-        settings_hint(mut out, s, fade, th, u, cursor, fcy, hint.0, hint.1, key_size, hint_size)
-        cursor += hw
-        first = false
-    }
+    let hints: Vec<(str, str)> = [("↑↓", "Navigate"), ("←→", "Change"), ("Esc", "Back")]
+    draw_settings_footer(mut out, s, l, th, u, fade, hints)
 }
 
 priv fn draw_tracks(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
@@ -3101,9 +3487,17 @@ pub fn State.draw(s: State) -> str {
         emit_rounded_shape(mut out, fade, th.shadow, 1.0, ass.blur(10.0 * u), b.x, b.y + 3.0 * u, b.w, b.h, radius)
         emit_rounded_shape(mut out, fade, th.hairline, 1.0, "", b.x - 1.0 * u, b.y - 1.0 * u, b.w + 2.0 * u, b.h + 2.0 * u, radius + 1.0 * u)
         emit_rounded_shape(mut out, fade, th.bar, 1.0, "", b.x, b.y, b.w, b.h, radius)
-        // Title sits in the control row between the volume slider and time.
+        // Title fills the control-row slot between volume and time; centered
+        // when it fits, clipped and marquee-scrolled when it overflows.
         if l.title.w > 0.0 && l.title_text != "" {
-            emit_text(mut out, s, fade, l.title.x + l.title.w / 2.0, l.title.y + l.title.h / 2.0, 4, th.title_size * u, th.text, 1.0, true, false, l.title_text)
+            let title_cy = l.title.y + l.title.h / 2.0
+            if l.title_overflow {
+                let tx = l.title.x - l.title_offset
+                emit_title_text(mut out, s, fade, tx, title_cy, 4, th.title_size * u, th.text, 1.0, l.title_text, l.title)
+            } else {
+                let cx = l.title.x + l.title.w / 2.0
+                emit_title_text(mut out, s, fade, cx, title_cy, 5, th.title_size * u, th.text, 1.0, l.title_text, l.title)
+            }
         }
     }
 

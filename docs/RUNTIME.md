@@ -202,13 +202,15 @@ the UI-local part (`State.apply`) and then runs either custom runtime handling o
 | `ZoomBy(d)` / `ZoomReset` | `add video-zoom <d>` / `set video-zoom 0` |
 | `Quit` | `quit`, session exits with `Outcome.Ok` |
 | `PlaylistMove(d)` / `PlaylistPage(d)` | UI selection only (`State.apply`), bounded by playlist count; page = `theme.panel_rows_max` (min 1) |
-| `OpenMenu(target)` | closes other panels, opens playlist/settings/tracks/study; playlist selection resets to current index; study refreshes results |
+| `OpenMenu(target)` | closes other panels, opens playlist/settings/tracks/study; settings opens on the root page with row 0; playlist selection resets to current index; study refreshes results |
 | `CloseMenu` | closes all dismissible panels |
 | `PromptOpen` | closes panels/resume prompt, opens open prompt with empty text, enables text section |
 | `PromptCancel` | clears prompt (text section restored on next sync) |
 | `PromptSubmit(text)` | runtime `prompt_submit_runtime` (see below); prompt is closed by `State.apply` first |
 | `ApplySetting(key, value)` | runtime `apply_setting_runtime` (canonicalize, update config/state/mpv, sync secondary subtitles, persist to `config.conf`); error -> error pill |
-| `SettingsMove(d)` | UI settings row selection (clamped 0..11) |
+| `SettingsMove(d)` | UI selection on the current settings page (root 3 categories or sub-page rows) |
+| `SettingsEnter(cat)` | UI-only: from the settings root opens sub-page `cat + 1` and resets selection to row 0 |
+| `SettingsBack` | UI-only: from a sub-page returns to the root with that category selected; root `ESC` closes settings |
 | `TracksMove(d)` | UI selection in current tab |
 | `TracksTab(d)` | UI tab switch/selection (`<0` decrements, `>=0` selects/clamps 0..1; changing tab resets selection) |
 | `TrackPick(tab, id)` | runtime sets `aid`/`sid` (`no` for -1), updates selected flags, closes tracks panel, re-syncs secondary subtitle; errors -> pill |
@@ -453,11 +455,19 @@ serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 byt
 - **Ctrl+wheel** (`zoom_in`/`zoom_out`): `ZoomBy(±0.15 * scale)`.
 - **Menu** (`TAB`): `key_action("TAB")` toggles playlist panel.
 - **Key** (`key`): `key_action(state, ev.key)` when text is not active; when text is active,
-  special keys route as described above (`ESC` arrives through close).
+  special keys route as described above (`ESC` arrives through close). In the settings panel the
+  root page opens categories with `RIGHT`/`ENTER`, sub-pages adjust rows with
+  `LEFT`/`RIGHT`/`ENTER`, and `ESC` (`close` binding) executes `SettingsBack` before closing the
+  panel or hiding the controls. Clicking `−`/`+` stepper targets emits the same `ApplySetting`
+  actions as the keyboard.
 - **Text** (`text`): as described above.
 - **Paste** (`paste`, `Ctrl+v`/`Ctrl+V`): when a text field is active, sanitize and append the
   clipboard text via `State.text_paste`; otherwise open the prompt prefilled via
   `Session.handle_paste` (`read_clipboard` uses mpv's `update-clipboard`/`clipboard/text`).
+- **Title marquee:** `sync_overlay` re-evaluates `State.title_marquee_active`; while it is true
+  the run loop wakes at the 33 ms `FADE_TICK_SECONDS` cadence, `Session.advance` advances
+  `State.title_phase`, and the redrawn title event moves left inside its clip rect. Changing the
+  title or hiding the controls resets the phase; fitting titles never schedule extra ticks.
 - All input except the explicit hide path calls `Session.touch(now_ns)` (clears
   `hidden_by_user`); mouse movement over the window (`mouse-pos` hovered with valid
   coordinates) also counts as activity. Drag-and-drop is mpv's built-in handler
@@ -579,7 +589,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**293 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
+**297 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding
@@ -588,7 +598,7 @@ suites:
 - `src/overlay_tests.blood`: pure plan transitions, PlayResY calculation, headless overlay
   send/skip/clear/error with libmpv (`vo=null ao=null`).
 - `src/player_tests.blood`: option ordering/defaults, action→command mapping, number formatting,
-  property mapping, session helpers, mpv.conf validation and precedence, CLI alias/list
+  property mapping (including title-marquee phase reset), session helpers, title marquee ticks/wait timeout, mpv.conf validation and precedence, CLI alias/list
   accumulation, settings/persistence/live reload, track list/dual subtitles, study sidecar/live
   capture/search/loop, prompt/folder/M3U loading, resume store, window title, raw input, text
   section, and headless integration tests (generated `av://lavfi` media, observed state, clean
@@ -596,7 +606,8 @@ suites:
   pill, idle player with synthetic input).
 - `src/controller_tests.blood`, `src/look_tests.blood`, `src/ass_tests.blood`,
   `src/themes_tests.blood`: controller state/layout/hit-test/actions/drawing including all panels,
-  idle/resume/audio cards, text input, settings/tracks/study/playlist navigation, themes and
+  idle/resume/audio cards, text input, hierarchical settings root/sub-pages/steppers,
+  title-slot layout and marquee phases/clipping, tracks/study/playlist navigation, themes and
   theme presets, ASS builders, edge cases and degenerate inputs.
 - `src/cli_tests.blood`, `src/config_tests.blood`, `src/main_tests.blood`: CLI parsing/denylist/
   help/version and raw bytes, config parsing/getters/save/paths, theme/config mapping,
