@@ -37,19 +37,19 @@ BLOOD_MP_MAX_BYTES=819200 scripts/check-size.sh
 The default budget is **819,200 bytes (800 KiB)** (`BLOOD_MP_MAX_BYTES` or `--max-bytes`
 overrides it). Baseline on 2027-01-01 after the size-optimized build
 (`blood build --release --opt=z --lto=full --strip-blame`):
-**677,248 bytes (661.4 KiB)**, 82.7% of budget with 138.6 KiB headroom. The non-LTO fallback
+**682,064 bytes (666.1 KiB)**, 83.3% of budget with 133.9 KiB headroom. The non-LTO fallback
 (`--release --opt=z --strip-blame`, used when `BLOOD_CC` is not Clang-named) is ~744 KB;
 the Nix `BLOOD_CPU=generic` LTO build is ~0.70 MB. Top sections of the Linux x86_64 LTO
 build (Blood 0.0.26, clang/lld 23.1.7):
 
 | Section | Bytes | Share |
 |---|---:|---:|
-| `.text` | 599,410 | 88.51% |
-| `.rodata` | 62,123 | 9.17% |
+| `.text` | 604,055 | 88.56% |
+| `.rodata` | 62,283 | 9.13% |
 | `.data.rel.ro` | 3,992 | 0.59% |
 | `.tbss` | 2,664 | 0.39% |
-| `.dynsym` | 2,472 | 0.37% |
-| `.rela.dyn` | 2,280 | 0.34% |
+| `.dynsym` | 2,472 | 0.36% |
+| `.rela.dyn` | 2,280 | 0.33% |
 
 The remaining sections are reported by the script. Change the budget only deliberately when a
 feature's size cost is justified; the section report makes unexpected `.text` or metadata
@@ -126,7 +126,7 @@ reference. The delta between the columns reflects the two frontends, not differe
 ### Environment
 
 - **Date:** 2026-12-30
-- **blood-mp:** `0.2.0` build of current main (title merged into the bottom bar under the seek row,
+- **blood-mp:** `0.2.0` build of current main (title in the bottom bar control row,
   wheel-over-video zoom), built with Blood 0.0.26, clang 23.1.7, lld 23.1.7, linked against
   system libmpv 0.42.0 (client API 2.6.0).
 - **Reference:** system `mpv v0.42.0` (`/run/current-system/sw/bin/mpv`), same

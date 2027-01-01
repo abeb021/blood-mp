@@ -28,9 +28,9 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 677,248 bytes (661 KiB) | — | −48.3% vs previous 1,309,064 B build |
+| Frontend binary | 682,064 bytes (666 KiB) | — | −47.9% vs previous 1,309,064 B build |
 
-> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 676 KB binary.**
+> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 666 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
 Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing PSS/RSS and peak
@@ -59,11 +59,11 @@ isolated headless Weston `gpu-next` session described in
 
 ## Screenshots
 
-![blood-mp playing video with the auto-hiding controller, title under the seek line in the bottom bar and badges](docs/screenshots/main.webp)
+![blood-mp playing video with the auto-hiding controller, the media title between volume and time in the bottom bar and badges](docs/screenshots/main.webp)
 
 | Dialogue study (`F4`) | Settings & themes (`F2`) |
 | --- | --- |
-| ![Dialogue search panel open over dual subtitles](docs/screenshots/study.webp) | ![Settings and themes panel with style, visibility, scale, fade and subtitle rows](docs/screenshots/settings.webp) |
+| ![Dialogue search panel open over dual subtitles](docs/screenshots/study.webp) | ![Settings and themes panel with grouped appearance, controls and subtitles rows, value pills and toggle switches](docs/screenshots/settings.webp) |
 
 ![Animated demo of the controller auto-hiding and waking on pointer movement](docs/screenshots/demo.gif)
 
@@ -74,7 +74,7 @@ nested sway), and is also published on the landing page at
 
 ## Status
 
-**v0.2.0 is released**; current main has **291 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
+**v0.2.0 is released**; current main has **293 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
 on Linux) and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), macOS arm64 (Homebrew mpv),
 Windows x86_64 (libmpv-2.dll), a headless Wayland GUI smoke test, multi-platform release builds
 and GitHub Pages deployment.
@@ -85,11 +85,12 @@ What works now:
   drag-and-drop replaces the playlist. Audio-only inputs (including album-art-only files) get a
   real window and a compact audio card.
 - **Interface:** mpv-owned video window (native Wayland on Linux/niri/Hyprland, native mpv
-  windows on macOS and Windows), Blood ASS controller overlay, title merged into the bottom bar
-  under the seek line, clickable bar, seek/volume drag, wheel, auto-hide/fade.
+  windows on macOS and Windows), Blood ASS controller overlay, title between volume and time in the
+  bottom bar, clickable bar, seek/volume drag, wheel, auto-hide/fade.
 - **Settings & themes (`F2`):** 5 built-in themes (`blood`, `clean`, `minimal`, `contrast`,
   `crimson`), visibility modes, UI scale, hide delay, fade, button visibility and subtitle
-  appearance/delay. Changes apply live, persist to `config.conf` without losing comments, and
+  appearance/delay, grouped into Appearance, Controls and Subtitles with value pills and
+  On/Off switches. Changes apply live, persist to `config.conf` without losing comments, and
   external edits reload automatically (~750 ms poll).
 - **Tracks (`F3`):** audio and subtitle tracks in one panel (tabs), an `Off` row for subtitles,
   dual subtitles via a secondary subtitle track, and CC/CC2/delay status badges.
@@ -97,7 +98,8 @@ What works now:
   `.sub`) or live-captured embedded subtitles; search words or timestamps; jump to a line,
   replay it with a 250 ms lead-in, and loop the selected line. See [`docs/STUDY.md`](docs/STUDY.md).
 - **Open prompt (`o`):** open URLs, files, folders (scanned for media in natural order) or
-  M3U/M3U8 playlists with `~` expansion.
+  M3U/M3U8 playlists with `~` expansion. `Ctrl+V` pastes clipboard text into the active field, or
+  opens the prompt prefilled when no text field is focused.
 - **Playlist panel (`Tab` / `l`):** click, keyboard selection (`Up`/`Down`, `PgUp`/`PgDn`,
   `Enter`) and wheel scrolling; the panel follows playback.
 - **Idle, resume and compact audio:** launching with no inputs shows an idle screen with an
@@ -186,7 +188,7 @@ See [`docs/SETUP.md`](docs/SETUP.md) for platform packages and manual toolchain 
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test   # 291 tests
+blood check && blood lint && blood test   # 293 tests
 scripts/dev build     # optimized release build -> build/blood-mp (~0.68 MB)
 # or: blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
 
@@ -219,7 +221,7 @@ Home Manager or NixOS switch. `blood-mp-dev` stays available as an alias.
 
 ```sh
 scripts/dev build            # blood check + optimized release build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests (291)
+scripts/dev test             # blood check + lint + tests (293)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -301,6 +303,7 @@ that blood-mp does not rebind, such as `s` for screenshots, keep their mpv defau
 | Playback | `n` / `p` or `>` / `<` | Next / previous playlist entry |
 | Playback | `Tab` / `l` | Open or close the playlist panel (`l` toggles line loop while study is open) |
 | Playback | `o` | Open prompt: file, folder, or URL |
+| Playback | `Ctrl`+`V` | Paste clipboard text into the active field, or open the prompt prefilled with a copied path/URL |
 | Playback | `Enter` | Contextual: submit prompt, accept resume, jump to study line, pick track, play selected playlist row, advance/toggle setting |
 | Playback | `r` | Replay the selected study line/result, or the current/last subtitle line |
 | Playback | `Alt`+`←` / `Alt`+`→` | Subtitle delay −0.1 s / +0.1 s |
@@ -343,7 +346,11 @@ temporarily disabled so text does not trigger playback shortcuts. See
 
 ### Settings & themes (`F2`)
 
-The settings panel has 12 rows, adjusted with `←`/`→` or `Enter` (or by clicking a row):
+The settings panel has 12 rows grouped into **Appearance** (Style, Visibility, UI scale, Hide
+delay, Fade), **Controls** (Hide previous, next, volume) and **Subtitles** (Subtitle size,
+background, Dual subtitles, delay), adjusted with `←`/`→` or `Enter` (or by clicking a row).
+Values appear in rounded pills and booleans as On/Off switches; the header shows the active
+group and the footer shows keycap hints (`↑↓ Navigate`, `←→ Change`, `Esc Close`).
 
 | Row | `config.conf` key | Values |
 | --- | --- | --- |
@@ -390,7 +397,9 @@ line loop that re-seeks when playback drifts outside the cue. `Esc` closes. See
 
 ### Open prompt, folders and M3U
 
-`o` (or the idle screen's **Open…** button) opens a prompt accepting:
+`o` (or the idle screen's **Open…** button, or `Ctrl+V` directly) opens a prompt accepting:
+newlines/tabs and repeated spaces in pasted text are collapsed, leading/trailing whitespace is
+trimmed, and pastes are capped at 2048 UTF-8 bytes (mpv's clipboard bridge supplies the text):
 
 - URLs (`http://`, `https://`, `rtsp://`, `rtmp(s)://`, `ftp://`, `sftp://`, `smb://`, `file://`,
   `mms(h)://`, `magnet:?…`) passed to libmpv;
@@ -490,7 +499,7 @@ reference.
 
 ## Verification and release tooling
 
-- **Tests:** `blood test` runs 291 colocated tests in `src/*_tests.blood` covering CLI, config,
+- **Tests:** `blood test` runs 293 colocated tests in `src/*_tests.blood` covering CLI, config,
   controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
   integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
   private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally on

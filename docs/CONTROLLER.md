@@ -41,7 +41,7 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `w`, `h` | `0` | Viewport size in OSD pixels. Zero/NaN/invalid gives an empty layout and empty draw. |
-| `title` | `""` | Media title shown in the bottom bar under the seek row (auto-truncated/escaped) or audio card. |
+| `title` | `""` | Media title shown in the bottom bar control row between the volume slider and time label (auto-truncated/escaped) or on the audio card. |
 | `error` | `""` | In-window error pill text (command/playback/config failure); empty hides it. Rendered verbatim (escaped/budget-truncated), not clickable. |
 | `time_pos`, `duration` | `0` | Seconds. `duration <= 0`/non-finite = unknown: no seek progress, no total time, seek inert. |
 | `paused` | `false` | Picks play (triangle) vs pause (bars) icon. |
@@ -116,7 +116,7 @@ The 12 rows in fixed order are:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `study_open` | `false` | Dialogue search panel visible. |
-| `study_query` | `""` | Search text (typed via `text_append`/`text_backspace`). |
+| `study_query` | `""` | Search text (typed via `text_append`/`text_backspace` or pasted via `text_paste`). |
 | `study_results` | `[]` | `Vec<StudyRow { start, end, text }>`. |
 | `study_index` | `0` | Selected result. |
 | `study_loop_line` | `false` | Line-loop active; header shows `Loop line`. |
@@ -127,7 +127,7 @@ The 12 rows in fixed order are:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `prompt_kind` | `PromptKind.None` | `None` or `Open` (open file/folder/URL prompt). |
-| `prompt_text` | `""` | Open prompt text (typed via `text_append`/`text_backspace`). |
+| `prompt_text` | `""` | Open prompt text (typed via `text_append`/`text_backspace` or pasted via `text_paste`). |
 | `playlist_selected` | `0` | Keyboard/wheel selection in the playlist panel; follows `playlist_index` when the panel is closed. |
 | `idle` | `false` | Idle screen (runtime sets true initially/after last entry); replaces the bar with a centered card. |
 | `resume_prompt` | `false` | Resume prompt visible. |
@@ -145,6 +145,7 @@ The 12 rows in fixed order are:
 | `State.open_menu(mut s)` / `State.close_menu(mut s)` / `State.close_panels(mut s)` | Playlist panel open/close; `close_panels` closes playlist, settings, tracks and study (prompt/resume are closed by their own actions). |
 | `State.text_active(s)` | True while `prompt_kind != None` or `study_open` (runtime enables the text input section). |
 | `State.text_append(mut s, text)` / `State.text_backspace(mut s)` | Append/UTF-8-safe delete on the active prompt or study query; editing study resets `study_index = 0`. |
+| `sanitize_paste(text)` / `State.text_paste(mut s, text)` | Normalize clipboard text for the active single-line field: collapse CR/LF/TAB and repeated spaces, trim ends, cap at 2048 UTF-8 bytes on a codepoint boundary; append to the active field and return whether anything was pasted (`false` when no field is active or the text is empty/whitespace). |
 | `State.apply(mut s, action)` | UI-local effects: optimistic pause/mute/fullscreen/seek; open/close panels; playlist selection/play/page; speed clamp 0.25..4.0; zoom ±10; settings (`apply_setting` filters allowed values); settings/tracks/study/playlist moves; study jump time; loop toggle; prompt open/submit/cancel; resume accept/dismiss; `ApplySetting`, `StudyJump`, prompt text etc. Playback commands remain the caller's job. |
 | `controller.cancel_press(mut s)` | Clears `pressed`/`press_video` without emitting an action. |
 | `State.shown(s)` | `visible && fade > 0`. |
@@ -181,9 +182,12 @@ size.
 - Multiplied by `theme.scale` (clamped 0.5..3, from `ui-scale`); very small windows can still
   produce small controls/text.
 
-At unit scale 1 the bar is 90 px high with 16 px margins: 4 px top padding, a 22 px seek row,
-a 26 px title row directly under it, a 34 px button row and 4 px bottom padding; 14 px text, a
-4 px seek line with 5.5 px knob, a 72 px volume slider and a 300 px playlist panel.
+At unit scale 1 the bar is 64 px high with 16 px margins: 4 px top padding, a 22 px seek row,
+a 34 px control row and 4 px bottom padding; 14 px text, a 4 px seek line with 5.5 px knob, a
+72 px volume slider and a 300 px playlist panel. The time label is right-aligned next to the
+menu button (8 px gap) and shrink-wrapped to its text; the title is centered in the free gap
+between the volume slider (or mute button) and the time label with `title_gap` (10 px) on each
+side, with its 26 px height centered vertically in the control row.
 
 ### Compact and panel behavior
 
@@ -192,10 +196,10 @@ a 26 px title row directly under it, a 34 px button row and 4 px bottom padding;
 | `>= 400` | Volume slider shown (`ui-hide-volume` can hide it). |
 | `>= 300` | Previous/next buttons shown (`ui-hide-previous`/`next` can hide them; dimmed when disabled). |
 | `>= 220` | Settings + playlist buttons shown; below that playlist only. |
-| always | Play, mute, fullscreen, seek bar, time label (when it fits), title in the bar (if room), buffering pill, speed/zoom/CC/CC2/delay badges. |
-| title | Centered in the bar directly under the seek row (between the seek row and the button row), plain text without a floating chip or horizontal padding, truncated with `…`; hidden if no room. Panels open above the bar, so the title never collides with them. |
+| always | Play, mute, fullscreen, seek bar, time label (when it fits), title in the control row (if room), buffering pill, speed/zoom/CC/CC2/delay badges. |
+| title | Centered in the control row between the volume slider (or mute when volume is hidden) and the time label, plain text without a floating chip or horizontal padding, clamped to the free gap, truncated with `…`; hidden if no room. Panels open above the bar, so the title never collides with them. |
 | playlist panel | Right-aligned above dock; max `theme.panel_rows_max` rows (default 8, hard cap 64), scrolled to keep `playlist_selected` roughly centered; hidden if no room. |
-| settings panel | Right-aligned above dock; width `max(panel_width, 360)` units; up to 12 rows (`MINI_PANEL_ROWS`), scrolled around selected row; header/footer. |
+| settings panel | Right-aligned above dock; width `max(panel_width, 440)` units; up to 12 rows (`MINI_PANEL_ROWS`), scrolled around selected row; 46 px header, 38 px rows, 30 px footer, 14 px padding. Grouped into Appearance (0–4), Controls (5–7) and Subtitles (8–11) with dividers; header shows the active group name; selected rows use an accent card, hover a surface card; values are pills and booleans are On/Off switches; footer shows keycap hints (`↑↓ Navigate`, `←→ Change`, `Esc Close`). |
 | tracks panel | Right-aligned above dock; width `max(panel_width, 320)` units; Audio/Subtitles tabs; up to 12 rows; "No tracks" when empty. |
 | study panel | Centered above dock; header, query input, optional status line, up to 12 results, footer hints; hidden if no room. |
 | prompt | Centered modal; header, input, hint; sits above the dock if present. |
@@ -229,7 +233,7 @@ ResumeAccept, ResumeDismiss, Tracks, Study, Prompt`.
 | `cancel_press(mut s)` | Clears drag/click without action (second touch finger or canceled mouse state). |
 | `wheel(s, x, y, delta) -> Action` | Hidden controller: `None`. Over `Bar`/`Mute`/`Volume`/`Title`: `VolumeBy(delta * 5.0)`. Over an open panel (`Row`, `Panel`, `SettingRow`, `TrackRow`, `TrackTab`, `StudyRow`): `PlaylistMove` / `SettingsMove` / `TracksMove` / `TracksTab` (wheel over tabs switches tab) / `StudyMove` by ±1 (wheel up = previous). Over empty video (no target): `ZoomBy(delta * 0.15)` so two-finger touchpad scrolling zooms the picture directly. Else `None` (seek/buttons/closed panel). |
 | `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. Includes `SettingRow(i)` -> `settings_adjust(s, i, 1)`; `TrackTab(i)` -> `TracksTab(i)` if changing; `TrackRow(i)` -> `TrackPick(tracks_tab, id)`; `StudyRow(i)` -> `StudyJump(start)`; `Open` -> `PromptOpen`; `ResumeAccept` -> `ResumeAccept(pos)`; `ResumeDismiss` -> `ResumeDismiss`; disabled targets -> `None`. |
-| `key_action(s, key) -> Action` | Contextual keyboard mapping; see table below. Text characters are handled by the runtime via `text_append`/`text_backspace`. |
+| `key_action(s, key) -> Action` | Contextual keyboard mapping; see table below. Text characters are handled by the runtime via `text_append`/`text_backspace`, and clipboard paste via `text_paste`. |
 
 ### `key_action` precedence and mapping
 
@@ -326,8 +330,8 @@ pixels hold, while `res_y = State.h` matches `osd-dimensions`.
 
 Normal-mode drawing order (bottom to top): error pill (accent ring, verbatim text), top-right
 status badges (`speed`, `zoom`, `CC`/`CC off`, `CC2`, delay), panels in the order
-playlist/settings/tracks/study/resume, dock surface (bar with the title in the row under the
-seek line, or the compact audio card), seek bar/tooltip/knob, volume/controls/hover plates/icons,
+playlist/settings/tracks/study/resume, dock surface (bar with the title in the control row,
+or the compact audio card), seek bar/tooltip/knob, volume/controls/hover plates/icons,
 time label,
 buffering pill. In idle mode only the idle card and open prompt are drawn. In compact audio mode
 the audio card replaces the bar/title. All colours/opacities multiply by `fade`; user text is escaped so
@@ -387,10 +391,10 @@ press/release/wheel/key actions, click-on-video pause/cancel semantics, state tr
 fade (`ui-fade=0` snapping), edge-case inputs, escaping/truncation, draw emptiness when hidden,
 error pill rendering, icon changes, disabled navigation, hover/drag tooltips, volume dimming,
 buffering/speed/zoom/CC/delay badges, playlist panel rows/scrolling/selection/paging, settings
-panel (12 rows, values, adjust/clamp/cycle, layout/scroll/hit/click), tracks panel (tabs, rows,
+panel (12 rows, values, adjust/clamp/cycle, grouped cards/pills/On-Off switches/keycap footer, layout/scroll/hit/click), clipboard paste sanitization/UTF-8 size caps/routing, tracks panel (tabs, rows,
 Off, picks), study panel (query editing/backspace, results/search status, layout/scroll/hit,
 loop state), prompt/idle/resume/compact-audio layout and actions, theme overrides, fade alphas
-and degenerate inputs. They are part of the **291** colocated tests in `src/*_tests.blood`; run
+and degenerate inputs. They are part of the **293** colocated tests in `src/*_tests.blood`; run
 with `blood test` inside `nix develop` (or otherwise make `libmpv.so.2` discoverable to native
 test binaries; see `SETUP.md`).
 

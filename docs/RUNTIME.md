@@ -41,12 +41,13 @@ Pure builders and decoders:
 - Keyboard bindings (`keys_body`): `SPACE`, `k`/`K`, `LEFT`/`RIGHT`, `HOME`/`END`, `UP`/`DOWN`,
   `m`/`M`, `f`/`F`/`F11`, `q`/`Q`, `n`/`N`/`p`/`P`/`>`/`<`, `l`/`L`, `[`/`]`, `v`/`V`,
   `j`/`J`, `a`/`A`, `+`/`=`/`KP_ADD`, `-`/`_`/`KP_SUBTRACT`, `z`/`Z`, `F2`/`F3`/`F4`, `o`/`O`,
-  `ENTER`, `PGUP`, `PGDWN`, `BS`, `Alt+LEFT`, `Alt+RIGHT`, `r`/`R`; plus `TAB` in `menu_body`.
-  mpv key names are canonical (`PGDWN`/`BS`, not `PGDN`/`BACKSPACE`).
+  `ENTER`, `PGUP`, `PGDWN`, `BS`, `Alt+LEFT`, `Alt+RIGHT`, `r`/`R`, `Ctrl+v`/`Ctrl+V` (paste); plus
+  `TAB` in `menu_body`. mpv key names are canonical (`PGDWN`/`BS`, not `PGDN`/`BACKSPACE`).
 - Text bindings (`TEXT_SECTION`, `text_body`): lowercase/uppercase letters, digits, space,
-  punctuation needed for paths/URLs/search (`.,-_/:?=&%+@#~'\"()[]{};!*\\`), `ENTER`, `BS`, and
-  navigation keys `UP`, `DOWN`, `PGUP`, `PGDWN`, `F2`, `F3`, `F4`. `ESC` is deliberately handled
-  by the mouse/close binding so it cancels/closes instead of typing.
+  punctuation needed for paths/URLs/search (`.,-_/:?=&%+@#~'\"()[]{};!*\\`), `ENTER`, `BS`,
+  `Ctrl+v`/`Ctrl+V` (`PASTE_BINDING = "paste"`), and navigation keys `UP`, `DOWN`, `PGUP`,
+  `PGDWN`, `F2`, `F3`, `F4`. `ESC` is deliberately handled by the mouse/close binding so it
+  cancels/closes instead of typing.
 - Builders: `press_body`, `zoom_body`, `wheel_body`, `zoom_wheel_body`, `close_body`,
   `key_body`, `menu_body`, `mouse_body`, `keys_body`, `text_body`; commands
   `define_section_command`, `text_section_command`, `enable_section_command`,
@@ -284,6 +285,17 @@ and `Esc`/right-click keep working).
 - any other key with non-empty `ev.text` -> `State.text_append(ev.text)`; refresh study if open,
   else mark dirty.
 
+`PASTE_BINDING` (`Ctrl+v`/`Ctrl+V`) on press calls `read_clipboard(p)` and
+`Session.handle_paste(p, text)`. `read_clipboard` requests `update-clipboard text 2000` through
+mpv's clipboard bridge (Wayland data-control/vo, X11, macOS or Windows backend) and reads
+`clipboard/text`; newer libmpv builds with clipboard support return the text, while older builds
+without the command/property yield `""` and paste is a no-op. `State.text_paste` sanitizes the
+text (collapse CR/LF/TAB and space runs, trim ends, cap at 2048 UTF-8 bytes on a codepoint
+boundary) and appends to the active prompt or study query (refreshing study results or marking
+dirty). When no text field is active, `handle_paste` executes `PromptOpen` first and fills the
+prompt with the sanitized clipboard text, so `Ctrl+V` on the idle screen or during playback
+opens a prefilled prompt for a copied path/URL; whitespace-only pastes do nothing.
+
 `KEY_BINDING` events while text is active use the same routing for those special keys. `ESC`
 arrives through the close binding: `key_action("ESC")` returns `PromptCancel` for a prompt or
 `CloseMenu` for study (etc.), which `Session.execute` applies, and `sync_text_section` restores
@@ -328,8 +340,9 @@ Study state lives in `Session` (`cues`, `cues_from_sidecar`, `sidecar_name`, liv
 
 ### Open prompt
 
-`PromptOpen` opens the prompt with empty text. On `PromptSubmit(raw)` the runtime trims the
-input; blank input returns no error (prompt already closed). Then:
+`PromptOpen` opens the prompt with empty text (a `Ctrl+V` paste outside a text field opens it
+prefilled instead). On `PromptSubmit(raw)` the runtime trims the input; blank input returns no
+error (prompt already closed). Then:
 
 - `library.is_url(text)` (known schemes `http`, `https`, `rtsp`, `rtmp(s)`, `ftp`, `sftp`,
   `smb`, `file`, `mms(h)`, `magnet:?`; case-insensitive) -> `loadfile <url> replace`;
@@ -442,6 +455,9 @@ serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 byt
 - **Key** (`key`): `key_action(state, ev.key)` when text is not active; when text is active,
   special keys route as described above (`ESC` arrives through close).
 - **Text** (`text`): as described above.
+- **Paste** (`paste`, `Ctrl+v`/`Ctrl+V`): when a text field is active, sanitize and append the
+  clipboard text via `State.text_paste`; otherwise open the prompt prefilled via
+  `Session.handle_paste` (`read_clipboard` uses mpv's `update-clipboard`/`clipboard/text`).
 - All input except the explicit hide path calls `Session.touch(now_ns)` (clears
   `hidden_by_user`); mouse movement over the window (`mouse-pos` hovered with valid
   coordinates) also counts as activity. Drag-and-drop is mpv's built-in handler
@@ -563,7 +579,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**291 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
+**293 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding

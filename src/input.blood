@@ -28,6 +28,9 @@ pub const ZOOM_IN_BINDING: str = "zoom_in"
 pub const ZOOM_OUT_BINDING: str = "zoom_out"
 /// Binding name dispatching printable/editing keys while a text prompt is open.
 pub const TEXT_BINDING: str = "text"
+/// Clipboard paste (Ctrl+v / Ctrl+V) forwarded to the active text field or the
+/// open prompt.
+pub const PASTE_BINDING: str = "paste"
 
 priv fn binding_line(key: str, client: str, binding: str) -> str {
     "$key script-binding $client/$binding\n"
@@ -71,7 +74,8 @@ pub fn close_body(client: str) -> str {
 /// Uses mpv's canonical key names: Page Down is `PGDWN` and Backspace is `BS`
 /// (mpv's key name table rejects `PGDN`/`BACKSPACE` in `define-section`).
 pub fn key_body(client: str) -> str {
-    let out = ""
+    let out = binding_line("Ctrl+v", client, PASTE_BINDING)
+    out.push(binding_line("Ctrl+V", client, PASTE_BINDING))
     for key in [
         "SPACE", "k", "K", "LEFT", "RIGHT", "HOME", "END", "UP", "DOWN",
         "m", "M", "f", "F", "F11", "q", "Q", "n", "N", "p", "P", "<", ">",
@@ -97,7 +101,8 @@ pub fn menu_body(client: str) -> str {
 /// uses mpv's `SHARP` key name. ESC is deliberately absent: close/ESC stays in
 /// the mouse section so it can close prompts instead of editing text.
 pub fn text_body(client: str) -> str {
-    let out = ""
+    let out = binding_line("Ctrl+v", client, PASTE_BINDING)
+    out.push(binding_line("Ctrl+V", client, PASTE_BINDING))
     for key in [
         "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
         "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",

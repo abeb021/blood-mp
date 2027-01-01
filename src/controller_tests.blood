@@ -149,8 +149,8 @@ test "layout at 1280x720 has the expected geometry" {
     let s = sample(1280.0, 720.0)
     let l = s.layout()
     assert near(l.scale, 1.0)
-    assert near(l.bar.x, 16.0) && near(l.bar.y, 614.0) && near(l.bar.w, 1248.0) && near(l.bar.h, 90.0)
-    assert near(l.seek.x, 26.0) && near(l.seek.y, 618.0) && near(l.seek.w, 1228.0) && near(l.seek.h, 22.0)
+    assert near(l.bar.x, 16.0) && near(l.bar.y, 640.0) && near(l.bar.w, 1248.0) && near(l.bar.h, 64.0)
+    assert near(l.seek.x, 26.0) && near(l.seek.y, 644.0) && near(l.seek.w, 1228.0) && near(l.seek.h, 22.0)
     assert near(l.play.x, 26.0) && near(l.play.y, 666.0) && near(l.play.w, 34.0)
     assert near(l.previous.x, 62.0) && near(l.next.x, 98.0) && near(l.mute.x, 134.0)
     assert near(l.volume.x, 172.0) && near(l.volume.w, 72.0)
@@ -158,14 +158,21 @@ test "layout at 1280x720 has the expected geometry" {
     assert near(l.play.w, l.fullscreen.w) && l.fullscreen.x + l.fullscreen.w <= l.bar.x + l.bar.w
     assert l.show_previous && l.show_next && l.show_volume && !l.compact
     assert l.time_text == "2:05 / 10:00"
-    assert l.time.x > l.volume.x + l.volume.w && l.time.x + l.time.w <= l.menu.x
+    // Time is right-aligned next to the menu button and shrink-wrapped to its text.
+    assert near(l.time.x + l.time.w, l.menu.x - 8.0)
+    assert l.time.w > 0.0 && l.time.w < 160.0
+    assert l.time.x > l.volume.x + l.volume.w
+    // Title sits in the control row, centred between volume and time.
+    let title_gap = s.theme.title_gap
+    let gap_left = l.volume.x + l.volume.w + title_gap
+    let gap_right = l.time.x - title_gap
     assert l.title_text == "Film Night"
     assert l.title.w > 0.0
-    assert near(l.title.x + l.title.w / 2.0, 640.0)
-    assert near(l.title.y, l.seek.y + l.seek.h)
-    assert near(l.title.y + l.title.h, l.play.y)
+    assert near(l.title.x + l.title.w / 2.0, (gap_left + gap_right) / 2.0)
+    assert l.title.x >= gap_left - 0.001 && l.title.x + l.title.w <= gap_right + 0.001
+    assert near(l.title.y, l.play.y + (l.play.h - l.title.h) / 2.0)
+    assert l.title.y >= l.seek.y + l.seek.h - 0.001
     assert l.title.y >= l.bar.y && l.title.y + l.title.h <= l.bar.y + l.bar.h
-    assert l.title.y > l.seek.y
     assert l.panel.w == 0.0 && l.rows.len() == 0 && !s.menu_open
 }
 
@@ -195,6 +202,15 @@ test "layout scales across viewports and stays inside them" {
         if l.time.w > 0.0 {
             assert l.time.x >= l.bar.x && l.time.x + l.time.w <= l.menu.x
         }
+        if l.title.w > 0.0 {
+            assert l.title.y >= l.seek.y + l.seek.h - 0.001
+            let left_edge = if l.show_volume { l.volume.x + l.volume.w } else { l.mute.x + l.mute.w }
+            assert l.title.x >= left_edge - 0.001
+            if l.time.w > 0.0 { assert l.title.x + l.title.w <= l.time.x + 0.001 }
+            for c in controls {
+                if c.w > 0.0 { assert disjoint(l.title, c) }
+            }
+        }
         if l.previous.w > 0.0 { assert l.next.w > 0.0 }
         if l.show_volume { assert l.volume.w > 0.0 && l.time.w > 0.0 }
     }
@@ -203,10 +219,10 @@ test "layout scales across viewports and stays inside them" {
 test "scale follows height and width and compacts after controls are dropped" {
     let hd = sample(1920.0, 1080.0).layout()
     assert near(hd.scale, 1.5)
-    assert near(hd.bar.h, 135.0)
+    assert near(hd.bar.h, 96.0)
     assert near(hd.bar.x, 24.0)
     assert near(hd.play.w, 51.0)
-    assert near(hd.bar.y, 921.0)
+    assert near(hd.bar.y, 960.0)
 
     let small = sample(320.0, 180.0).layout()
     assert near(small.scale, 0.6)
@@ -573,8 +589,8 @@ test "title is escaped, truncated and dropped when it cannot fit" {
     assert l.title.x + l.title.w <= 400.0
     assert long.draw().contains("…")
 
-    // Too short for a title chip above the bar: title disappears but the bar stays.
-    let short = sample(200.0, 50.0)
+    // Too narrow for the gap between mute and the menu: title disappears but the bar stays.
+    let short = sample(100.0, 60.0)
     short.title = "Film"
     let ls = short.layout()
     assert ls.title.w == 0.0
@@ -969,21 +985,23 @@ test "zoom state, label and badge follow video-zoom" {
     assert near(s.zoom, -10.0)
 }
 
-test "title merges into the bottom bar and stays clear of panels" {
+test "title sits between volume and time and stays clear of panels" {
     let s = sample(1280.0, 720.0)
     let l = s.layout()
-    assert near(l.title.x + l.title.w / 2.0, 640.0)
-    assert near(l.title.y, l.seek.y + l.seek.h)
-    assert l.title.y >= l.seek.y + l.seek.h - 0.001
-    assert l.title.y + l.title.h <= l.play.y + 0.001
+    let gap_left = l.volume.x + l.volume.w + s.theme.title_gap
+    let gap_right = l.time.x - s.theme.title_gap
+    assert near(l.title.x + l.title.w / 2.0, (gap_left + gap_right) / 2.0)
+    assert l.title.x >= gap_left - 0.001 && l.title.x + l.title.w <= gap_right + 0.001
+    assert disjoint(l.title, l.volume) && disjoint(l.title, l.time)
+    assert l.title.y >= l.play.y && l.title.y + l.title.h <= l.play.y + l.play.h + 0.001
     assert l.bar.y <= l.title.y && l.title.y + l.title.h <= l.bar.y + l.bar.h
-    assert l.title.y > l.seek.y + l.seek.h / 2.0
+    assert l.title.y >= l.seek.y + l.seek.h - 0.001
     // Panels open above the bar, so the merged title never collides with them.
     s.menu_open = true
     let p = s.layout()
     assert p.panel.y + p.panel.h <= p.bar.y + 0.001
     assert disjoint(p.panel, p.title)
-    assert near(p.title.x + p.title.w / 2.0, 640.0)
+    assert near(p.title.x + p.title.w / 2.0, (gap_left + gap_right) / 2.0)
     s.menu_open = false
     s.error = "Playback failed"
     let e = s.layout()
@@ -1758,7 +1776,12 @@ test "settings panel layout, drawing, hit rows and clicks" {
     let out = s.draw()
     assert out.contains("Settings") && out.contains("Style") && out.contains("blood")
     assert out.contains("UI scale") && out.contains("1.00")
-    assert out.contains("↑↓ select · ←→ change · Enter toggle · Esc close")
+    assert out.contains("Appearance") && !out.contains("11 / 12")
+    assert out.contains("↑↓") && out.contains("Navigate")
+    assert out.contains("←→") && out.contains("Change")
+    assert out.contains("Esc") && out.contains("Close")
+    // Toggle rows render On/Off labels and vector switches.
+    assert out.contains("Hide previous") && out.contains("Off")
     // Hover and selected row change drawing.
     let (rx, ry) = center_of(l.settings_rows[4].rect)
     s.pointer(rx, ry)
@@ -1769,7 +1792,8 @@ test "settings panel layout, drawing, hit rows and clicks" {
     s.settings_index = 5
     let moved = s.draw()
     assert moved != out
-    assert moved.contains("Hide previous") && moved.contains("no")
+    assert moved.contains("Hide previous") && moved.contains("Off")
+    assert moved.contains("Controls")
 
     // Clicking a row cycles/increments it.
     let s2 = sample(1280.0, 720.0)
@@ -1804,7 +1828,7 @@ test "settings panel scrolls around the selected row on small viewports" {
         assert hit(s, cx, cy) == spot.target
     }
     let out = s.draw()
-    assert out.contains("Settings") && out.contains("↑↓ select")
+    assert out.contains("Settings") && out.contains("↑↓")
     // Degenerate sizes hide the panel instead of trapping.
     for wh in [(240.0f64, 140.0f64), (100.0, 60.0), (1.0, 1.0)] {
         let d = sample(wh.0, wh.1)
@@ -2194,6 +2218,35 @@ test "prompt open, text editing, submit, cancel and drawing" {
     assert hout.len() < 50_000
     assert hout.contains("…")
     assert !hout.contains(std.text.repeat("Z", 200))
+}
+
+test "clipboard paste sanitizes whitespace, caps size and fills active field" {
+    assert sanitize_paste("") == ""
+    assert sanitize_paste(" \n\t\r ") == ""
+    assert sanitize_paste("  /home/me/My\n Film.mkv\t") == "/home/me/My Film.mkv"
+    assert sanitize_paste("Привет\n\tмир") == "Привет мир"
+    assert sanitize_paste("https://example.com/watch?v=1&t=2") == "https://example.com/watch?v=1&t=2"
+    // Paste is a no-op when no text field is active.
+    let s = sample(1280.0, 720.0)
+    assert !s.text_paste("/tmp/film.mkv")
+    assert s.prompt_text == "" && s.study_query == ""
+    s.apply(.PromptOpen)
+    assert s.text_paste("  /home/me/My\n Film.mkv ")
+    assert s.prompt_text == "/home/me/My Film.mkv"
+    assert !s.text_paste("   \t ")
+    assert s.prompt_text == "/home/me/My Film.mkv"
+    // Study search gets the same sanitizing and resets its selection.
+    let st = sample(1280.0, 720.0)
+    st.study_open = true
+    st.study_index = 3
+    assert st.text_paste("signal\nsearch")
+    assert st.study_query == "signal search" && st.study_index == 0
+    // Long pastes are capped on a UTF-8 character boundary.
+    let repeated = sanitize_paste(std.text.repeat("é", 2000))
+    assert repeated.len() == 2048
+    let mixed = sanitize_paste("a${std.text.repeat("é", 2000)}")
+    assert mixed.len() <= 2048 && mixed.len() >= 2047
+    assert mixed.starts_with("aé")
 }
 
 test "prompt panel is usable in idle mode and has no clickable controls" {
@@ -2688,13 +2741,17 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     assert key_action(pr, "SPACE") is .None
 }
 
-test "audit fixes: plain title chip, seek hit band, disabled hover, volume tooltip, buffering clamp" {
-    // Title is plain text merged into the bar's top row: width is the text only.
+test "audit fixes: plain title label, seek hit band, disabled hover, volume tooltip, buffering clamp" {
+    // Title is plain text in the control row between volume and time: width is
+    // the text only, centred in the free gap.
     let s = sample(1280.0, 720.0)
     let l = s.layout()
     let expect_w = text_width("Film Night", 18.0)
     assert near(l.title.w, expect_w)
-    assert l.title.x + l.title.w / 2.0 == 640.0
+    let gap_left = l.volume.x + l.volume.w + s.theme.title_gap
+    let gap_right = l.time.x - s.theme.title_gap
+    assert l.title.x >= gap_left - 0.001 && l.title.x + l.title.w <= gap_right + 0.001
+    assert near(l.title.x + l.title.w / 2.0, (gap_left + gap_right) / 2.0)
     assert l.title.y >= l.seek.y + l.seek.h - 0.001 && l.title.y + l.title.h <= l.bar.y + l.bar.h
 
     // Seek hit band is at least 24 px tall while the drawn seek geometry is unchanged.
@@ -2755,7 +2812,7 @@ test "audit fixes: plain title chip, seek hit band, disabled hover, volume toolt
     let b1 = sample(1280.0, 720.0)
     b1.buffering = true
     assert b1.draw().contains("Buffering")
-    for size in [(160.0f64, 90.0f64), (96.0, 60.0)] {
+    for size in [(400.0f64, 50.0f64), (200.0, 50.0)] {
         let b = sample(size.0, size.1)
         b.buffering = true
         let out = b.draw()

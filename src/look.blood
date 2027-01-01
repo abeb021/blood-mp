@@ -35,7 +35,7 @@ pub struct Theme {
     /// Multiplier applied on top of the responsive viewport scale.
     pub scale: f64 = 1.0
 
-    pub bar_height: f64 = 90.0
+    pub bar_height: f64 = 64.0
     pub bar_margin: f64 = 16.0
     pub bar_padding: f64 = 10.0
     pub bar_padding_y: f64 = 4.0

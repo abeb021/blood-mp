@@ -29,6 +29,10 @@ test "input: section bodies dispatch to script-binding" {
         assert k.contains(line)
     }
     assert k.contains("TAB script-binding main/menu\n")
+    assert PASTE_BINDING == "paste"
+    assert k.contains("Ctrl+v script-binding main/paste\n")
+    assert k.contains("Ctrl+V script-binding main/paste\n")
+    assert !k.contains("Ctrl+v script-binding main/key")
     // mpv rejects "PGDN"/"BACKSPACE"; the canonical names are used instead.
     assert !k.contains("PGDN script-binding")
     assert !k.contains("BACKSPACE script-binding")
@@ -62,6 +66,10 @@ test "input: text_body binds printable and editing keys without ESC" {
         let line = "$key script-binding main/text\n"
         assert t.contains(line)
     }
+    // Ctrl+V / Ctrl+Shift+V paste instead of typing into the field.
+    assert t.contains("Ctrl+v script-binding main/paste\n")
+    assert t.contains("Ctrl+V script-binding main/paste\n")
+    assert !t.contains("Ctrl+v script-binding main/text")
     // '#' is bound via mpv's SHARP key name; ESC stays out of the text section.
     assert t.contains("SHARP script-binding main/text\n")
     assert !t.contains("# script-binding")

@@ -1887,6 +1887,49 @@ test "player: text prompt and study input routing through key-binding messages" 
 }
 
 @timeout(ms: 8000)
+test "player: paste fills the prompt or study field and opens prompt from idle" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.state.show()
+        sess.configure(blood_mp.Config {}, "", .None, .None, "/home/u")
+
+        // Pasted text with newlines/tabs is sanitized; no focused field opens
+        // the prompt prefilled so a copied path/URL can be submitted at once.
+        assert sess.handle_paste(p, "  /home/u/My\n Film.mkv\t")
+        assert sess.state.prompt_kind == controller.PromptKind.Open
+        assert sess.state.prompt_text == "/home/u/My Film.mkv"
+        assert sess.text_section_on
+        // A second paste appends while the prompt is active.
+        sess.state.prompt_text = "watch "
+        assert sess.handle_paste(p, "  extra ")
+        assert sess.state.prompt_text == "watch extra"
+        // Whitespace-only pastes are ignored.
+        assert !sess.handle_paste(p, " \n\t ")
+        assert sess.state.prompt_text == "watch extra"
+
+        // Pasting into the study search updates the query and results.
+        sess.state.apply(controller.Action.PromptCancel)
+        sess.cues = [
+            subtitles.Cue { start: 10.0, end: 12.0, text: "alpha one" },
+            subtitles.Cue { start: 20.0, end: 22.0, text: "alpha two" },
+            subtitles.Cue { start: 30.0, end: 31.0, text: "beta" },
+        ]
+        assert !sess.handle_message(p, ["key-binding", "key", "p-", "F4", "", "1"], 0)
+        assert sess.state.study_open && sess.text_section_on
+        assert sess.handle_paste(p, "  alpha\n")
+        assert sess.state.study_query == "alpha"
+        assert sess.state.study_results.len() == 2
+        assert sess.state.study_status == "2 matches"
+        assert !sess.handle_message(p, ["key-binding", "key", "p-", "F4", "", "1"], 0)
+        assert !sess.state.study_open
+    }
+}
+
+@timeout(ms: 8000)
 test "player: playlist selection sync and keyboard moves" {
     provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])

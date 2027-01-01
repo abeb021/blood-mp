@@ -102,7 +102,7 @@ process exits.
 parsing, `PlayerState` helpers, `PropertiesChanged` selection (Position excluded) and a private
 `dbus-daemon` integration test that starts a temporary session bus and exercises handshake,
 property replies, commands and signals (skipped when `dbus-daemon` is unavailable). MPRIS is
-part of the 291 test suite. MPRIS/D-Bus is Linux-only: macOS and Windows use mpv's native window
+part of the 293 test suite. MPRIS/D-Bus is Linux-only: macOS and Windows use mpv's native window
 and `attach_mpris`/`mpris_tick` return early on non-Linux targets. The socketpair test skips on
 Windows, where Blood's Unix-domain socket service fails `ENOSYS`.
 

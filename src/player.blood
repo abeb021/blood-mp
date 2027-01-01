@@ -3324,6 +3324,37 @@ priv fn refresh_pointer(p: mpv.Player, mut s: Session) needs { mpv.Lib, std.Unsa
     }
 }
 
+/// Read UTF-8 text from the system clipboard through mpv's clipboard bridge.
+/// `update-clipboard` asks the active backend (Wayland data-control, X11,
+/// macOS/Windows) to refresh; `clipboard/text` then returns the current text.
+/// The short timeout keeps Ctrl+V responsive if a clipboard owner stalls;
+/// older libmpv builds without the command/property simply yield "".
+priv fn read_clipboard(p: mpv.Player) -> str needs { mpv.Lib, std.Unsafe } {
+    let _ = mpv.Player.command(p, ["update-clipboard", "text", "2000"])
+    mpv.Player.get_property(p, "clipboard/text") ?? ""
+}
+
+/// Insert clipboard text into the open prompt or study search box. When no
+/// text field is focused, Ctrl+V opens the prompt prefilled with the text so a
+/// copied path or URL can be submitted right away. Returns true when applied.
+pub fn Session.handle_paste(mut s: Session, p: mpv.Player, text: str) -> bool needs { mpv.Lib, std.Unsafe, std.sys.Fs } {
+    let clean = controller.sanitize_paste(text)
+    if clean == "" { return false }
+    if s.state.text_active() {
+        let _ = s.state.text_paste(clean)
+        if s.state.study_open {
+            s.refresh_study()
+        } else {
+            s.mark_dirty()
+        }
+    } else {
+        s.execute(p, controller.Action.PromptOpen)
+        let _ = s.state.text_paste(clean)
+        s.mark_dirty()
+    }
+    true
+}
+
 /// Translate one input-section `key-binding` message into controller actions.
 /// Returns true when the session should quit.
 pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns: u64) -> bool needs { mpv.Lib, std.Unsafe, std.sys.Fs } {
@@ -3415,6 +3446,12 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
         if ev.pressed() {
             let action = controller.key_action(s.state, "TAB")
             return apply_and_check(mut s, p, action)
+        }
+        false
+    } else if ev.name == input.PASTE_BINDING {
+        if ev.pressed() {
+            let text = read_clipboard(p)
+            let _ = s.handle_paste(p, text)
         }
         false
     } else if ev.name == input.TEXT_BINDING || ev.name == input.KEY_BINDING {

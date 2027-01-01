@@ -219,7 +219,7 @@ src/ass.blood           ASS event/string builders
 src/library.blood       URLs/paths, natural sort, folder scan, M3U, resume store, recent helpers
 src/subtitles.blood     SRT/VTT/ASS/SSA parsing, sidecar discovery, cue search, replay timing
 src/mpris.blood         pure-Blood D-Bus/MPRIS 2.2 + ScreenSaver inhibit
-src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 291
+src/*_tests.blood       colocated Blood tests (pure modules + headless libmpv/CLI/bus tests); 293
 nix/                    package/devShell, cc-wrapper, NixOS + Home Manager modules, MIME list
 packaging/              desktop entry, icon, AppImage AppRun
 scripts/                dev, gui-smoke.sh + smoke/pixdiff.py, bench.sh, bench-video.sh, compat.sh,
@@ -241,7 +241,7 @@ in v0.1; `input.conf` support remains deliberately absent.
 - Open local files and URLs from argv (multiple = playlist); `--` handling; raw non-UTF-8 paths.
 - Video window via mpv; native Wayland; title; fullscreen; keyboard + mouse.
 - Controller overlay: play/pause, seek bar (hover/drag), volume/mute, time/duration, next/prev,
-  fullscreen, auto-hide + fade, error pill, title under the seek line in the bottom bar, badges.
+  fullscreen, auto-hide + fade, error pill, title in the bottom bar control row, badges.
 - Tracks/subtitles: audio/subtitle track switching, toggle subtitles, add external subtitle,
   tracks panel + dual subtitles.
 - Speed control; playlist next/prev/queue; playlist panel with click/keyboard/wheel.
@@ -308,7 +308,7 @@ in v0.1; `input.conf` support remains deliberately absent.
    **never disturb the user's live niri session without asking**.
 4. **Differential vs mpv:** `scripts/bench.sh` (startup, memory, CPU, wall time on same host;
    single-host caveats documented) and `scripts/compat.sh` (fixture formats + input/exit checks).
-5. **Sanitizers/CI:** **291 Blood tests** in `src/*_tests.blood`; ASan/UBSan runs pass locally where supported; CI runs Linux tests (libmpv 0.37), Nix, macOS arm64 and Windows x86_64,
+5. **Sanitizers/CI:** **293 Blood tests** in `src/*_tests.blood`; ASan/UBSan runs pass locally where supported; CI runs Linux tests (libmpv 0.37), Nix, macOS arm64 and Windows x86_64,
    package build/tests (mpv 0.42), GUI smoke + compat, tag-driven release checks and Pages
    deployment. aarch64 is not CI-built.
 

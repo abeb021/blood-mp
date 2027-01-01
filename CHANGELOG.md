@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Tests:** 293 automated tests (up from 291), adding coverage for the control-row title
+  geometry, redesigned settings panel layout/drawing, `Ctrl+V` paste sanitization/UTF-8 caps,
+  input-section paste bindings and prompt/study paste routing.
 - **Optimization pass (startup, memory, binary size, allocations):**
   - **Binary size:** release/Nix/CI builds now use
     `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
     `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
     The stripped Linux x86_64 ELF shrinks from **1,309,064 to 677,248 bytes (−48.3%)**
-    (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
+    in the optimization pass and is **682,064 bytes (−47.9%)** including the UI and clipboard
+    additions below (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
     tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
   - **Startup:** input sections are installed before `loadfile`, core playback/media
     observations stay ordered with load, and interactive/UI observations are deferred until
@@ -33,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     handling 200→1 allocations per 100 events), zero-copy overlay sync, allocation-free
     color/flag/hex parsing, borrowed-byte JSON property parsing, single-pass layout/theme work,
     deduplicated MPRIS/player/controller/library helpers and removed dead code. ASS payload
-    output is byte-for-byte unchanged and all 291 tests pass.
+    output is byte-for-byte unchanged and the test suite passes.
   - **Guardrails:** `scripts/check-size.sh` enforces an **800 KiB** binary budget and prints an
     ELF section breakdown; `scripts/cli-checks.sh` covers CLI/config path edge cases;
     `scripts/bench-video.sh` accepts optional startup/idle-PSS/playing-PSS thresholds; CI and
@@ -102,13 +106,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt, panels, error pill) wakes the UI; `ui-visibility=always` still shows it immediately
   and the idle screen is unchanged when no media is loaded. mpv's full-frame OSD draw cache
   is no longer allocated just from a passive launch, removing the ~11 MB playing PSS gap.
-- **Title merged into the bottom bar:** the media title is now plain centered text in the row
-  directly under the seek row inside the bottom controller bar instead of a floating chip above
-  the video (so it never covers video credits, subtitles or overlays). `bar_height` defaults to
-  90, `seek_top` to 4 and `title_height` to 26: 4 px top padding, 22 px seek row, 26 px title
-  row, 34 px button row, 4 px bottom padding. The seek hit band is kept clear of the title at
-  small scales; panels and the error pill sit above the bar and remain clear of the title.
-  `Target.Title` stays hit-testable for wheel volume over the title row.
+- **Title moved into the control row:** the media title now sits in the bottom bar's control
+  row between the volume slider and the time label instead of its own row under the seek line
+  (keeping it clear of video credits, subtitles and overlays). The bar returns to its compact
+  `bar_height = 64`: 4 px top padding, 22 px seek row, 34 px control row, 4 px bottom padding.
+  The time label is right-aligned and shrink-wrapped next to the menu button, and the title is
+  centered in the free gap with `title_gap = 10` on each side, truncated with `…` and hidden
+  when the gap is too narrow. Panels and the error pill sit above the bar and remain clear of
+  the title; `Target.Title` stays hit-testable for wheel volume over the title.
+- **Settings panel redesign:** the `F2` panel is now a wider 440-unit surface grouped
+  into Appearance (rows 0–4), Controls (rows 5–7) and Subtitles (rows 8–11), separated by subtle
+  dividers. The header keeps **Settings** and shows the active group name on the right instead
+  of the old `11 / 12` counter. Rows are cards with an accent tint for the selected row and a
+  surface tint on hover; enum/numeric values render as right-aligned pills while boolean rows
+  use On/Off labels with vector toggle switches. The footer uses keycap hints
+  (`↑↓ Navigate`, `←→ Change`, `Esc Close`). Row geometry, scrolling, hit targets, mouse/keyboard
+  behavior and the 12 persisted settings are unchanged.
+- **Clipboard paste (`Ctrl+V`):** `Ctrl+v`/`Ctrl+V` are bound in both the keys and text input
+  sections (`PASTE_BINDING = "paste"`). With the open prompt or study search active, clipboard
+  text is sanitized (CR/LF/TAB and repeated spaces collapsed, ends trimmed, capped at 2048 UTF-8
+  bytes on a codepoint boundary) and appended; with no text field active, `Ctrl+V` opens the
+  open prompt prefilled so a copied path/URL can be submitted immediately. Clipboard text is
+  read through mpv's clipboard bridge (`update-clipboard text 2000` + `clipboard/text`), so it
+  uses mpv's Wayland/X11/Windows/macOS backends without new Blood dependencies, FFI symbols,
+  external processes or C code; older libmpv builds without the clipboard command/property
+  simply ignore paste. New tests cover sanitization/size caps, input section bindings, prompt
+  and study paste routing and the 12-row settings layout.
 - **Touchpad zoom:** mouse wheel / two-finger scroll over empty video now zooms the picture
   smoothly (`WHEEL_ZOOM_STEP = 0.15` log2 units per wheel unit); wheel over the bar/title
   adjusts volume and over panels navigates rows. `Ctrl+wheel` still zooms from any position
