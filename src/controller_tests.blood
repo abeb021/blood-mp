@@ -603,32 +603,32 @@ test "title is escaped, fills its slot and marquees when it overflows" {
     assert near(l.title.x + l.title.w, l.time.x - gap)
     let long_out = long.draw()
     assert long_out.contains("window")
-    assert long_out.contains("\\clip(")
+    // Both the primary and the duplicated copy are clipped to the slot.
+    assert std.text.split(long_out, "\\clip(").len() == 3
     assert !long_out.contains("…")
 
-    // Marquee phases: start hold, slide left, end hold, wrap.
+    // Seamless marquee: linear travel modulo one copy + gap, no end stop.
     let title_size = long.theme.title_size * l.scale
     let full_w = text_width(text, title_size)
-    let overflow_w = full_w - l.title.w
-    assert overflow_w > 0.0
-    let scroll_s = overflow_w / (TITLE_MARQUEE_SPEED * l.scale)
-    let cycle = TITLE_MARQUEE_HOLD_START + scroll_s + TITLE_MARQUEE_HOLD_END
+    let period = full_w + TITLE_MARQUEE_GAP * l.scale
+    assert near(l.title_period, period)
+    let cycle = period / (TITLE_MARQUEE_SPEED * l.scale)
     long.title_phase = 0.0
     assert long.layout().title_offset == 0.0
-    long.title_phase = TITLE_MARQUEE_HOLD_START * 0.5
-    assert long.layout().title_offset == 0.0
-    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s * 0.5
-    assert near(long.layout().title_offset, overflow_w * 0.5)
-    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s + 0.2
-    assert near(long.layout().title_offset, overflow_w)
-    long.title_phase = cycle + TITLE_MARQUEE_HOLD_START * 0.5
-    assert long.layout().title_offset == 0.0
-    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s * 0.5
+    long.title_phase = cycle * 0.25
+    assert near(long.layout().title_offset, period * 0.25)
+    long.title_phase = cycle * 0.5
+    assert near(long.layout().title_offset, period * 0.5)
+    long.title_phase = cycle
+    assert near(long.layout().title_offset, 0.0)
+    long.title_phase = cycle * 1.25
+    assert near(long.layout().title_offset, period * 0.25)
     let mid = long.layout()
+    long.title_phase = 0.0
     let start_out = long.draw()
-    long.title_phase = TITLE_MARQUEE_HOLD_START + scroll_s
+    long.title_phase = cycle * 0.25
     assert long.draw() != start_out
-    // Invalid phases fall back to the start hold.
+    // Invalid phases fall back to the loop start.
     long.title_phase = nan()
     assert long.layout().title_offset == 0.0
     long.title_phase = -5.0
@@ -1979,12 +1979,14 @@ test "settings root categories, sub-pages, steppers and clicks" {
         let (cx, cy) = center_of(step.rect)
         assert hit(s, cx, cy) == step.target
     }
-    assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .ApplySetting("ui-style", "clean")
-    if action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
-        assert k == "ui-scale" && v == "1.05"
-    } else { assert false }
+    // Clicking a non-toggle row starts keyboard editing; the +/- steppers adjust.
+    assert action_for(s, Target.SettingRow(0), 0.0, 0.0, s.duration) is .SettingsEdit(0)
+    assert action_for(s, Target.SettingRow(2), 0.0, 0.0, s.duration) is .SettingsEdit(2)
     if action_for(s, Target.SettingStep(2, -1), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
         assert k == "ui-scale" && v == "0.95"
+    } else { assert false }
+    if action_for(s, Target.SettingStep(2, 1), 0.0, 0.0, s.duration) is .ApplySetting(k, v) {
+        assert k == "ui-scale" && v == "1.05"
     } else { assert false }
     assert is_setting(action_for(s, Target.SettingStep(0, -1), 0.0, 0.0, s.duration), "ui-style", "crimson")
     let aout = s.draw()
@@ -1995,6 +1997,7 @@ test "settings root categories, sub-pages, steppers and clicks" {
     assert aout.contains("−") && aout.contains("+")
     assert aout.contains("↑↓") && aout.contains("Navigate")
     assert aout.contains("←→") && aout.contains("Change")
+    assert aout.contains("Enter") && aout.contains("Edit")
     assert aout.contains("Esc") && aout.contains("Back")
     assert !aout.contains("Subtitle size") && !aout.contains("Hide previous")
     // Selected row and hover change drawing.
@@ -2075,6 +2078,123 @@ test "settings root categories, sub-pages, steppers and clicks" {
     assert action_for(toggled, Target.Settings, 0.0, 0.0, toggled.duration) is .CloseMenu
     let s3 = sample(1280.0, 720.0)
     assert action_for(s3, Target.Settings, 0.0, 0.0, s3.duration) is .OpenMenu(Target.Settings)
+}
+
+test "settings inline editing enters values from the keyboard" {
+    let s = sample(1280.0, 720.0)
+    s.settings_open = true
+    s.settings_page = 1
+    s.settings_index = 2
+    let l = s.layout()
+    let row = find_spot(l, Target.SettingRow(2))
+    let (rx, ry) = center_of(row)
+    let action = action_for(s, Target.SettingRow(2), rx, ry, s.duration)
+    assert action is .SettingsEdit(2)
+    let pressed = press(mut s, rx, ry)
+    assert pressed is .SettingsEdit(2)
+    s.apply(pressed)
+    assert s.settings_editing && s.text_active()
+    assert s.settings_edit_index == 2 && s.settings_edit_text == "1" && s.settings_edit_fresh
+    let eout = s.draw()
+    assert eout.contains("1_")
+    assert eout.contains("Enter") && eout.contains("Save")
+    assert eout.contains("Esc") && eout.contains("Cancel")
+    // First typed character replaces the prefilled value; later ones append.
+    s.text_append("1"); s.text_append("."); s.text_append("2"); s.text_append("5")
+    assert s.settings_edit_text == "1.25" && !s.settings_edit_fresh
+    let commit = key_action(s, "ENTER")
+    assert commit is .ApplySetting("ui-scale", "1.25")
+    s.apply(commit)
+    assert near(s.theme.scale, 1.25)
+    assert !s.settings_editing && !s.text_active()
+    // Invalid input keeps editing, flags the pill and ignores other keys.
+    s.apply(.SettingsEdit(2))
+    assert s.settings_edit_text == "1.25" && s.settings_edit_fresh
+    s.text_append("x")
+    assert s.settings_edit_text == "x"
+    assert key_action(s, "UP") is .None
+    assert key_action(s, "ENTER") is .SettingsEditReject
+    s.apply(.SettingsEditReject)
+    assert s.settings_editing && s.settings_edit_invalid
+    assert s.draw() != eout
+    s.text_backspace()
+    assert s.settings_edit_text == "" && !s.settings_edit_invalid
+    s.text_append("2"); s.text_append(".")
+    s.text_backspace()
+    assert s.settings_edit_text == "2"
+    assert key_action(s, "ESC") is .SettingsEditCancel
+    s.apply(.SettingsEditCancel)
+    assert !s.settings_editing && !s.text_active()
+    assert near(s.theme.scale, 1.25)
+    // Text entry for enums/numbers canonicalizes like the runtime config.
+    s.apply(.SettingsEdit(1))
+    assert s.settings_edit_index == 1 && s.settings_edit_text == "auto"
+    s.text_append("Never")
+    let vc = key_action(s, "ENTER")
+    assert vc is .ApplySetting("ui-visibility", "never")
+    s.apply(vc)
+    assert s.visibility == "never"
+    s.apply(.SettingsEdit(0))
+    assert s.settings_edit_text == "blood"
+    s.text_append("Crimson")
+    let sc = key_action(s, "ENTER")
+    assert sc is .ApplySetting("ui-style", "crimson")
+    s.apply(sc)
+    assert s.look_name == "crimson"
+    assert settings_edit_canonical(2, "0.1") == .Some("0.5")
+    assert settings_edit_canonical(2, "9") == .Some("3")
+    assert settings_edit_canonical(3, "99") == .Some("10")
+    assert settings_edit_canonical(4, "-1") == .Some("0")
+    assert settings_edit_canonical(8, "38.5") == .Some("38.5")
+    assert settings_edit_canonical(11, "-50") == .Some("-10")
+    assert settings_edit_canonical(0, "bogus") is .None
+    assert settings_edit_canonical(1, "") is .None
+    assert settings_edit_canonical(2, "nope") is .None
+    assert settings_edit_canonical(5, "yes") is .None
+    assert settings_edit_value(s, 0) == "crimson"
+    assert settings_edit_value(s, 1) == "never"
+    assert settings_edit_value(s, 2) == "1.25"
+    assert settings_edit_value(s, 3) == "2.5"
+    assert settings_edit_value(s, 4) == "0.18"
+    assert settings_edit_value(s, 8) == "0"
+    assert settings_edit_value(s, 11) == "0"
+    // Paste replaces the fresh prefill and is sanitized/capped.
+    let p = sample(1280.0, 720.0)
+    p.settings_open = true
+    p.settings_page = 1
+    p.settings_index = 1
+    p.apply(.SettingsEdit(1))
+    assert p.text_paste("  always \n ")
+    assert p.settings_edit_text == "always" && !p.settings_edit_fresh
+    p.text_append(std.text.repeat("z", 100))
+    assert p.settings_edit_text.len() <= SETTINGS_EDIT_MAX_BYTES
+    // Editing clears on navigation, back, close and other actions (but not None).
+    p.apply(.None)
+    assert p.settings_editing
+    p.apply(.SettingsMove(1))
+    assert !p.settings_editing
+    p.apply(.SettingsEdit(2))
+    p.apply(.SettingsBack)
+    assert !p.settings_editing && p.settings_page == 0
+    p.apply(.OpenMenu(Target.Settings))
+    p.apply(.SettingsEnter(0))
+    p.apply(.SettingsEdit(0))
+    assert p.settings_editing
+    p.apply(.CloseMenu)
+    assert !p.settings_editing && !p.settings_open
+    // Toggles still toggle and never start editing; Enter edits non-toggles.
+    let t = sample(1280.0, 720.0)
+    t.settings_open = true
+    t.settings_page = 2
+    t.settings_index = 0
+    assert action_for(t, Target.SettingRow(0), 0.0, 0.0, t.duration) is .ApplySetting("ui-hide-previous", "yes")
+    assert key_action(t, "ENTER") is .ApplySetting("ui-hide-previous", "yes")
+    let en = sample(1280.0, 720.0)
+    en.settings_open = true
+    en.settings_page = 1
+    en.settings_index = 0
+    assert key_action(en, "ENTER") is .SettingsEdit(0)
+    assert is_setting(key_action(en, "RIGHT"), "ui-style", "clean")
 }
 
 test "settings panel scrolls around the selected row on small viewports" {
@@ -2941,7 +3061,7 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     en.resume_prompt = false
     if key_action(en, "ENTER") is .StudyJump(t) { assert near(t, 25.0) } else { assert false }
     en.study_open = false
-    assert is_setting(key_action(en, "ENTER"), "sub-font-size", "1")
+    assert key_action(en, "ENTER") is .SettingsEdit(8)
     en.settings_open = false
     en.settings_page = 0
     assert is_track_pick(key_action(en, "ENTER"), 0, 2)
@@ -2963,7 +3083,7 @@ test "contextual keys for panels, prompt, resume, tabs and delay" {
     a.settings_page = 1
     assert is_setting(key_action(a, "RIGHT"), "ui-style", "clean")
     assert is_setting(key_action(a, "LEFT"), "ui-style", "crimson")
-    assert is_setting(key_action(a, "ENTER"), "ui-style", "clean")
+    assert key_action(a, "ENTER") is .SettingsEdit(0)
     a.settings_open = false
     a.settings_page = 0
     a.tracks_open = true

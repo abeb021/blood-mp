@@ -3382,7 +3382,7 @@ pub fn Session.handle_message(mut s: Session, p: mpv.Player, args: [str], now_ns
     if ev.name == input.CLOSE_BINDING {
         if ev.pressed() {
             let action = controller.key_action(s.state, "ESC")
-            if action is .CloseMenu || action is .SettingsBack || action is .PromptCancel || action is .ResumeDismiss {
+            if action is .CloseMenu || action is .SettingsBack || action is .SettingsEditCancel || action is .PromptCancel || action is .ResumeDismiss {
                 s.touch(now_ns)
                 return apply_and_check(mut s, p, action)
             }

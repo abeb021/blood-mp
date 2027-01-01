@@ -211,6 +211,9 @@ the UI-local part (`State.apply`) and then runs either custom runtime handling o
 | `SettingsMove(d)` | UI selection on the current settings page (root 3 categories or sub-page rows) |
 | `SettingsEnter(cat)` | UI-only: from the settings root opens sub-page `cat + 1` and resets selection to row 0 |
 | `SettingsBack` | UI-only: from a sub-page returns to the root with that category selected; root `ESC` closes settings |
+| `SettingsEdit(global)` | UI-only: opens inline editing for a non-toggle setting (prefills `settings_edit_text`, enables the text section) |
+| `SettingsEditCancel` | UI-only: cancels inline editing without applying |
+| `SettingsEditReject` | UI-only: marks inline edit invalid when `ENTER` fails `settings_edit_canonical` |
 | `TracksMove(d)` | UI selection in current tab |
 | `TracksTab(d)` | UI tab switch/selection (`<0` decrements, `>=0` selects/clamps 0..1; changing tab resets selection) |
 | `TrackPick(tab, id)` | runtime sets `aid`/`sid` (`no` for -1), updates selected flags, closes tracks panel, re-syncs secondary subtitle; errors -> pill |
@@ -459,15 +462,21 @@ serializes/parses a bounded TSV (escaped keys, max 200 entries, key max 4096 byt
   root page opens categories with `RIGHT`/`ENTER`, sub-pages adjust rows with
   `LEFT`/`RIGHT`/`ENTER`, and `ESC` (`close` binding) executes `SettingsBack` before closing the
   panel or hiding the controls. Clicking `−`/`+` stepper targets emits the same `ApplySetting`
-  actions as the keyboard.
+  actions as the keyboard. Clicking a value row (or `ENTER` on it) emits `SettingsEdit`; while
+  `settings_editing` is true the text input section is active, printable characters/Backspace/
+  paste edit `settings_edit_text` (first character replaces the fresh prefill), `ENTER` returns
+  `ApplySetting` with the canonical value or `SettingsEditReject` (invalid, stays editing), and
+  `ESC` arrives through `close` and executes `SettingsEditCancel`.
 - **Text** (`text`): as described above.
 - **Paste** (`paste`, `Ctrl+v`/`Ctrl+V`): when a text field is active, sanitize and append the
   clipboard text via `State.text_paste`; otherwise open the prompt prefilled via
   `Session.handle_paste` (`read_clipboard` uses mpv's `update-clipboard`/`clipboard/text`).
 - **Title marquee:** `sync_overlay` re-evaluates `State.title_marquee_active`; while it is true
   the run loop wakes at the 33 ms `FADE_TICK_SECONDS` cadence, `Session.advance` advances
-  `State.title_phase`, and the redrawn title event moves left inside its clip rect. Changing the
-  title or hiding the controls resets the phase; fitting titles never schedule extra ticks.
+  `State.title_phase`, and the two clipped title copies move left linearly inside the slot by
+  `phase * speed mod (text_width + gap)`, so the repeated copy takes over seamlessly at the wrap
+  with no end stop or jump. Changing the title or hiding the controls resets the phase; fitting
+  titles never schedule extra ticks.
 - All input except the explicit hide path calls `Session.touch(now_ns)` (clears
   `hidden_by_user`); mouse movement over the window (`mouse-pos` hovered with valid
   coordinates) also counts as activity. Drag-and-drop is mpv's built-in handler
@@ -589,7 +598,7 @@ startup config error. There are no separate 3/4 codes.
 
 ## Tests
 
-**297 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
+**299 tests** live in `src/*_tests.blood`; run `blood test` (or `nix develop -- blood test`). ASan/UBSan runs pass locally on Linux; CI also runs macOS and Windows. Key
 suites:
 
 - `src/input_tests.blood`: section bodies/command helpers, text section keys, key-binding
@@ -607,7 +616,8 @@ suites:
 - `src/controller_tests.blood`, `src/look_tests.blood`, `src/ass_tests.blood`,
   `src/themes_tests.blood`: controller state/layout/hit-test/actions/drawing including all panels,
   idle/resume/audio cards, text input, hierarchical settings root/sub-pages/steppers,
-  title-slot layout and marquee phases/clipping, tracks/study/playlist navigation, themes and
+  title-slot layout and seamless marquee phases/clipping, settings inline edit validation/
+  routing, tracks/study/playlist navigation, themes and
   theme presets, ASS builders, edge cases and degenerate inputs.
 - `src/cli_tests.blood`, `src/config_tests.blood`, `src/main_tests.blood`: CLI parsing/denylist/
   help/version and raw bytes, config parsing/getters/save/paths, theme/config mapping,

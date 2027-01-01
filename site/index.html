@@ -78,7 +78,7 @@
       <div class="split">
         <div class="split-text">
           <h2>Change settings while a video is playing.</h2>
-          <p>F2 opens a two-level settings panel: pick Appearance, Controls or Subtitles, then adjust its sub-settings. Value pills with <code>−</code>/<code>+</code> steppers make scale, timing and subtitle values easy to change with mouse or keyboard, and On/Off switches handle booleans. Every change applies immediately and saves to <code>config.conf</code> without removing comments. Editing the file reloads the player while it runs.</p>
+          <p>F2 opens a two-level settings panel: pick Appearance, Controls or Subtitles, then adjust its sub-settings. Click a value to type a new one inline (<code>Enter</code> saves, <code>Esc</code> cancels), step with <code>−</code>/<code>+</code> buttons, or flip On/Off switches for booleans. Every change applies immediately and saves to <code>config.conf</code> without removing comments. Editing the file reloads the player while it runs.</p>
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/CLI.md">Configuration reference</a></p>
         </div>
         <figure class="split-media">
@@ -178,7 +178,7 @@
         <div class="control-group">
           <h3>Panels and subtitles</h3>
           <dl class="keys">
-            <div class="key-row"><dt><kbd>F2</kbd></dt><dd>Settings categories → sub-settings (←/→ adjust, Esc back)</dd></div>
+            <div class="key-row"><dt><kbd>F2</kbd></dt><dd>Settings categories → sub-settings (Enter edit, ←/→ step, Esc back)</dd></div>
             <div class="key-row"><dt><kbd>F3</kbd></dt><dd>Audio and subtitle tracks</dd></div>
             <div class="key-row"><dt><kbd>F4</kbd></dt><dd>Subtitle search and replay</dd></div>
             <div class="key-row"><dt><kbd>o</kbd></dt><dd>Open file, folder, playlist or URL</dd></div>
@@ -230,7 +230,7 @@
           <p><code>mpv.conf</code> is parsed and checked in Blood, then applied between player defaults and command-line options. <code>input.conf</code> is never loaded, and options that load scripts, commands, IPC, log files or disable TLS are rejected. MPRIS 2.2 and screen-saver inhibition are Linux integrations.</p>
         </div>
       </div>
-      <p class="night-note">297 automated tests pass on Linux; Linux CI also runs ASan and UBSan builds and a headless Wayland GUI smoke test. CI builds and tests on Linux with libmpv 0.37, on Nix with mpv 0.42, on macOS arm64 with Homebrew mpv, and on Windows x86_64 with libmpv-2.dll.</p>
+      <p class="night-note">299 automated tests pass on Linux; Linux CI also runs ASan and UBSan builds and a headless Wayland GUI smoke test. CI builds and tests on Linux with libmpv 0.37, on Nix with mpv 0.42, on macOS arm64 with Homebrew mpv, and on Windows x86_64 with libmpv-2.dll.</p>
       <nav class="night-links" aria-label="Project links">
         <a href="https://github.com/abeb021/blood-mp">Source on GitHub</a>
         <a href="https://github.com/abeb021/blood-mp/tree/main/docs">Documentation</a>

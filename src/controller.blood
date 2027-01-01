@@ -65,6 +65,9 @@ pub enum Action {
     SettingsMove(i64),
     SettingsEnter(u64),
     SettingsBack,
+    SettingsEdit(u64),
+    SettingsEditCancel,
+    SettingsEditReject,
     TracksMove(i64),
     TracksTab(i64),
     TrackPick(u64, i64),
@@ -129,6 +132,7 @@ pub const SETTINGS_VALUE_WIDTH: f64 = 96.0
 pub const SETTINGS_STEP_WIDTH: f64 = 24.0
 pub const SETTINGS_STEP_HEIGHT: f64 = 22.0
 pub const SETTINGS_CONTROL_GAP: f64 = 4.0
+pub const SETTINGS_EDIT_MAX_BYTES: u64 = 64
 
 /// Number of settings in category `cat` (0 Appearance, 1 Controls, 2 Subtitles).
 pub fn settings_category_count(cat: u64) -> u64 {
@@ -258,6 +262,14 @@ pub struct State {
     /// 0 = category list (Appearance / Controls / Subtitles), 1..3 = sub-page.
     pub settings_page: u64 = 0
     pub settings_index: u64 = 0
+    /// Inline keyboard editing of a non-toggle setting's value.
+    pub settings_editing: bool = false
+    pub settings_edit_index: u64 = 0
+    pub settings_edit_text: str = ""
+    /// True until the first typed character replaces the prefilled value.
+    pub settings_edit_fresh: bool = false
+    /// Set when Enter rejected an unparseable value; cleared on edit.
+    pub settings_edit_invalid: bool = false
     pub look_name: str = "blood"
     pub visibility: str = "auto"
     pub hide_previous: bool = false
@@ -401,8 +413,10 @@ pub struct Layout {
     pub title_text: str = "",
     /// True when the title is wider than its control-row slot.
     pub title_overflow: bool = false,
-    /// Horizontal marquee offset in OSD pixels (0 while static or at hold).
+    /// Continuous marquee offset in OSD pixels (0 while static).
     pub title_offset: f64 = 0.0,
+    /// Distance from one title copy to the next (copy width + gap) while marqueeing.
+    pub title_period: f64 = 0.0,
     /// Error message already truncated to fit its pill (raw text, escape when drawing).
     pub error_text: str = "",
     /// "current / total" (or just current) when there is room, else "".
@@ -413,10 +427,10 @@ pub struct Layout {
     pub compact: bool = false,
 }
 
-/// Title marquee timing: pause at the start/end and scroll speed in layout units/s.
-pub const TITLE_MARQUEE_HOLD_START: f64 = 0.8
-pub const TITLE_MARQUEE_HOLD_END: f64 = 1.2
+/// Title marquee: linear continuous loop speed (layout units/s), gap between
+/// the duplicated title copies (layout units), and the rendered-title byte cap.
 pub const TITLE_MARQUEE_SPEED: f64 = 56.0
+pub const TITLE_MARQUEE_GAP: f64 = 48.0
 /// Hard byte cap for a title rendered in the bar marquee (keeps pathological
 /// controller inputs bounded; player.blood already caps observed titles at 2048).
 pub const TITLE_RENDER_MAX_BYTES: u64 = 2048
@@ -562,6 +576,87 @@ pub fn settings_value(s: State, index: u64) -> str {
         }
         _ => ""
     }
+}
+
+/// Raw editable value prefilled when starting inline keyboard editing.
+pub fn settings_edit_value(s: State, index: u64) -> str {
+    match index {
+        0 => if s.look_name == "" { "blood" } else { s.look_name.clone() }
+        1 => if s.visibility == "" { "auto" } else { s.visibility.clone() }
+        2 => {
+            let cur = if s.theme.scale.is_finite() { std.f64.clamp(s.theme.scale, 0.5, 3.0) } else { 1.0 }
+            trim_fixed(cur, 2)
+        }
+        3 => {
+            let cur = if s.theme.hide_delay.is_finite() { std.f64.clamp(s.theme.hide_delay, 0.0, 10.0) } else { 2.5 }
+            trim_fixed(cur, 2)
+        }
+        4 => {
+            let cur = if s.theme.fade_seconds.is_finite() { std.f64.clamp(s.theme.fade_seconds, 0.0, 1.0) } else { 0.18 }
+            trim_fixed(cur, 2)
+        }
+        8 => {
+            let cur = if s.sub_font_size.is_finite() { std.f64.clamp(s.sub_font_size, 0.0, 200.0) } else { 0.0 }
+            trim_fixed(cur, 0)
+        }
+        11 => {
+            let cur = if s.sub_delay.is_finite() { std.f64.clamp(s.sub_delay, -10.0, 10.0) } else { 0.0 }
+            trim_fixed(cur, 2)
+        }
+        _ => ""
+    }
+}
+
+/// Validate and canonicalize typed inline setting text (same ranges as the
+/// runtime's `canonical_setting`). Returns None for toggles/invalid values.
+pub fn settings_edit_canonical(index: u64, text: str) -> Option<str> {
+    let raw = std.text.trim(text)
+    if raw == "" { return .None }
+    match index {
+        0 => {
+            let low = std.text.lower(raw)
+            for name in THEME_PRESETS {
+                if name == low { return .Some(name.clone()) }
+            }
+            .None
+        }
+        1 => {
+            let low = std.text.lower(raw)
+            for mode in VISIBILITY_MODES {
+                if mode == low { return .Some(mode.clone()) }
+            }
+            .None
+        }
+        2 => match parse_num(raw) {
+            .Some(v) => .Some(trim_fixed(std.f64.clamp(v, 0.5, 3.0), 3)),
+            .None => .None,
+        },
+        3 => match parse_num(raw) {
+            .Some(v) => .Some(trim_fixed(std.f64.clamp(v, 0.0, 10.0), 3)),
+            .None => .None,
+        },
+        4 => match parse_num(raw) {
+            .Some(v) => .Some(trim_fixed(std.f64.clamp(v, 0.0, 1.0), 3)),
+            .None => .None,
+        },
+        8 => match parse_num(raw) {
+            .Some(v) => .Some(trim_fixed(std.f64.clamp(v, 0.0, 200.0), 3)),
+            .None => .None,
+        },
+        11 => match parse_num(raw) {
+            .Some(v) => .Some(trim_fixed(std.f64.clamp(v, -10.0, 10.0), 3)),
+            .None => .None,
+        },
+        _ => .None,
+    }
+}
+
+priv fn clear_settings_edit(mut s: State) {
+    s.settings_editing = false
+    s.settings_edit_index = 0
+    s.settings_edit_text = ""
+    s.settings_edit_fresh = false
+    s.settings_edit_invalid = false
 }
 
 /// Compute the next value for a settings row and return the `ApplySetting` action.
@@ -894,11 +989,12 @@ pub fn State.close_panels(mut s: State) {
     s.settings_page = 0
     s.tracks_open = false
     s.study_open = false
+    clear_settings_edit(mut s)
 }
 
 /// True when typing should go to the open prompt or study search box.
 pub fn State.text_active(s: State) -> bool {
-    s.prompt_kind != PromptKind.None || s.study_open
+    s.prompt_kind != PromptKind.None || s.study_open || s.settings_editing
 }
 
 /// Append typed text to the active prompt/study query.
@@ -908,6 +1004,19 @@ pub fn State.text_append(mut s: State, text: str) {
     } else if s.study_open {
         s.study_query.push(text)
         s.study_index = 0
+    } else if s.settings_editing {
+        s.settings_edit_invalid = false
+        if s.settings_edit_fresh {
+            s.settings_edit_text = text.clone()
+            s.settings_edit_fresh = false
+        } else {
+            s.settings_edit_text.push(text)
+        }
+        if s.settings_edit_text.len() > SETTINGS_EDIT_MAX_BYTES {
+            let cut = s.settings_edit_text.floor_char_boundary(SETTINGS_EDIT_MAX_BYTES)
+            let capped = s.settings_edit_text[..cut].clone()
+            s.settings_edit_text = capped
+        }
     }
 }
 
@@ -929,6 +1038,14 @@ pub fn State.text_backspace(mut s: State) {
     } else if s.study_open {
         s.study_query = drop_last_char(s.study_query)
         s.study_index = 0
+    } else if s.settings_editing {
+        s.settings_edit_invalid = false
+        if s.settings_edit_fresh {
+            s.settings_edit_text = ""
+            s.settings_edit_fresh = false
+        } else {
+            s.settings_edit_text = drop_last_char(s.settings_edit_text)
+        }
     }
 }
 
@@ -1064,6 +1181,15 @@ priv fn apply_setting(mut s: State, key: str, value: str) {
 /// still the caller's job; mpv observations should overwrite these flags when the real
 /// state arrives.
 pub fn State.apply(mut s: State, action: Action) {
+    if action is .SettingsEditReject {
+        if s.settings_editing { s.settings_edit_invalid = true }
+        return
+    }
+    let edit_start = action is .SettingsEdit(_)
+    let noop = action is .None
+    if s.settings_editing && !edit_start && !noop {
+        clear_settings_edit(mut s)
+    }
     match action {
         .TogglePause => s.paused = !s.paused
         .ToggleMute => s.muted = !s.muted
@@ -1126,6 +1252,21 @@ pub fn State.apply(mut s: State, action: Action) {
                 let cat = normalize_settings_page(s.settings_page) - 1
                 s.settings_page = 0
                 s.settings_index = cat
+            }
+        }
+        .SettingsEdit(global) => {
+            if s.settings_open && global < settings_row_count() && !settings_is_toggle(global) {
+                let cat = settings_category_of(global)
+                let row = global - settings_category_start(cat)
+                if row < settings_category_count(cat) {
+                    s.settings_page = cat + 1
+                    s.settings_index = row
+                    s.settings_editing = true
+                    s.settings_edit_index = global
+                    s.settings_edit_text = settings_edit_value(s, global)
+                    s.settings_edit_fresh = true
+                    s.settings_edit_invalid = false
+                }
             }
         }
         .TracksMove(d) => {
@@ -1393,6 +1534,7 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
     let title_text = ""
     let title_overflow = false
     let title_offset = 0.0
+    let title_period = 0.0
     let time = Rect {}
     let time_text = ""
     let show_volume = false
@@ -1568,18 +1710,12 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
                 }
                 if full_w > avail_w + 1.0 * u {
                     title_overflow = true
-                    let scroll_w = full_w - avail_w
+                    let period = full_w + TITLE_MARQUEE_GAP * u
+                    title_period = period
                     let speed = TITLE_MARQUEE_SPEED * u
-                    let scroll_s = if speed > 0.0 { scroll_w / speed } else { 0.0 }
-                    let cycle = TITLE_MARQUEE_HOLD_START + scroll_s + TITLE_MARQUEE_HOLD_END
-                    let phase = if s.title_phase.is_finite() && s.title_phase >= 0.0 && cycle > 0.0 {
-                        s.title_phase - std.f64.floor(s.title_phase / cycle) * cycle
-                    } else {
-                        0.0
-                    }
-                    if phase > TITLE_MARQUEE_HOLD_START && scroll_s > 0.0 {
-                        let progress = (phase - TITLE_MARQUEE_HOLD_START) / scroll_s
-                        title_offset = scroll_w * look.clamp01(progress)
+                    if period > 0.0 && speed > 0.0 && s.title_phase.is_finite() && s.title_phase >= 0.0 {
+                        let dist = s.title_phase * speed
+                        title_offset = dist - std.f64.floor(dist / period) * period
                     }
                 }
             }
@@ -2079,6 +2215,7 @@ priv fn layout_with(s: State, th: look.Theme, include_spots: bool) -> Layout {
         title_text,
         title_overflow,
         title_offset,
+        title_period,
         error_text,
         time_text,
         show_volume,
@@ -2182,7 +2319,9 @@ pub fn action_for(s: State, target: Target, x: f64, y: f64, duration: f64) -> Ac
                 Action.SettingsEnter(i)
             } else {
                 let global = settings_global_row(s.settings_page, i)
-                if global < settings_row_count() { settings_adjust(s, global, 1) } else { Action.None }
+                if global < settings_row_count() {
+                    if settings_is_toggle(global) { settings_adjust(s, global, 1) } else { Action.SettingsEdit(global) }
+                } else { Action.None }
             }
         }
         .SettingStep(global, dir) => if s.enabled(Target.SettingStep(global, dir)) {
@@ -2322,6 +2461,21 @@ pub fn key_action(s: State, key: str) -> Action {
         return Action.None
     }
 
+    // Inline settings value editing: Enter commits, ESC cancels, everything
+    // else is routed to the text input section or ignored.
+    if s.settings_editing {
+        if key == "ESC" { return Action.SettingsEditCancel }
+        if key == "ENTER" {
+            let idx = if s.settings_edit_index < settings_row_count() { s.settings_edit_index } else { 0 }
+            if settings_is_toggle(idx) { return Action.SettingsEditCancel }
+            match settings_edit_canonical(idx, s.settings_edit_text) {
+                .Some(v) => return Action.ApplySetting(settings_key(idx), v)
+                .None => return Action.SettingsEditReject
+            }
+        }
+        return Action.None
+    }
+
     // ESC goes back from a settings sub-page, else closes the topmost panel.
     if key == "ESC" {
         if s.settings_open && normalize_settings_page(s.settings_page) != 0 {
@@ -2387,7 +2541,11 @@ pub fn key_action(s: State, key: str) -> Action {
             let row = if s.settings_index < count { s.settings_index } else { count - 1 }
             let global = settings_global_row(page, row)
             if key == "LEFT" { return settings_adjust(s, global, -1) }
-            if key == "RIGHT" || key == "ENTER" { return settings_adjust(s, global, 1) }
+            if key == "RIGHT" { return settings_adjust(s, global, 1) }
+            if key == "ENTER" {
+                if settings_is_toggle(global) { return settings_adjust(s, global, 1) }
+                return Action.SettingsEdit(global)
+            }
         }
     }
 
@@ -3101,21 +3259,45 @@ priv fn draw_settings(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Th
             let label_room = std.f64.max(minus.x - 8.0 * u - label_x, 0.0)
             let lab = truncate(label, size, label_room)
             emit_text(mut out, s, fade, label_x, cy, 4, size, th.text, label_op, false, false, lab)
-            let raw = settings_value(s, global)
-            let val = truncate(raw, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
+            let editing = s.settings_editing && s.settings_edit_index == global
             let base_op: f64 = if hot_row { 0.34 } else { 0.22 }
             let minus_hot = over == Target.SettingStep(global, -1)
             let plus_hot = over == Target.SettingStep(global, 1)
             emit_rounded_shape(mut out, fade, th.surface, if minus_hot { 0.55 } else { base_op }, "", minus.x, minus.y, minus.w, minus.h, 7.0 * u)
             emit_text(mut out, s, fade, minus.x + minus.w / 2.0, cy, 5, (th.text_size + 1.0) * u, th.text, if minus_hot { 1.0 } else { 0.82 }, true, false, "−")
-            emit_rounded_shape(mut out, fade, th.surface, if hot_row { 0.38 } else { 0.24 }, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
-            emit_text(mut out, s, fade, pill.x + pill.w / 2.0, cy, 5, value_size, th.text, 0.92, false, false, val)
+            if editing {
+                if s.settings_edit_invalid {
+                    emit_rounded_shape(mut out, fade, th.accent, 0.42, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                } else {
+                    emit_rounded_shape(mut out, fade, th.surface, 0.58, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                }
+                let shown = fit_input_text(s.settings_edit_text, value_size, std.f64.max(pill.w - 20.0 * u, 0.0))
+                emit_text(mut out, s, fade, pill.x + 10.0 * u, cy, 4, value_size, th.text, 1.0, false, false, shown)
+            } else {
+                let raw = settings_value(s, global)
+                let val = truncate(raw, value_size, std.f64.max(pill.w - 16.0 * u, 0.0))
+                emit_rounded_shape(mut out, fade, th.surface, if hot_row { 0.38 } else { 0.24 }, "", pill.x, pill.y, pill.w, pill.h, pill.h / 2.0)
+                emit_text(mut out, s, fade, pill.x + pill.w / 2.0, cy, 5, value_size, th.text, 0.92, false, false, val)
+            }
             emit_rounded_shape(mut out, fade, th.surface, if plus_hot { 0.55 } else { base_op }, "", plus.x, plus.y, plus.w, plus.h, 7.0 * u)
             emit_text(mut out, s, fade, plus.x + plus.w / 2.0, cy, 5, (th.text_size + 1.0) * u, th.text, if plus_hot { 1.0 } else { 0.82 }, true, false, "+")
         }
     }
-    let hints: Vec<(str, str)> = [("↑↓", "Navigate"), ("←→", "Change"), ("Esc", "Back")]
-    draw_settings_footer(mut out, s, l, th, u, fade, hints)
+    if s.settings_editing {
+        let hints: Vec<(str, str)> = [("Enter", "Save"), ("Esc", "Cancel")]
+        draw_settings_footer(mut out, s, l, th, u, fade, hints)
+    } else {
+        let count = settings_page_row_count(page)
+        let row = if s.settings_index < count { s.settings_index } else { count.saturating_sub(1) }
+        let selected_global = settings_global_row(page, row)
+        let enter_label = if selected_global < settings_row_count() && settings_is_toggle(selected_global) {
+            "Toggle"
+        } else {
+            "Edit"
+        }
+        let hints: Vec<(str, str)> = [("↑↓", "Navigate"), ("←→", "Change"), ("Enter", enter_label), ("Esc", "Back")]
+        draw_settings_footer(mut out, s, l, th, u, fade, hints)
+    }
 }
 
 priv fn draw_tracks(mut out: std.bytes.Bytes, s: State, l: Layout, th: look.Theme, u: f64, fade: f64, over: Target) {
@@ -3494,6 +3676,9 @@ pub fn State.draw(s: State) -> str {
             if l.title_overflow {
                 let tx = l.title.x - l.title_offset
                 emit_title_text(mut out, s, fade, tx, title_cy, 4, th.title_size * u, th.text, 1.0, l.title_text, l.title)
+                if l.title_period > 0.0 {
+                    emit_title_text(mut out, s, fade, tx + l.title_period, title_cy, 4, th.title_size * u, th.text, 1.0, l.title_text, l.title)
+                }
             } else {
                 let cx = l.title.x + l.title.w / 2.0
                 emit_title_text(mut out, s, fade, cx, title_cy, 5, th.title_size * u, th.text, 1.0, l.title_text, l.title)

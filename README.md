@@ -28,9 +28,9 @@ and caveats: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 | Decoder frames dropped (10 s) | 0 | 0 | same |
 | Estimated video FPS | 60.0 | 60.0 | same |
 | Processes | 1 | 1 | same |
-| Frontend binary | 691,816 bytes (675.6 KiB) | — | −47.2% vs previous 1,309,064 B build |
+| Frontend binary | 696,136 bytes (679.8 KiB) | — | −46.8% vs previous 1,309,064 B build |
 
-> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 676 KB binary.**
+> **103 ms to first frame · 52 MB idle · <0.1% idle CPU · 122 MB playing 1080p60 · 0 dropped frames · 1 process · 680 KB binary.**
 > A native media player written in Blood, with its controller overlay, layout and event loop live in the same single process.
 
 Blood-mp starts faster than default `mpv`, uses less idle PSS/RSS, less playing PSS/RSS and peak
@@ -74,7 +74,7 @@ nested sway), and is also published on the landing page at
 
 ## Status
 
-**v0.2.0 is released**; current main has **297 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
+**v0.2.0 is released**; current main has **299 automated Blood tests** (v0.2.0 shipped 289; ASan/UBSan runs pass locally
 on Linux) and CI covering Linux (libmpv 0.37), Nix (mpv 0.42), macOS arm64 (Homebrew mpv),
 Windows x86_64 (libmpv-2.dll), a headless Wayland GUI smoke test, multi-platform release builds
 and GitHub Pages deployment.
@@ -91,9 +91,10 @@ What works now:
 - **Settings & themes (`F2`):** a two-level panel: the root lists **Appearance** (5 built-in
   themes, visibility, UI scale, hide delay, fade), **Controls** (hide previous/next/volume) and
   **Subtitles** (size, background, dual subtitles, delay); opening a category shows its
-  sub-settings with pill values, minus/plus steppers for numeric/choice rows and On/Off
-  switches. Changes apply live, persist to `config.conf` without losing comments, and external
-  edits reload automatically (~750 ms poll).
+  sub-settings with pill values, minus/plus steppers and On/Off switches. Click a value (or
+  press `Enter`) to type a new value inline; `Enter` saves it, `Esc` cancels. Changes apply
+  live, persist to `config.conf` without losing comments, and external edits reload
+  automatically (~750 ms poll).
 - **Tracks (`F3`):** audio and subtitle tracks in one panel (tabs), an `Off` row for subtitles,
   dual subtitles via a secondary subtitle track, and CC/CC2/delay status badges.
 - **Dialogue study (`F4`):** search subtitles from a sidecar (`.srt`, `.vtt`, `.ass`, `.ssa`,
@@ -190,7 +191,7 @@ See [`docs/SETUP.md`](docs/SETUP.md) for platform packages and manual toolchain 
 
 ```sh
 nix develop            # Blood 0.0.26 + clang/lld + libmpv + ffmpeg
-blood check && blood lint && blood test   # 297 tests
+blood check && blood lint && blood test   # 299 tests
 scripts/dev build     # optimized release build -> build/blood-mp (~0.68 MB)
 # or: blood build --release --opt=z --lto=full --strip-blame -o build/blood-mp
 
@@ -223,7 +224,7 @@ Home Manager or NixOS switch. `blood-mp-dev` stays available as an alias.
 
 ```sh
 scripts/dev build            # blood check + optimized release build -> build/blood-mp
-scripts/dev test             # blood check + lint + tests (297)
+scripts/dev test             # blood check + lint + tests (299)
 scripts/dev run film.mkv     # build and run
 scripts/dev install-desktop  # user-level blood-mp-dev.desktop + icon pointing at build/blood-mp
 scripts/dev uninstall-desktop
@@ -330,7 +331,7 @@ that blood-mp does not rebind, such as `s` for screenshots, keep their mpv defau
 | Subtitles & tracks | `F4` | Dialogue search / study panel |
 | Playlist panel | `↑` / `↓`, `PgUp` / `PgDn`, `Enter` | Select row / page / play selected row |
 | Playlist panel | Click row / wheel over panel | Play row / scroll selection |
-| Settings panel | `↑` / `↓`, `→` / `Enter`, `←` / `→`, `Esc` | Select category or row / open category / adjust value or toggle / back from sub-page (or click category, `−`/`+` stepper or row) |
+| Settings panel | `↑` / `↓`, `→` / `Enter`, `←` / `→`, `Esc` | Select category or row / open category or edit selected value (toggle booleans) / adjust or move cursor / back; click value or row to edit, `−`/`+` to step. While editing: type value, `Enter` save, `Esc` cancel |
 | Tracks panel | `←` / `→` or click tabs, `↑` / `↓`, `Enter` | Switch Audio/Subtitles tab, select track, apply track (click also picks) |
 | Study panel | Type, `Backspace`, `↑` / `↓`, `Enter`, `r`, `l`, `Esc` | Search, select result, jump to line and close, replay line, toggle line loop, close |
 | Open prompt | Type, `Backspace`, `Enter`, `Esc` | Enter URL/path/folder/M3U (~ expanded), open, cancel |
@@ -352,11 +353,15 @@ The settings panel is two-level so navigation stays short. `F2` opens the catego
 **Appearance** (Style, Visibility, UI scale, Hide delay, Fade), **Controls** (Hide previous,
 next, volume) and **Subtitles** (Subtitle size, background, Dual subtitles, delay). Select a
 category and press `→`/`Enter` (or click it) to open its sub-settings; `Esc` or the header back
-button returns to the categories. Inside a sub-page `↑`/`↓` selects a row and `←`/`→` or
-`Enter` changes it. Numeric and choice values render as a value pill between clickable `−` and
-`+` buttons (so UI scale and every other value can be lowered or raised with the mouse), and
-booleans use On/Off switches. Footers show keycap hints (`↑↓ Navigate`, `→ Open`, `Esc Close`
-at the root; `←→ Change`, `Esc Back` in a sub-page).
+button returns to the categories. Inside a sub-page `↑`/`↓` selects a row, `←`/`→`
+steps it, and `Enter` edits a non-toggle value inline (or toggles a boolean). Clicking a value
+or row also opens inline editing; the pill becomes a text field and the existing text input
+section receives typed characters (letters/digits/punctuation, Backspace, paste). `Enter`
+validates and applies (numbers clamp to their configured range, theme/visibility names are
+case-insensitive), `Esc` cancels. Numeric and choice values also show clickable `−` and `+`
+buttons, and booleans use On/Off switches. Footers show keycap hints (`↑↓ Navigate`, `→ Open`,
+`Esc Close` at the root; `↑↓ Navigate`, `←→ Change`, `Enter Edit`/`Toggle`, `Esc Back` in a
+sub-page; `Enter Save`, `Esc Cancel` while editing).
 
 | Row | `config.conf` key | Values |
 | --- | --- | --- |
@@ -505,7 +510,7 @@ reference.
 
 ## Verification and release tooling
 
-- **Tests:** `blood test` runs 297 colocated tests in `src/*_tests.blood` covering CLI, config,
+- **Tests:** `blood test` runs 299 colocated tests in `src/*_tests.blood` covering CLI, config,
   controller/layout/hit-testing, ASS output, themes, overlay, input decoding, player
   integration, library/M3U/resume, subtitle parsing/study, MPRIS wire protocol/dispatch (plus a
   private dbus-daemon integration test) and direct libmpv FFI. ASan/UBSan runs pass locally on

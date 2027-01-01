@@ -9,15 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Tests:** 297 automated tests (up from 293), covering the full-width title slot and
+- **Tests:** 299 automated tests (up from 293), covering the full-width title slot and
   marquee phase/activity rules, hierarchical settings root/sub-pages, stepper hits/actions,
-  `Ctrl+V` paste sanitization/UTF-8 caps, input-section paste bindings and paste routing.
+  inline value editing/canonicalization, `Ctrl+V` paste sanitization/UTF-8 caps, input-section
+  paste bindings and paste routing.
 - **Optimization pass (startup, memory, binary size, allocations):**
   - **Binary size:** release/Nix/CI builds now use
     `blood build --release --opt=z --lto=full --strip-blame` (with an automatic non-LTO
     `--opt=z --strip-blame` fallback in `scripts/dev` for non-Clang-named `BLOOD_CC` wrappers).
     The stripped Linux x86_64 ELF shrinks from **1,309,064 to 677,248 bytes (−48.3%)**
-    in the optimization pass and is **691,816 bytes (−47.2%)** including the UI, clipboard and
+    in the optimization pass and is **696,136 bytes (−46.8%)** including the UI, clipboard and
     animation additions below (Nix generic CPU LTO build ~0.70 MB, non-LTO fallback ~744 KB); the release
     tarball drops by about 39%. The `macOS` tarball uses deterministic `gzip -n -9`.
   - **Startup:** input sections are installed before `loadfile`, core playback/media
@@ -106,14 +107,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt, panels, error pill) wakes the UI; `ui-visibility=always` still shows it immediately
   and the idle screen is unchanged when no media is loaded. mpv's full-frame OSD draw cache
   is no longer allocated just from a passive launch, removing the ~11 MB playing PSS gap.
-- **Title fills its control-row slot and marquees when long:** the media title now owns the full
-  gap between the volume slider (or mute when volume is hidden) and the right-aligned time
-  label, adapting to the viewport scale. A title that fits is centered in that slot and clipped
-  to it; a wider title starts left-aligned, pauses briefly, scrolls left until the complete
-  title has passed through the slot, holds at the end and loops, clipped by an ASS `\clip`
-  rectangle. The bar stays at its compact `bar_height = 64` and `time` stays shrink-wrapped next
-  to the menu button. Overflow detection and phase-driven offset are pure controller helpers
-  (`title_overflow`, `title_offset`, `State.title_marquee_active`, `State.advance_title`,
+- **Title fills its control-row slot and marquees seamlessly when long:** the media title now
+  owns the full gap between the volume slider (or mute when volume is hidden) and the
+  right-aligned time label, adapting to the viewport scale. A title that fits is centered in
+  that slot and clipped to it; a wider title uses the standard seamless ticker pattern: the
+  title is duplicated with a `TITLE_MARQUEE_GAP = 48`-unit gap, scrolled left linearly at
+  `TITLE_MARQUEE_SPEED = 56` units/s, and wraps modulo `text_width + gap` while the second copy
+  takes the first copy's exact starting position, so there is no end pause, rewind or visible
+  jump. Both copies are clipped to the slot with an ASS `\clip` rectangle. The bar stays at its
+  compact `bar_height = 64` and `time` stays shrink-wrapped next to the menu button. Overflow
+  detection and phase-driven offset are pure controller helpers (`title_overflow`,
+  `title_offset`, `title_period`, `State.title_marquee_active`, `State.advance_title`,
   `State.reset_title_scroll`); the player wakes at a 33 ms tick only while a marquee is
   actually animating and resets the phase when the title changes or controls hide.
 - **Settings became a two-level panel with steppers:** `F2` now opens three category cards —
@@ -125,8 +129,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Settings › Category` breadcrumb and footers show context keycap hints. Categories and page
   helpers are pure (`settings_category_*`, `settings_page_*`, `settings_global_row`); actions
   `SettingsEnter`/`SettingsBack` and targets `SettingStep`/`SettingsBack` keep layout, hit
-  testing, keyboard and mouse routing in sync. All 12 persisted settings and their config keys
-  are unchanged.
+  testing, keyboard and mouse routing in sync. Clicking a value or pressing `Enter` starts
+  inline keyboard editing of non-toggle settings: the value pill becomes an input routed
+  through the existing text section (with paste support), `Enter` validates/canonicalizes and
+  applies (clamping numeric ranges and accepting theme/visibility names case-insensitively),
+  `Esc` cancels, and invalid input keeps the field open with an accent warning. All 12
+  persisted settings and their config keys are unchanged.
 - **Clipboard paste (`Ctrl+V`):** `Ctrl+v`/`Ctrl+V` are bound in both the keys and text input
   sections (`PASTE_BINDING = "paste"`). With the open prompt or study search active, clipboard
   text is sanitized (CR/LF/TAB and repeated spaces collapsed, ends trimmed, capped at 2048 UTF-8

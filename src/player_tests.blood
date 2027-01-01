@@ -1995,6 +1995,56 @@ test "player: settings sub-page ESC goes back before closing or hiding" {
 }
 
 @timeout(ms: 8000)
+test "player: settings inline editing uses the text section and saves or cancels" {
+    provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
+        let opts = build_options([], [("vo", "null"), ("ao", "null")])
+        let p = open(opts, [])?
+        defer mpv.Player.close(move p)
+        let sess = Session.new(look.Theme {}, 0)
+        sess.state.idle = false
+        sess.state.w = 1280.0
+        sess.state.h = 720.0
+        sess.state.show()
+        sess.configure(blood_mp.Config {}, "", .None, .None, "/home/u")
+        sess.state.settings_open = true
+        sess.state.settings_page = 1
+        sess.state.settings_index = 2
+        assert !sess.execute(p, controller.Action.SettingsEdit(2))
+        assert sess.state.settings_editing && sess.state.text_active() && sess.text_section_on
+        // Printable keys replace the fresh prefill; Backspace edits.
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "1", "1", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", ".", ".", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "4", "4", "1"], 0)
+        assert sess.state.settings_edit_text == "1.4"
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "BS", "", "1"], 0)
+        assert sess.state.settings_edit_text == "1."
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "2", "2", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "ENTER", "", "1"], 0)
+        assert !sess.state.settings_editing
+        assert close(sess.state.theme.scale, 1.2)
+        assert !sess.text_section_on
+        // Invalid submit keeps editing and the text section active.
+        assert !sess.execute(p, controller.Action.SettingsEdit(2))
+        assert sess.text_section_on
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "z", "z", "1"], 0)
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "ENTER", "", "1"], 0)
+        assert sess.state.settings_editing && sess.state.settings_edit_invalid
+        assert sess.text_section_on
+        // ESC cancels editing instead of hiding the controls.
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 0)
+        assert !sess.state.settings_editing && !sess.text_section_on
+        assert sess.state.shown() && !sess.hidden_by_user
+        // Ignored navigation keys while editing don't move selection or apply.
+        assert !sess.execute(p, controller.Action.SettingsEdit(1))
+        assert !sess.handle_message(p, ["key-binding", "text", "p-", "UP", "", "1"], 0)
+        assert sess.state.settings_editing && sess.state.settings_index == 1
+        assert sess.state.settings_edit_text == "auto"
+        assert !sess.handle_message(p, ["key-binding", "close", "p-", "ESC", ""], 0)
+        assert !sess.state.settings_editing && !sess.text_section_on
+    }
+}
+
+@timeout(ms: 8000)
 test "player: playlist selection sync and keyboard moves" {
     provide { mpv.Lib, std.Unsafe, std.sys.MemFs } {
         let opts = build_options([], [("vo", "null"), ("ao", "null")])

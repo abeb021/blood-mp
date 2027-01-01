@@ -70,6 +70,11 @@ All lengths/coordinates are **OSD pixels** (same space as `w`/`h` and `osd-dimen
 | `settings_open` | `false` | Settings panel visible. |
 | `settings_page` | `0` | `0` = category list (Appearance / Controls / Subtitles), `1..3` = the matching sub-page. |
 | `settings_index` | `0` | Selected row on the current page (0..2 on the root; 0..4 / 0..2 / 0..3 in the sub-pages). |
+| `settings_editing` | `false` | True while a non-toggle setting's value is being edited inline via the text input section. |
+| `settings_edit_index` | `0` | Global settings row (0..11) currently being edited. |
+| `settings_edit_text` | `""` | Inline edit buffer (max `SETTINGS_EDIT_MAX_BYTES = 64` bytes). |
+| `settings_edit_fresh` | `false` | True after opening edit with the prefilled value; the first typed character replaces it and Backspace clears it. |
+| `settings_edit_invalid` | `false` | Set when `Enter` rejects the typed value; cleared on the next edit or accepted value. |
 | `look_name` | `"blood"` | Active theme preset name (displayed on row 0). |
 | `visibility` | `"auto"` | `auto`/`always`/`never` (row 1). |
 | `hide_previous`, `hide_next`, `hide_volume` | `false` | Hide those bar controls (rows 5–7). |
@@ -106,7 +111,10 @@ The panel is two-level: `settings_row_count()` still counts the 12 settings, whi
 `settings_category_of(index)`, `settings_category_label(cat)` ("Appearance"/"Controls"/
 "Subtitles"), `settings_category_hint(cat)`, `settings_page_row_count(page)` (3 rows on the root
 page, category size on sub-pages), `settings_global_row(page, row)` and
-`normalize_settings_page(page)`.
+`normalize_settings_page(page)`. `settings_edit_value(state, index)` returns the raw
+prefill text for inline editing, and `settings_edit_canonical(index, text)` validates and
+canonicalizes typed text exactly like the runtime config ranges (then returns `.None` for
+toggles or invalid input).
 
 ### Tracks fields
 
@@ -155,10 +163,11 @@ page, category size on sub-pages), `settings_global_row(page, row)` and
 | `State.open_menu(mut s)` / `State.close_menu(mut s)` / `State.close_panels(mut s)` | Playlist panel open/close; `close_panels` closes playlist, settings, tracks and study (prompt/resume are closed by their own actions). |
 | `State.text_active(s)` | True while `prompt_kind != None` or `study_open` (runtime enables the text input section). |
 | `State.text_append(mut s, text)` / `State.text_backspace(mut s)` | Append/UTF-8-safe delete on the active prompt or study query; editing study resets `study_index = 0`. |
+| `State.close_panels(mut s)` | Closes playlist/settings/tracks/study, resets `settings_page` and clears any inline settings edit. |
 | `State.reset_title_scroll(mut s)` / `State.advance_title(mut s, dt)` | Reset / advance `title_phase` for the bar marquee (non-finite/non-positive `dt` ignored; returns whether phase changed). |
 | `State.title_marquee_active(s)` | True when the bar is shown, the media title overflows its slot and the marquee should tick; mirrors the layout title-slot geometry without building hit spots. |
 | `sanitize_paste(text)` / `State.text_paste(mut s, text)` | Normalize clipboard text for the active single-line field: collapse CR/LF/TAB and repeated spaces, trim ends, cap at 2048 UTF-8 bytes on a codepoint boundary; append to the active field and return whether anything was pasted (`false` when no field is active or the text is empty/whitespace). |
-| `State.apply(mut s, action)` | UI-local effects: optimistic pause/mute/fullscreen/seek; open/close panels (opening Settings resets to the root page and row 0; `close_panels` resets `settings_page`); playlist selection/play/page; speed clamp 0.25..4.0; zoom ±10; settings values (`apply_setting` filters allowed values); page-aware `SettingsMove`/`SettingsEnter`/`SettingsBack`; tracks/study/playlist moves; study jump time; loop toggle; prompt open/submit/cancel; resume accept/dismiss. Playback commands remain the caller's job. |
+| `State.apply(mut s, action)` | UI-local effects: optimistic pause/mute/fullscreen/seek; open/close panels (opening Settings resets to the root page and row 0; `close_panels` resets `settings_page`); playlist selection/play/page; speed clamp 0.25..4.0; zoom ±10; settings values (`apply_setting` filters allowed values); page-aware `SettingsMove`/`SettingsEnter`/`SettingsBack`/`SettingsEdit`; inline edit state survives only `.None`/`.SettingsEdit` actions, `.SettingsEditReject` sets the invalid flag, and other actions clear editing; tracks/study/playlist moves; study jump time; loop toggle; prompt open/submit/cancel; resume accept/dismiss. Playback commands remain the caller's job. |
 | `controller.cancel_press(mut s)` | Clears `pressed`/`press_video` without emitting an action. |
 | `State.shown(s)` | `visible && fade > 0`. |
 | `State.enabled(s, target)` | False for end-of-playlist Next/Previous, Seek with unknown duration, out-of-range rows/tabs/pages, invalid `SettingStep` (toggle or wrong page) and non-interactive targets; true for play/mute/volume/fullscreen/menu/settings/open etc. |
@@ -181,11 +190,11 @@ tracks panel (`tracks_panel`,
 `study_row_first`, `study_row_count`, `study_rows`), prompt/idle/resume/audio geometry
 (`prompt_panel`, `prompt_input`, `idle_panel`, `idle_open`, `resume_panel`, `resume_accept`,
 `resume_dismiss`, `audio_panel`, `audio_title`, `audio_time`), text fields (`title_text`,
-`title_overflow`, `title_offset`, `time_text`, `error_text`), `show_volume`, `show_previous`,
-`show_next`, `compact`, and `spots` (all hit areas, topmost first). Zero-sized rects mean the
-control is hidden at that viewport size. `title` is the full control-row slot when shown (not
-shrink-wrapped to the text); `title_overflow`/`title_offset` drive the marquee clip and scroll
-offset.
+`title_overflow`, `title_offset`, `title_period`, `time_text`, `error_text`), `show_volume`,
+`show_previous`, `show_next`, `compact`, and `spots` (all hit areas, topmost first). Zero-sized
+rects mean the control is hidden at that viewport size. `title` is the full control-row slot
+when shown (not shrink-wrapped to the text); `title_overflow`/`title_offset`/`title_period`
+drive the marquee clip and seamless copy spacing.
 
 ### Responsive scale
 
@@ -203,11 +212,14 @@ a 34 px control row and 4 px bottom padding; 14 px text, a 4 px seek line with 5
 menu button (8 px gap) and shrink-wrapped to its text. The title owns the entire free slot
 between the volume slider (or mute button when volume is hidden) and the time label, minus
 `title_gap` (10 px) on each side; its 26 px height is centered vertically in the control row.
-When the full title is wider than the slot it marquees: start hold 0.8 s, scroll left at
-`TITLE_MARQUEE_SPEED = 56` layout units/s for `overflow / speed` seconds, end hold 1.2 s, loop.
-The ASS text event is clipped to the slot with `\clip(x1,y1,x2,y2)`; content is capped at
-`TITLE_RENDER_MAX_BYTES = 2048` bytes on a UTF-8 boundary (the player also caps observed
-titles at 2048 bytes).
+When the full title is wider than the slot it runs a seamless marquee: the title is drawn
+twice as two clipped ASS text events separated by `TITLE_MARQUEE_GAP = 48` layout units, and
+scrolls left linearly at `TITLE_MARQUEE_SPEED = 56` layout units/s. The loop period is
+`title_period = full_text_width + gap`; `title_offset` is `phase * speed` modulo that period,
+so when copy A leaves the left edge copy B is already exactly where A started and the wrap is
+invisible (no end hold or rewind jump). Both events use `\clip(x1,y1,x2,y2)` to the slot;
+content is capped at `TITLE_RENDER_MAX_BYTES = 2048` bytes on a UTF-8 boundary (the player also
+caps observed titles at 2048 bytes).
 
 ### Compact and panel behavior
 
@@ -219,7 +231,7 @@ titles at 2048 bytes).
 | always | Play, mute, fullscreen, seek bar, time label (when it fits), title in the control row (if room), buffering pill, speed/zoom/CC/CC2/delay badges. |
 | title | Fills the control row between the volume slider (or mute when volume is hidden) and the time label; centered when it fits, clipped/marquee-scrolled when it overflows; hidden if no room. `Target.Title` covers the full slot. Panels open above the bar, so the title never collides with them. |
 | playlist panel | Right-aligned above dock; max `theme.panel_rows_max` rows (default 8, hard cap 64), scrolled to keep `playlist_selected` roughly centered; hidden if no room. |
-| settings panel | Right-aligned above dock; width `max(panel_width, 440)` units; 46 px header, 30 px footer, 14 px padding. Root page (`settings_page = 0`): 3 category cards, 58 px rows, descriptions and `›` chevrons; footer `↑↓ Navigate`, `→ Open`, `Esc Close`. Sub-pages (`1..3`): 38 px rows for the category's settings (5/3/4), scrolled around selection if needed; header has a back button (`settings_back`, `Target.SettingsBack`) and `Settings › Category` breadcrumb; non-toggle rows show `−` / value pill / `+` steppers (`SETTINGS_VALUE_WIDTH = 96`, `SETTINGS_STEP_WIDTH = 24`, `SETTINGS_STEP_HEIGHT = 22`), toggles show On/Off + switch; footer `↑↓ Navigate`, `←→ Change`, `Esc Back`. |
+| settings panel | Right-aligned above dock; width `max(panel_width, 440)` units; 46 px header, 30 px footer, 14 px padding. Root page (`settings_page = 0`): 3 category cards, 58 px rows, descriptions and `›` chevrons; footer `↑↓ Navigate`, `→ Open`, `Esc Close`. Sub-pages (`1..3`): 38 px rows for the category's settings (5/3/4), scrolled around selection if needed; header has a back button (`settings_back`, `Target.SettingsBack`) and `Settings › Category` breadcrumb; non-toggle rows show `−` / value pill / `+` steppers (`SETTINGS_VALUE_WIDTH = 96`, `SETTINGS_STEP_WIDTH = 24`, `SETTINGS_STEP_HEIGHT = 22`), toggles show On/Off + switch; footer `↑↓ Navigate`, `←→ Change`, `Enter Edit`/`Toggle`, `Esc Back`. Editing a non-toggle row swaps the value pill for a text field with cursor (`fit_input_text`), tints the pill on invalid input and shows `Enter Save`, `Esc Cancel`. |
 | tracks panel | Right-aligned above dock; width `max(panel_width, 320)` units; Audio/Subtitles tabs; up to 12 rows; "No tracks" when empty. |
 | study panel | Centered above dock; header, query input, optional status line, up to 12 results, footer hints; hidden if no room. |
 | prompt | Centered modal; header, input, hint; sits above the dock if present. |
@@ -253,7 +265,7 @@ TrackRow(u64), StudyRow(u64), Open, ResumeAccept, ResumeDismiss, Tracks, Study, 
 | `release(mut s, x, y) -> Action` | Ends a drag: `Seek` -> `SeekTo(seek_seconds)`; `Volume` -> `SetVolume(volume_at)`; a non-canceled click that started over empty video -> `TogglePause`; otherwise `None`. |
 | `cancel_press(mut s)` | Clears drag/click without action (second touch finger or canceled mouse state). |
 | `wheel(s, x, y, delta) -> Action` | Hidden controller: `None`. Over `Bar`/`Mute`/`Volume`/`Title`: `VolumeBy(delta * 5.0)`. Over an open panel (`Row`, `Panel`, `SettingRow`, `TrackRow`, `TrackTab`, `StudyRow`): `PlaylistMove` / `SettingsMove` / `TracksMove` / `TracksTab` (wheel over tabs switches tab) / `StudyMove` by ±1 (wheel up = previous). Over empty video (no target): `ZoomBy(delta * 0.15)` so two-finger touchpad scrolling zooms the picture directly. Else `None` (seek/buttons/closed panel). |
-| `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. `SettingRow(i)` opens category `i` on the root page (`SettingsEnter(i)`) and advances the mapped global setting on a sub-page; `SettingStep(global, dir)` applies `settings_adjust(s, global, dir)`; `SettingsBack` returns `SettingsBack`; `TrackTab(i)` -> `TracksTab(i)` if changing; `TrackRow(i)` -> `TrackPick(tracks_tab, id)`; `StudyRow(i)` -> `StudyJump(start)`; `Open` -> `PromptOpen`; `ResumeAccept` -> `ResumeAccept(pos)`; `ResumeDismiss` -> `ResumeDismiss`; disabled targets -> `None`. |
+| `action_for(s, target, x, y, duration) -> Action` | Pure mapping without pointer side effects. `SettingRow(i)` opens category `i` on the root page (`SettingsEnter(i)`); on a sub-page it toggles boolean rows or returns `SettingsEdit(global)` for value rows (so clicking a value never increments by accident); `SettingStep(global, dir)` applies `settings_adjust(s, global, dir)`; `SettingsBack` returns `SettingsBack`; `TrackTab(i)` -> `TracksTab(i)` if changing; `TrackRow(i)` -> `TrackPick(tracks_tab, id)`; `StudyRow(i)` -> `StudyJump(start)`; `Open` -> `PromptOpen`; `ResumeAccept` -> `ResumeAccept(pos)`; `ResumeDismiss` -> `ResumeDismiss`; disabled targets -> `None`. |
 | `key_action(s, key) -> Action` | Contextual keyboard mapping; see table below. Text characters are handled by the runtime via `text_append`/`text_backspace`, and clipboard paste via `text_paste`. |
 
 ### `key_action` precedence and mapping
@@ -261,6 +273,10 @@ TrackRow(u64), StudyRow(u64), Open, ResumeAccept, ResumeDismiss, Tracks, Study, 
 1. **Open prompt modal** (`prompt_kind != None`): `ESC` -> `PromptCancel`; `ENTER` ->
    `PromptSubmit(prompt_text)` only when trimmed text is non-empty, else `None`; every other key
    -> `None`.
+1b. **Inline settings edit** (`settings_editing`): `ESC` -> `SettingsEditCancel`; `ENTER`
+   validates via `settings_edit_canonical` and returns `ApplySetting(key, canonical)` or
+   `SettingsEditReject`; other keys return `None` (printable text/Backspace/paste go through the
+   text input section).
 2. **`ESC`**: from a settings sub-page -> `SettingsBack`; otherwise closes
    study/settings/tracks/playlist -> `CloseMenu`; else if resume prompt is open ->
    `ResumeDismiss`; else `None` (runtime hides controls).
@@ -271,10 +287,10 @@ TrackRow(u64), StudyRow(u64), Open, ResumeAccept, ResumeDismiss, Tracks, Study, 
    clamped result)` (or `None` if no results); `r`/`R` -> `StudyReplay`; `l`/`L` ->
    `StudyToggleLoop`; any other key -> `None` (typing/navigation is routed by the runtime text
    section).
-6. **Settings open**: `UP`/`DOWN` -> `SettingsMove(∓1)`. On the root page `LEFT` is inert and
-   `RIGHT`/`ENTER` -> `SettingsEnter(selected category)`. On a sub-page `LEFT` ->
-   `settings_adjust(global row, -1)` and `RIGHT`/`ENTER` -> `settings_adjust(global row, +1)`.
-   Unhandled keys continue to later global mappings.
+6. **Settings open** (not editing): `UP`/`DOWN` -> `SettingsMove(∓1)`. On the root page
+   `LEFT` is inert and `RIGHT`/`ENTER` -> `SettingsEnter(selected category)`. On a sub-page
+   `LEFT`/`RIGHT` -> `settings_adjust(global row, ∓1)`; `ENTER` toggles boolean rows or returns
+   `SettingsEdit(global)` for value rows. Unhandled keys continue to later global mappings.
 7. **Tracks open**: `UP`/`DOWN` -> `TracksMove(∓1)`; `LEFT` -> `TracksTab(-1)`; `RIGHT` ->
    `TracksTab(1)`; `ENTER` -> `TrackPick(tracks_tab, selected clamped row)` when the tab has
    rows. Unhandled keys continue to later global mappings.
@@ -303,7 +319,7 @@ None, TogglePause, SeekTo(f64), SeekBy(f64), SetVolume(f64), VolumeBy(f64),
 ToggleMute, ToggleFullscreen, Next, Previous, Quit, OpenMenu(Target), CloseMenu,
 PlaylistPlay(u64), SpeedBy(f64), ToggleSubtitles, NextSubtitle, NextAudio, ZoomBy(f64),
 ZoomReset, ApplySetting(str, str), SettingsMove(i64), SettingsEnter(u64), SettingsBack,
-TracksMove(i64), TracksTab(i64),
+SettingsEdit(u64), SettingsEditCancel, SettingsEditReject, TracksMove(i64), TracksTab(i64),
 TrackPick(u64, i64), StudyMove(i64), StudyJump(f64), StudyReplay, StudyToggleLoop,
 PromptOpen, PromptSubmit(str), PromptCancel, PlaylistMove(i64), PlaylistPage(i64),
 ResumeAccept(f64), ResumeDismiss
@@ -415,10 +431,10 @@ press/release/wheel/key actions, click-on-video pause/cancel semantics, state tr
 fade (`ui-fade=0` snapping), edge-case inputs, escaping/truncation, draw emptiness when hidden,
 error pill rendering, icon changes, disabled navigation, hover/drag tooltips, volume dimming,
 buffering/speed/zoom/CC/delay badges, playlist panel rows/scrolling/selection/paging, settings
-panel (root categories, sub-page mapping, stepper values/adjust/clamp/cycle, pills/On-Off switches/back button/breadcrumb/keycap footers, layout/scroll/hit/click, page-aware keys), full-slot title layout/clipping/marquee phases/overflow cap, clipboard paste sanitization/UTF-8 size caps/routing, tracks panel (tabs, rows,
+panel (root categories, sub-page mapping, stepper values/adjust/clamp/cycle, inline edit prefill/validation/state/cursor, pills/On-Off switches/back button/breadcrumb/keycap footers, layout/scroll/hit/click, page-aware keys), full-slot title layout/clipping/marquee phases/overflow cap, clipboard paste sanitization/UTF-8 size caps/routing, tracks panel (tabs, rows,
 Off, picks), study panel (query editing/backspace, results/search status, layout/scroll/hit,
 loop state), prompt/idle/resume/compact-audio layout and actions, theme overrides, fade alphas
-and degenerate inputs. They are part of the **297** colocated tests in `src/*_tests.blood`; run
+and degenerate inputs. They are part of the **299** colocated tests in `src/*_tests.blood`; run
 with `blood test` inside `nix develop` (or otherwise make `libmpv.so.2` discoverable to native
 test binaries; see `SETUP.md`).
 
