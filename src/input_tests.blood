@@ -51,6 +51,8 @@ test "input: section bodies dispatch to script-binding" {
 
 test "input: text_body binds printable and editing keys without ESC" {
     let t = text_body("main")
+    assert t.contains("ANY_UNICODE script-binding main/text\n")
+    assert !keys_body("main").contains("ANY_UNICODE")
     for key in [
         "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
         "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",

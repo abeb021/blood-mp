@@ -43,11 +43,12 @@ Pure builders and decoders:
   `j`/`J`, `a`/`A`, `+`/`=`/`KP_ADD`, `-`/`_`/`KP_SUBTRACT`, `z`/`Z`, `F2`/`F3`/`F4`, `o`/`O`,
   `ENTER`, `PGUP`, `PGDWN`, `BS`, `Alt+LEFT`, `Alt+RIGHT`, `r`/`R`, `Ctrl+v`/`Ctrl+V` (paste); plus
   `TAB` in `menu_body`. mpv key names are canonical (`PGDWN`/`BS`, not `PGDN`/`BACKSPACE`).
-- Text bindings (`TEXT_SECTION`, `text_body`): lowercase/uppercase letters, digits, space,
-  punctuation needed for paths/URLs/search (`.,-_/:?=&%+@#~'\"()[]{};!*\\`), `ENTER`, `BS`,
-  `Ctrl+v`/`Ctrl+V` (`PASTE_BINDING = "paste"`), and navigation keys `UP`, `DOWN`, `PGUP`,
-  `PGDWN`, `F2`, `F3`, `F4`. `ESC` is deliberately handled by the mouse/close binding so it
-  cancels/closes instead of typing.
+- Text bindings (`TEXT_SECTION`, `text_body`): `ANY_UNICODE` accepts printable characters from
+  mpv in the open prompt, study search and inline settings editing. Explicit keys include ASCII
+  letters, digits, space, punctuation needed for paths/URLs/search
+  (`.,-_/:?=&%+@#~'\"()[]{};!*\\`), `ENTER`, `BS`, `Ctrl+v`/`Ctrl+V` (`PASTE_BINDING = "paste"`),
+  and navigation keys `UP`, `DOWN`, `PGUP`, `PGDWN`, `F2`, `F3`, `F4`. `ESC` is deliberately
+  handled by the mouse/close binding so it cancels/closes instead of typing.
 - Builders: `press_body`, `zoom_body`, `wheel_body`, `zoom_wheel_body`, `close_body`,
   `key_body`, `menu_body`, `mouse_body`, `keys_body`, `text_body`; commands
   `define_section_command`, `text_section_command`, `enable_section_command`,
@@ -113,8 +114,8 @@ installs the mouse and keys sections, then loads the first input with `loadfile 
 and later ones with `loadfile <input> append`. For media input the remaining interactive/UI
 observations are deferred (`Session.observes_pending`) until `Loaded`, so they stay off the
 pre-loadfile startup path; an idle player (no inputs) installs them immediately. The text input
-section is defined on demand the first time a prompt or study search needs it (and enabled/disabled
-on changes). Inputs that are valid UTF-8 use `Player.command`;
+section is defined on demand the first time a prompt, study search or inline settings edit needs
+it (and enabled/disabled on changes). Inputs that are valid UTF-8 use `Player.command`;
 non-UTF-8 Linux paths are passed verbatim with `Player.command_bytes`. No inputs leaves mpv idle
 with `force-window=yes`; `idle=once` exits after the playlist finishes. Setup/command failures
 close the handle and return `PlayerError { code, text }`.
@@ -277,20 +278,21 @@ Editing `mpv.conf` is not live-reloaded. Config polling stops when there is no c
 
 ### Text section wiring
 
-`State.text_active()` is true while the open prompt (`prompt_kind != None`) or the dialogue study
-panel (`study_open`) is active. After every executed action, `sync_text_section` compares that
-with `Session.text_section_on`: when text becomes active it sends `disable-section
-blood-mp-keys` + `enable-section blood-mp-text`; when it becomes inactive it disables the text
-section and re-enables the keys section. The mouse section stays enabled throughout (so clicks
-and `Esc`/right-click keep working).
+`State.text_active()` is true while the open prompt (`prompt_kind != None`), the dialogue study
+panel (`study_open`) or inline settings editing (`settings_editing`) is active. After every
+executed action, `sync_text_section` compares that with `Session.text_section_on`: when text
+becomes active it sends `disable-section blood-mp-keys` + `enable-section blood-mp-text`; when
+it becomes inactive it disables the text section and re-enables the keys section. The mouse
+section stays enabled throughout (so clicks and `Esc`/right-click keep working).
 
 `TEXT_BINDING` events on press/repeat:
 
 - `ENTER` -> `controller.key_action(state, "ENTER")` and execute;
 - `UP`/`DOWN`/`PGUP`/`PGDWN`/`F2`/`F3`/`F4` -> `key_action` and execute;
 - `BS` -> `State.text_backspace()`; refresh study results if study is open, else mark dirty;
-- any other key with non-empty `ev.text` -> `State.text_append(ev.text)`; refresh study if open,
-  else mark dirty.
+- any other key with non-empty `ev.text` (including `ANY_UNICODE` characters outside the
+  explicit ASCII bindings) -> `State.text_append(ev.text)`; refresh study if open, else mark
+  dirty.
 
 `PASTE_BINDING` (`Ctrl+v`/`Ctrl+V`) on press calls `read_clipboard(p)` and
 `Session.handle_paste(p, text)`. `read_clipboard` requests `update-clipboard text 2000` through
@@ -298,9 +300,10 @@ mpv's clipboard bridge (Wayland data-control/vo, X11, macOS or Windows backend) 
 `clipboard/text`; newer libmpv builds with clipboard support return the text, while older builds
 without the command/property yield `""` and paste is a no-op. `State.text_paste` sanitizes the
 text (collapse CR/LF/TAB and space runs, trim ends, cap at 2048 UTF-8 bytes on a codepoint
-boundary) and appends to the active prompt or study query (refreshing study results or marking
-dirty). When no text field is active, `handle_paste` executes `PromptOpen` first and fills the
-prompt with the sanitized clipboard text, so `Ctrl+V` on the idle screen or during playback
+boundary) and appends to the active prompt, study query or inline settings field (refreshing
+study results or marking dirty). When no text field is active, `handle_paste` executes
+`PromptOpen` first and fills the prompt with the sanitized clipboard text, so `Ctrl+V` on the
+idle screen or during playback
 opens a prefilled prompt for a copied path/URL; whitespace-only pastes do nothing.
 
 `KEY_BINDING` events while text is active use the same routing for those special keys. `ESC`

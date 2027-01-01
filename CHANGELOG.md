@@ -184,6 +184,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   download buttons/hero platform links were removed. Mouse/controls copy documents
   wheel-over-video zoom and the touchpad pinch limitation.
 
+### Fixed
+
+- The open prompt and subtitle study search now accept Unicode characters such as `ñ`.
+  Dropped characters could cause the player to open a different file.
+
 ## [0.2.0] - 2026-12-30
 
 Adds native macOS arm64 and Windows x86_64 support, local development-binary
