@@ -9,7 +9,7 @@ Pages; there is no build step and no external request.
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Harbor Fog clip with dual subtitles, controller, title centered in the bar and CC badges | Hero monitor and Open Graph/Twitter preview (`og:image`) |
+| `main.webp` | Harbor Fog clip with dual subtitles, controller, title centered in the bar and CC badges | Open Graph/Twitter preview (`og:image`) |
 | `settings.webp` | Settings (`F2`) → Subtitles sub-page over Harbor Fog with breadcrumb/back button, value sliders, inline value editing, On/Off switches and keycap hints | Settings section |
 | `study.webp` | Dialogue search (`F4`) over Harbor Fog: query `signal`, three matches from the Harbor Fog script | Subtitle section |
 | `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab over Harbor Fog | Tracks section |
@@ -108,7 +108,9 @@ session (`vo=wlshm`) while `xdotool` drove the real `blood-mp` binary. It has no
 
 - The header's **download** button and the hero and outro actions jump to the Install section
   (`#install`), where the direct Linux AppImage, Linux tarball, macOS arm64 and Windows x86_64
-  downloads live. There is no OS-detection script and no JavaScript needed for downloading.
+  downloads live. The hero and outro use large Download and GitHub buttons; the GitHub button
+  carries the GitHub mark and opens the repository. There is no OS-detection script and no
+  JavaScript needed for downloading.
 - The page uses a near-black palette, the Blood crimson accents from the Tanjun Desktop theme
   (`#dc1f3a` accent, `#f4475f` hover), JetBrains Mono throughout and square corners. The Engine
   section switches to a warm paper background for contrast; the browser controller recreation
