@@ -537,11 +537,14 @@ built by a dedicated CI runner here. Local Nix verification remains `nix build` 
 
 ### Website (GitHub Pages)
 
-The landing page lives in `site/` (`index.html`, `css/main.css`, `js/main.js`, screenshots in
-`site/assets/`). It is static, has no build step, no external fonts/scripts/analytics and serves
-`site/` as-is. The small local script provides progressive enhancement (dark/light toggle,
-install tabs, copy buttons, screenshot lightbox); the content remains readable with JavaScript
-disabled, and missing screenshot files fall back to hand-built CSS/HTML previews.
+The landing page lives in `site/` (`index.html`, `css/main.css`, `css/demo.css`, `js/main.js`,
+`js/demo.js`, screenshots and fonts in `site/assets/`). It is static, has no build step, no
+external fonts/scripts/analytics and serves `site/` as-is. The small local script provides
+progressive enhancement (install tabs, copy buttons, screenshot lightbox, mobile menu); the
+content remains readable with JavaScript disabled, and the interactive browser controller
+recreation needs JavaScript (without it the Harbor Fog fallback video plays directly). The page
+is a dark editorial design: near-black background, crimson accents, JetBrains Mono throughout,
+square corners and a warm paper Engine section, all self-hosted.
 
 One-time setup: repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 `pages.yml` then publishes `site/` to **https://abeb021.github.io/blood-mp/** on pushes to `main`

@@ -9,7 +9,7 @@ Pages; there is no build step and no external request.
 
 | File | View | Used in |
 | --- | --- | --- |
-| `main.webp` | Harbor Fog clip with dual subtitles, controller, title centered in the bar and CC badges | Open Graph/Twitter preview (`og:image`), not shown on the page |
+| `main.webp` | Harbor Fog clip with dual subtitles, controller, title centered in the bar and CC badges | Hero monitor and Open Graph/Twitter preview (`og:image`) |
 | `settings.webp` | Settings (`F2`) → Subtitles sub-page over Harbor Fog with breadcrumb/back button, value sliders, inline value editing, On/Off switches and keycap hints | Settings section |
 | `study.webp` | Dialogue search (`F4`) over Harbor Fog: query `signal`, three matches from the Harbor Fog script | Subtitle section |
 | `tracks.webp` | Tracks panel (`F3`) on the Subtitles tab over Harbor Fog | Tracks section |
@@ -96,17 +96,24 @@ session (`vo=wlshm`) while `xdotool` drove the real `blood-mp` binary. It has no
 
 ## Fonts and icons
 
-- `fonts/instrument-sans.woff2` — Instrument Sans variable font (400–700), self-hosted so the
-  page makes no external requests. It is licensed under the SIL Open Font License 1.1; see
-  `fonts/OFL-InstrumentSans.txt`.
+- `fonts/jetbrains-mono.woff2` — JetBrains Mono variable font (400–700), self-hosted so the
+  page makes no external requests. The site uses it for all text. It is licensed under the SIL
+  Open Font License 1.1; see `fonts/OFL-JetBrainsMono.txt`.
+- `fonts/instrument-sans.woff2` — Instrument Sans variable font (400–700), used only by the
+  browser controller recreation inside `.demo-stage` so the demo keeps the native controller
+  typography. Licensed under the SIL Open Font License 1.1; see `fonts/OFL-InstrumentSans.txt`.
 - `favicon.svg` — the blood-mp icon used as the favicon and header mark.
 
 ## Behaviour
 
-- The header and hero **Download** buttons jump to the Install section (`#install`), where the
-  direct Linux AppImage, Linux tarball, macOS arm64 and Windows x86_64 downloads live; the hero's
-  second button is **GitHub** with the GitHub mark. There is no OS-detection script and no
-  JavaScript needed for downloading.
+- The header's **download** button and the hero and outro actions jump to the Install section
+  (`#install`), where the direct Linux AppImage, Linux tarball, macOS arm64 and Windows x86_64
+  downloads live. There is no OS-detection script and no JavaScript needed for downloading.
+- The page uses a near-black palette, crimson accents, JetBrains Mono throughout and square
+  corners. The Engine section switches to a warm paper background for contrast; the browser
+  controller recreation keeps its native rounded controls inside the stage unless a browser
+  stylesheet forces square corners. The page has no tracking scripts, remote fonts, remote
+  images or third-party JavaScript.
 - Gallery screenshots open in a native `<dialog>` lightbox with previous/next controls; without
   JavaScript the links open the image directly.
 - Install tabs (NixOS, Home Manager, Linux script, macOS, Windows, From source) sync the
@@ -120,5 +127,3 @@ session (`vo=wlshm`) while `xdotool` drove the real `blood-mp` binary. It has no
   arrows, `F2`, `F3`, `F4`, `l`, `f`, `Esc`). Without JavaScript the mode switch, clip selector,
   launchers and interactive panels stay hidden and the Harbor Fog clip plays in a native
   `<video controls>` element.
-- The dark hero and demo bands use plain solid colours and red accents; the page has no
-  tracking scripts, remote fonts, remote images or third-party JavaScript.

@@ -50,7 +50,7 @@
       const text = source.textContent.replace(/\s+$/, '');
       if (!text) return;
       const ok = await copyText(text);
-      button.textContent = ok ? 'Copied' : 'Copy failed';
+      button.textContent = ok ? 'copied' : 'copy failed';
       button.toggleAttribute('data-copied', ok);
       announce(ok ? 'Copied to clipboard' : 'Copy failed');
       window.clearTimeout(timer);
@@ -115,6 +115,27 @@
       });
     });
   });
+
+  const mobileMenu = document.querySelector('.nav-mobile');
+  if (mobileMenu) {
+    mobileMenu.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => {
+        mobileMenu.open = false;
+      });
+    });
+    document.addEventListener('click', (event) => {
+      if (mobileMenu.open && !mobileMenu.contains(event.target)) {
+        mobileMenu.open = false;
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && mobileMenu.open) {
+        mobileMenu.open = false;
+        const summary = mobileMenu.querySelector('summary');
+        if (summary) summary.focus();
+      }
+    });
+  }
 
   const dialog = document.getElementById('lightbox');
   const triggers = Array.from(document.querySelectorAll('[data-lightbox]'));
