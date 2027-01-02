@@ -15,27 +15,28 @@
 }
 
 :root {
-  --bg: #09080b;
-  --bg-2: #0f0d13;
-  --panel: #131017;
-  --panel-2: #19151e;
-  --ink: #f4efe7;
-  --muted: #ada5ae;
-  --dim: #8d8691;
-  --rule: #25212b;
-  --rule-strong: #3c3542;
-  --red: #f14b5d;
-  --red-hover: #ff6273;
-  --red-deep: #b5122a;
-  --red-paper: #b5122a;
+  /* Blood palette from the Tanjun Desktop theme: accent #dc1f3a, hover #f4475f. */
+  --bg: #0a0a0a;
+  --bg-2: #0e0d0d;
+  --panel: #131211;
+  --panel-2: #1e1d1c;
+  --ink: #f2f2f2;
+  --muted: #a2a2a2;
+  --dim: #8f8d89;
+  --rule: #262423;
+  --rule-strong: #3b3836;
+  --red: #dc1f3a;
+  --red-hover: #f4475f;
+  --red-deep: #a5162b;
+  --red-paper: #b0142b;
   --paper: #ede7dd;
   --paper-2: #e5dfd4;
   --paper-ink: #100d12;
   --paper-muted: #5b545e;
-  --ink-deep: #09080b;
-  --night: #09080b;
-  --white: #f4efe7;
-  --grey: #ada5ae;
+  --ink-deep: #0a0a0a;
+  --night: #0a0a0a;
+  --white: #f2f2f2;
+  --grey: #a2a2a2;
   --pad: clamp(18px, 4vw, 56px);
   --wrap: 1360px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -132,20 +133,12 @@ pre {
 
 ::selection {
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
 }
 
 :focus-visible {
   outline: 2px solid var(--red);
   outline-offset: 3px;
-}
-
-.red {
-  color: var(--red);
-}
-
-.dark-dot {
-  color: #0b080c;
 }
 
 .sr-only {
@@ -167,7 +160,7 @@ pre {
   z-index: 100;
   padding: 10px 14px;
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
@@ -312,19 +305,19 @@ pre {
 
 .nav-github:hover {
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .header-download {
   background: var(--red);
   border: 1px solid var(--red);
-  color: #0b080c;
+  color: #ffffff;
 }
 
 .header-download:hover {
   background: var(--red-hover);
-  border-color: var(--red-hover);
-  color: #0b080c;
+  border-color: var(--red);
+  color: #0a0a0a;
 }
 
 .nav-mobile {
@@ -366,7 +359,7 @@ pre {
 
 .nav-mobile nav a:hover {
   background: var(--panel-2);
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 /* Buttons and links */
@@ -395,13 +388,13 @@ pre {
 .btn-red {
   background: var(--red);
   border-color: var(--red);
-  color: #0b080c;
+  color: #ffffff;
 }
 
 .btn-red:hover {
   background: var(--red-hover);
-  border-color: var(--red-hover);
-  color: #0b080c;
+  border-color: var(--red);
+  color: #0a0a0a;
 }
 
 .btn-ghost {
@@ -412,7 +405,7 @@ pre {
 
 .btn-ghost:hover {
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .btn span[aria-hidden="true"],
@@ -460,7 +453,7 @@ pre {
 }
 
 .text-link:hover {
-  color: var(--red);
+  color: var(--red-hover);
   border-color: var(--red);
 }
 
@@ -484,7 +477,7 @@ pre {
 }
 
 .links a:hover {
-  color: var(--red);
+  color: var(--red-hover);
   border-color: var(--red);
 }
 
@@ -575,7 +568,7 @@ pre {
 
 .hero-facts small {
   margin-left: 3px;
-  color: var(--red);
+  color: var(--red-hover);
   font-size: 0.44em;
   font-weight: 600;
   letter-spacing: 0;
@@ -631,17 +624,7 @@ pre {
 }
 
 .monitor-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: var(--ink);
-}
-
-.monitor-live i {
-  display: block;
-  width: 6px;
-  height: 6px;
-  background: var(--red);
 }
 
 .monitor-link {
@@ -688,6 +671,7 @@ pre {
 .hero-ticker span {
   display: inline-flex;
   align-items: center;
+  margin-right: clamp(28px, 4vw, 58px);
   padding: 13px 0;
   color: var(--ink);
   font-size: clamp(1.15rem, 2.1vw, 1.9rem);
@@ -696,15 +680,6 @@ pre {
   letter-spacing: -0.05em;
   text-transform: lowercase;
   white-space: nowrap;
-}
-
-.hero-ticker span + span::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin: 0 clamp(18px, 2.5vw, 34px);
-  background: var(--red);
 }
 
 @keyframes ticker {
@@ -822,13 +797,13 @@ pre {
 .statement {
   padding: clamp(54px, 7vw, 96px) 0;
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
   border-top: 1px solid var(--red);
   border-bottom: 1px solid var(--red);
 }
 
 .statement .display {
-  color: #0b080c;
+  color: #ffffff;
 }
 
 .statement-grid {
@@ -841,7 +816,7 @@ pre {
 .statement-side p {
   max-width: 43ch;
   margin-bottom: 18px;
-  color: #1b0c0f;
+  color: #ffffff;
   font-size: 13px;
   font-weight: 500;
   line-height: 1.8;
@@ -849,21 +824,21 @@ pre {
 
 .statement-side code {
   padding: 1px 4px;
-  border: 1px solid rgba(11, 8, 12, 0.25);
-  background: rgba(11, 8, 12, 0.12);
-  color: #0b080c;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(10, 10, 10, 0.25);
+  color: #ffffff;
   font-family: var(--mono);
   font-size: 0.9em;
 }
 
 .statement .text-link {
-  border-bottom-color: rgba(11, 8, 12, 0.5);
-  color: #0b080c;
+  border-bottom-color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
 }
 
 .statement .text-link:hover {
-  border-color: var(--ink);
-  color: var(--ink);
+  border-color: #ffffff;
+  color: #ffffff;
 }
 
 /* Controls */
@@ -953,10 +928,6 @@ kbd {
 
 .engine .section-head p {
   color: var(--paper-muted);
-}
-
-.engine .red-on-paper {
-  color: var(--red-paper);
 }
 
 .engine-grid {
@@ -1095,7 +1066,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--red);
+  color: var(--red-hover);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -1188,7 +1159,7 @@ kbd {
 .code-block .copy-btn:hover,
 .code-block .copy-btn[data-copied] {
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .method-note {
@@ -1242,7 +1213,7 @@ kbd {
 .faq summary::after {
   content: "+";
   flex: none;
-  color: var(--red);
+  color: var(--red-hover);
   font-size: 16px;
   font-weight: 400;
   line-height: 1;
@@ -1253,7 +1224,7 @@ kbd {
 }
 
 .faq summary:hover {
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .faq details p {
@@ -1342,7 +1313,7 @@ kbd {
 }
 
 .footer-cols a:hover {
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .brand-dark {
@@ -1379,7 +1350,7 @@ kbd {
 }
 
 .footer-base a:hover {
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .footer-note {
@@ -1441,7 +1412,7 @@ kbd {
 
 .lightbox-btn:hover {
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .lightbox-figure {

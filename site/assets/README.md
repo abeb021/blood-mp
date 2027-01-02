@@ -109,11 +109,12 @@ session (`vo=wlshm`) while `xdotool` drove the real `blood-mp` binary. It has no
 - The header's **download** button and the hero and outro actions jump to the Install section
   (`#install`), where the direct Linux AppImage, Linux tarball, macOS arm64 and Windows x86_64
   downloads live. There is no OS-detection script and no JavaScript needed for downloading.
-- The page uses a near-black palette, crimson accents, JetBrains Mono throughout and square
-  corners. The Engine section switches to a warm paper background for contrast; the browser
-  controller recreation keeps its native rounded controls inside the stage unless a browser
-  stylesheet forces square corners. The page has no tracking scripts, remote fonts, remote
-  images or third-party JavaScript.
+- The page uses a near-black palette, the Blood crimson accents from the Tanjun Desktop theme
+  (`#dc1f3a` accent, `#f4475f` hover), JetBrains Mono throughout and square corners. The Engine
+  section switches to a warm paper background for contrast; the browser controller recreation
+  keeps its native rounded controls inside the stage unless a browser stylesheet forces square
+  corners. The page has no tracking scripts, remote fonts, remote images or third-party
+  JavaScript.
 - Gallery screenshots open in a native `<dialog>` lightbox with previous/next controls; without
   JavaScript the links open the image directly.
 - Install tabs (NixOS, Home Manager, Linux script, macOS, Windows, From source) sync the

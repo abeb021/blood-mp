@@ -1129,7 +1129,7 @@
 
 .demo-mode.is-active {
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
   font-weight: 600;
 }
 
@@ -1209,21 +1209,21 @@
 .demo-clip:focus-visible,
 .demo-launcher:focus-visible {
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-hover);
 }
 
 .demo-clip.is-active {
   border-color: var(--red);
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
   font-weight: 600;
 }
 
 .demo-clip.is-active:hover,
 .demo-clip.is-active:focus-visible {
-  border-color: var(--red-hover);
+  border-color: var(--red);
   background: var(--red-hover);
-  color: #0b080c;
+  color: #0a0a0a;
 }
 
 .demo-launcher-key {
@@ -1306,7 +1306,7 @@
 .demo-rec-overlay:hover {
   border-color: var(--red);
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
 }
 
 .demo-rec-overlay svg {
@@ -1345,7 +1345,7 @@
 .demo-rec-btn.is-open {
   border-color: var(--red);
   background: var(--red);
-  color: #0b080c;
+  color: #ffffff;
 }
 
 .demo-rec-btn svg {

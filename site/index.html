@@ -62,8 +62,8 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <h1 id="hero-title">blood-mp<span class="red">.</span></h1>
-        <p class="hero-sub">a media player written in Blood<span class="red">.</span></p>
+        <h1 id="hero-title">blood-mp</h1>
+        <p class="hero-sub">a media player written in Blood</p>
         <p class="hero-lede">Controller, settings, subtitle study, tracks, playlist and MPRIS are written in Blood. Playback runs on mpv/libmpv with FFmpeg codecs and libass overlays. Native builds for Linux, macOS and Windows, with NixOS and Home Manager modules for Linux.</p>
         <div class="actions">
           <a class="btn btn-red" href="#install">download <span aria-hidden="true">↓</span></a>
@@ -79,7 +79,7 @@
       <figure class="hero-art">
         <div class="monitor">
           <div class="monitor-bar">
-            <span class="monitor-live"><i aria-hidden="true"></i> now playing</span>
+            <span class="monitor-live">now playing</span>
             <span>harbor fog</span>
             <span>dual subtitles</span>
           </div>
@@ -101,7 +101,7 @@
   <section class="demo-band" id="demo" aria-labelledby="demo-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="demo-title" class="display">drive the controller<span class="red">.</span></h2>
+        <h2 id="demo-title" class="display">drive the controller</h2>
         <p>Three 20-second clips with their own titles, subtitles and dialogue search. Change themes, edit settings and try the 10-second UI-scale guard, or watch a recording of the native app. The interactive overlay is HTML, CSS and JavaScript, not the native Blood binary; nothing leaves the page.</p>
       </div>
 
@@ -168,14 +168,14 @@
   <section class="section features" id="features" aria-labelledby="features-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="features-title" class="display">inside the player<span class="red">.</span></h2>
+        <h2 id="features-title" class="display">inside the player</h2>
         <p>Four panels, one keyboard-first controller, and playback on the engine you already trust. Every screenshot below is captured from the running Linux build.</p>
       </div>
 
       <div class="feature-rows">
         <article class="feature-row">
           <div class="feature-copy">
-            <h3 class="display-2">settings while it plays<span class="red">.</span></h3>
+            <h3 class="display-2">settings while it plays</h3>
             <p>F2 opens a two-level settings panel: pick Appearance, Controls or Subtitles, then adjust its sub-settings. Drag wide sliders for numeric values (click the value to type an exact number; <code>Enter</code> saves, <code>Esc</code> cancels), click segmented buttons for themes and visibility, or flip On/Off switches for booleans. UI scale changes preview live and show a 10-second Keep/Revert confirmation so a bad value never locks you out. Changes save to <code>config.conf</code> without removing comments; editing the file reloads the player while it runs.</p>
             <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/CLI.md">configuration reference <span aria-hidden="true">↗</span></a></p>
           </div>
@@ -188,7 +188,7 @@
 
         <article class="feature-row">
           <div class="feature-copy">
-            <h3 class="display-2">search subtitles. replay a line<span class="red">.</span></h3>
+            <h3 class="display-2">search subtitles. replay a line</h3>
             <p>F4 searches a sidecar <code>.srt</code>, <code>.vtt</code>, <code>.ass</code> or <code>.ssa</code> file, or lines captured from an embedded subtitle track as it plays. Search by words or a timestamp, press Enter to jump to a line, R to replay it with a 250 ms lead-in and L to loop it. Dual subtitles and 100 ms offsets are in the same panel; Alt+Left and Alt+Right adjust delay from anywhere.</p>
             <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/STUDY.md">dialogue study <span aria-hidden="true">↗</span></a></p>
           </div>
@@ -201,7 +201,7 @@
 
         <article class="feature-row">
           <div class="feature-copy">
-            <h3 class="display-2">tracks, subtitles and mpris<span class="red">.</span></h3>
+            <h3 class="display-2">tracks, subtitles and mpris</h3>
             <p>F3 lists audio and subtitle tracks, including Off. <code>v</code> toggles subtitles, <code>j</code> cycles subtitle tracks and <code>a</code> cycles audio. On Linux, MPRIS exposes the playing file and controls to <code>playerctl</code>, media keys and desktop widgets, and keeps the screen awake while playback runs.</p>
             <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/MPRIS.md">MPRIS reference <span aria-hidden="true">↗</span></a></p>
           </div>
@@ -214,7 +214,7 @@
 
         <article class="feature-row">
           <div class="feature-copy">
-            <h3 class="display-2">open files, folders and urls<span class="red">.</span></h3>
+            <h3 class="display-2">open files, folders and urls</h3>
             <p>Press <code>o</code> to type a path, folder, M3U playlist or URL, or press <code>Ctrl</code>+<code>V</code> anywhere to open the prompt prefilled from the clipboard; folders load in natural order. Positions are saved per file and offered the next time you open it, and files dropped on the window replace the playlist. The idle window has the same open action.</p>
             <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/docs/RUNTIME.md">runtime reference <span aria-hidden="true">↗</span></a></p>
           </div>
@@ -251,7 +251,7 @@
 
   <section class="statement" aria-labelledby="statement-title">
     <div class="wrap statement-grid">
-      <h2 id="statement-title" class="display">interface in blood<span class="dark-dot">.</span><br>playback in mpv<span class="dark-dot">.</span></h2>
+      <h2 id="statement-title" class="display">interface in blood<br>playback in mpv</h2>
       <div class="statement-side">
         <p>Layout, hit testing, themes, settings, playlist and subtitle search are pure Blood modules with no external Blood packages. One file, <code>src/mpv.blood</code>, declares the libmpv functions used; there is no C bridge.</p>
         <a class="text-link" href="#engine">read the engine notes <span aria-hidden="true">↓</span></a>
@@ -262,7 +262,7 @@
   <section class="section controls" id="controls" aria-labelledby="controls-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="controls-title" class="display">keys and mouse<span class="red">.</span></h2>
+        <h2 id="controls-title" class="display">keys and mouse</h2>
         <p>Every panel works from the keyboard. Mouse and touch use the on-screen controller.</p>
       </div>
       <div class="controls-grid">
@@ -323,7 +323,7 @@
   <section class="engine" id="engine" aria-labelledby="engine-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="engine-title" class="display">built in blood<span class="red-on-paper">.</span><br>powered by mpv<span class="red-on-paper">.</span></h2>
+        <h2 id="engine-title" class="display">built in blood<br>powered by mpv</h2>
         <p>mpv/libmpv owns the video window and playback engine; FFmpeg decodes media and libass renders subtitles and the controller overlay. blood-mp supplies the controller, settings, panels and integration in Blood.</p>
       </div>
       <div class="engine-grid">
@@ -354,7 +354,7 @@
     <div class="wrap">
       <div class="install-grid">
         <div class="install-intro">
-          <h2 id="install-title" class="display">get blood-mp<span class="red">.</span></h2>
+          <h2 id="install-title" class="display">get blood-mp</h2>
           <p>Linux x86_64, macOS arm64 and Windows x86_64. The Linux AppImage and the Windows zip include libmpv. The Linux and macOS tarballs use libmpv installed on the system; NixOS and Home Manager modules are available on Linux.</p>
           <p class="links"><a href="https://github.com/abeb021/blood-mp/blob/main/CHANGELOG.md">release notes <span aria-hidden="true">↗</span></a> <a href="https://github.com/abeb021/blood-mp/blob/main/docs/SETUP.md">setup guide <span aria-hidden="true">↗</span></a></p>
         </div>
@@ -463,7 +463,7 @@ blood build -o build/blood-mp</code></pre>
   <section class="section questions" id="questions" aria-labelledby="questions-title">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="questions-title" class="display">common questions<span class="red">.</span></h2>
+        <h2 id="questions-title" class="display">common questions</h2>
       </div>
       <div class="faq">
         <details>
@@ -500,7 +500,7 @@ blood build -o build/blood-mp</code></pre>
 
   <section class="outro" aria-labelledby="outro-title">
     <div class="wrap outro-grid">
-      <h2 id="outro-title" class="display">press play<span class="red">.</span></h2>
+      <h2 id="outro-title" class="display">press play</h2>
       <div class="outro-side">
         <p>Native builds for Linux, macOS and Windows. One small frontend process, with mpv/libmpv, FFmpeg and libass under the hood.</p>
         <div class="actions">
